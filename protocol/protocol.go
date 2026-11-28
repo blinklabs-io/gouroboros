@@ -79,10 +79,10 @@ type Protocol struct {
 	config   ProtocolConfig
 	doneChan chan struct{}
 	stopChan chan struct{}
-	// loopsMu guards the count of running loops: the four engine loops and
-	// every RunLoop goroutine. loopsDoneChan closes once shutdown has begun
-	// and the count is zero; Stop and StopForRestart wait on it. No loop
-	// starts after that.
+	// loopsMu guards the count of running loops: the four engine loops, the
+	// goroutine that closes doneChan, and every RunLoop goroutine.
+	// loopsDoneChan closes once shutdown has begun and the count is zero;
+	// Stop and StopForRestart wait on it. No loop starts after that.
 	loopsMu       sync.Mutex
 	loopsRunning  int
 	loopsEnding   bool
@@ -484,11 +484,19 @@ func (p *Protocol) Start() {
 
 		// The loops run user callbacks, so the connection waits for them
 		// when it closes. It refuses new ones once it has begun to.
+		// The goroutine that closes doneChan is joined with the loops, so
+		// Stop, StopForRestart and the connection's Close return only
+		// once DoneChan is closed.
 		loops := []func(){
 			func() { p.stateLoop(stateTransitionChan) },
 			p.readLoop,
 			p.recvLoop,
 			p.sendLoop,
+			func() {
+				<-p.recvDoneChan
+				<-p.sendDoneChan
+				p.closeDone()
+			},
 		}
 		for i, loop := range loops {
 			p.addLoop()
@@ -506,12 +514,6 @@ func (p *Protocol) Start() {
 			p.endLoops()
 			return
 		}
-		go func() {
-			<-p.recvDoneChan
-			<-p.sendDoneChan
-			p.closeDone()
-		}()
-
 		p.started = true
 		p.lifecycleMu.Unlock()
 	})
@@ -553,8 +555,9 @@ func (p *Protocol) join(ctx context.Context) error {
 	if CallbackOwner(ctx) == p || p.loopsDoneChan == nil {
 		return nil
 	}
-	// The receive/send completion publisher can run after the last counted
-	// loop returns. Both signals must be visible before a join succeeds.
+	// A started instance closes doneChan from a counted loop, so it is
+	// closed before loopsDoneChan. An instance whose loops ended without
+	// that loop may not be, and a join succeeds only once both are closed.
 	for _, done := range [...]<-chan struct{}{p.loopsDoneChan, p.doneChan} {
 		// Published completion wins over a done context.
 		select {
