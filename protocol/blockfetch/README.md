@@ -249,7 +249,7 @@ addresses and repeated requests for the same range remain distinct.
 hash. It identifies the encoding even if the body cannot be decoded.
 Compressed frames have their own record. Expanded bodies retain the frame's
 `ReceivedAt`, identify their parent through `FrameID`, and carry a zero-based
-`FrameIndex`. `FrameBlocks` counts expanded items attempted;
+`FrameIndex`. `FrameBlocks` counts bodies handed to the block handler;
 `FrameComplete` means the whole sequence was handled. An expanded body's
 `EncodedBytes` and `EncodedHash` describe its reconstructed uncompressed
 Block message; the frame record describes the actual compressed message.

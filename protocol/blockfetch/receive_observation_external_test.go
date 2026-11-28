@@ -34,7 +34,7 @@ import (
 
 func TestReceiveObservationPreservesNativeFailureBoundaries(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"success", "wrapper", "decode", "header", "range", "consumer", "panic"} {
+	for _, name := range []string{"success", "wrapper", "decode", "header", "range", "consumer", "panic", "missing"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			recorder, err := blockfetch.NewReceiveRecorder(4)
@@ -65,6 +65,8 @@ func TestReceiveObservationPreservesNativeFailureBoundaries(t *testing.T) {
 			case "range":
 				start.Slot, end.Slot = 99, 99
 				failure, wantCallback = blockfetch.ReceiveFailureRange, false
+			case "missing":
+				failure, wantCallback = blockfetch.ReceiveFailureProtocol, false
 			case "consumer":
 				failure = blockfetch.ReceiveFailureConsumer
 			case "panic":
@@ -75,7 +77,10 @@ func TestReceiveObservationPreservesNativeFailureBoundaries(t *testing.T) {
 				blockfetch.WithReceiveRecorder(recorder),
 				blockfetch.WithWriteRecorder(writes),
 			}
-			if name != "decode" {
+			if name == "missing" {
+				opts = append(opts, blockfetch.WithBlockFunc(nil))
+			}
+			if name != "decode" && name != "missing" {
 				opts = append(
 					opts,
 					blockfetch.WithBlockRawFunc(

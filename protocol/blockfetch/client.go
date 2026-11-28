@@ -2018,14 +2018,16 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) (retErr error) {
 	if req.delivery == deliveryCallback {
 		cbCtx := c.callbackContextFor(req)
 		if observation != nil {
-			at := time.Now()
-			observation.update(
-				func(r *ReceiveRecord) { r.CallbackStartedAt = at },
-			)
 			cbCtx.ReceiveObservationID, cbCtx.ReceivedAt = observation.id, observation.received
 		}
 		switch {
 		case c.config.BlockRawFunc != nil:
+			if observation != nil {
+				at := time.Now()
+				observation.update(
+					func(r *ReceiveRecord) { r.CallbackStartedAt = at },
+				)
+			}
 			err := c.config.BlockRawFunc(
 				cbCtx,
 				wrappedBlock.Type,
@@ -2044,6 +2046,12 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) (retErr error) {
 				return c.failRequest(req, err)
 			}
 		case c.config.BlockFunc != nil:
+			if observation != nil {
+				at := time.Now()
+				observation.update(
+					func(r *ReceiveRecord) { r.CallbackStartedAt = at },
+				)
+			}
 			err := c.config.BlockFunc(cbCtx, wrappedBlock.Type, block)
 			if observation != nil {
 				at := time.Now()
