@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -149,16 +151,14 @@ func TestStopReleasesTimerCallbackParkedOnFullQueue(t *testing.T) {
 		}
 	}
 	client.Start()
-	// The callback sets inFlight just before it calls SendMessage.
-	require.Eventually(t, func() bool {
-		client.cookieMutex.Lock()
-		defer client.cookieMutex.Unlock()
-		return client.inFlight
-	}, 5*time.Second, time.Millisecond, "the timer callback did not run")
+	// inFlight is set before SendMessage is entered, so only the callback's
+	// stack shows that it is parked on the full queue rather than about to
+	// find shutdown already signalled.
+	waitSendKeepAliveParked(t)
 	select {
 	case <-returned:
 		t.Fatal("SendMessage returned although the send queue was full")
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -173,4 +173,32 @@ func TestStopReleasesTimerCallbackParkedOnFullQueue(t *testing.T) {
 		t.Fatalf("shutdown reported an error: %v", err)
 	default:
 	}
+}
+
+// waitSendKeepAliveParked waits until a goroutine running sendKeepAlive is
+// blocked in the select by which enqueueMessage waits for room on the send
+// queue. The select that checks for shutdown first has a default case, so it
+// never parks.
+func waitSendKeepAliveParked(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	buf := make([]byte, 1<<20)
+	for time.Now().Before(deadline) {
+		n := runtime.Stack(buf, true)
+		// A full buffer may have cut off the goroutine being looked for.
+		if n == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		for g := range strings.SplitSeq(string(buf[:n]), "\n\n") {
+			header, _, _ := strings.Cut(g, "\n")
+			if strings.Contains(header, "[select") &&
+				strings.Contains(g, "keepalive.(*Client).sendKeepAlive") &&
+				strings.Contains(g, "protocol.(*Protocol).enqueueMessage") {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the timer callback never parked on the full send queue")
 }
