@@ -16,7 +16,6 @@ package ouroboros_test
 
 import (
 	"context"
-	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -237,7 +236,7 @@ func TestConnectionLifecycleProtocolError(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	clientCfg := chainsync.NewConfig(
-		chainsync.WithIntersectTimeout(100 * time.Millisecond),
+		chainsync.WithIntersectTimeout(time.Second),
 	)
 	// Only node-to-node chain-sync has an intersect timeout.
 	client, server := connectLifecyclePair(t,
@@ -354,5 +353,5 @@ func TestConnectionLifecycleCloseIdempotent(t *testing.T) {
 	require.NoError(t, client.Close(context.Background()))
 	require.Empty(t, drainErrors(t, client.ErrorChan()))
 	require.Empty(t, drainErrors(t, server.ErrorChan()))
-	require.False(t, errors.Is(server.Close(context.Background()), context.Canceled))
+	require.NoError(t, server.Close(context.Background()))
 }

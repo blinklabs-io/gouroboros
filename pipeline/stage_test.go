@@ -17,7 +17,6 @@ package pipeline
 import (
 	"bytes"
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -241,6 +240,7 @@ func TestDecodeStageRejectsEveryWrongDeclaredType(t *testing.T) {
 			var mismatch *BlockTypeMismatchError
 			require.ErrorAs(t, err, &mismatch, "%s declared %d",
 				fixture.Name, declared)
+			require.NotNil(t, mismatch)
 			require.Equal(t, fixture.BlockType, mismatch.Expected)
 			require.Equal(t, declared, mismatch.Actual)
 			require.ErrorIs(t, item.DecodeError(), ErrBlockTypeMismatch)
@@ -314,17 +314,23 @@ func TestBlockPipelineResultsMatchSubmittedCbor(t *testing.T) {
 		fresh, err := ledger.NewBlockFromCbor(fixture.BlockType, encoded)
 		require.NoError(t, err, fixture.Name)
 		require.Equal(t, fresh.Hash(), block.Hash(), fixture.Name)
-		got := block.Transactions()
-		want := fresh.Transactions()
-		require.Len(t, got, len(want), fixture.Name)
-		for j := range want {
-			require.Equal(t, want[j].Hash(), got[j].Hash(),
-				"%s transaction %d", fixture.Name, j)
-			require.Equal(t, want[j].IsValid(), got[j].IsValid(),
-				"%s transaction %d", fixture.Name, j)
-		}
+		require.Equal(t, txSummaries(fresh), txSummaries(block), fixture.Name)
 		item.Release()
 	}
 	require.NoError(t, <-submitErr)
-	require.False(t, errors.Is(p.Fence(ctx), ErrStagePanic))
+	require.NoError(t, p.Fence(ctx))
+}
+
+type txSummary struct {
+	hash  common.Blake2b256
+	valid bool
+}
+
+// txSummaries lists each transaction's ID and validity flag in block order.
+func txSummaries(block ledger.Block) []txSummary {
+	var ret []txSummary
+	for _, tx := range block.Transactions() {
+		ret = append(ret, txSummary{hash: tx.Hash(), valid: tx.IsValid()})
+	}
+	return ret
 }

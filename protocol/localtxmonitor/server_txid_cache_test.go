@@ -46,7 +46,7 @@ type cacheTestOp struct {
 // the transactions are the same transaction under different encodings, so
 // they share an ID and have separate entries.
 func TestServerTxIdCacheMatchesSnapshot(t *testing.T) {
-	var txs []cacheTestTx
+	txs := make([]cacheTestTx, 0, 4)
 	for i, h := range []string{
 		"82838080a080",
 		"82839fff9fffa080", // the first, re-encoded: same ID

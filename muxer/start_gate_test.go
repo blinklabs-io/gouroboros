@@ -126,14 +126,27 @@ func TestStartGateTransitions(t *testing.T) {
 	}
 }
 
-// Stop before Start or StartOnce ends the read loop, which has read nothing.
-func TestStopBeforeStartEndsReadLoop(t *testing.T) {
+// Stop while the read loop waits at the gate, after a StartOnce was used up,
+// ends the read loop without passing the gate again.
+func TestStopAtGateEndsReadLoop(t *testing.T) {
 	local, remote := net.Pipe()
 	defer remote.Close()
-	conn := &passedGateConn{Conn: local, passed: make(chan struct{}, 1)}
+	conn := &passedGateConn{Conn: local, passed: make(chan struct{}, 2)}
 	m := New(conn)
+	_, recv, _ := m.RegisterProtocol(1, ProtocolRoleResponder)
+	require.NotNil(t, recv)
+	m.StartOnce()
+	go func() { _ = writeUnregisterTestSegment(remote, newTestSegment(1)) }()
+	select {
+	case <-recv:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the StartOnce segment was not read")
+	}
+	<-conn.passed
+	// Give the read loop time to come back round and block at the gate.
+	time.Sleep(50 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, m.Stop(ctx))
-	require.Empty(t, conn.passed, "the read loop passed the gate")
+	require.Empty(t, conn.passed, "the read loop passed the gate after Stop")
 }
