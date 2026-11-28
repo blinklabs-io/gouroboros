@@ -127,6 +127,10 @@ func TestReceiveObservationPreservesNativeFailureBoundaries(t *testing.T) {
 			require.Len(t, records, 1)
 			r := records[0]
 			require.Equal(t, id, r.RequestID)
+			require.Equal(t, start.Slot, r.Start.Slot)
+			require.Equal(t, [32]byte(start.Hash), r.Start.Hash)
+			require.Equal(t, end.Slot, r.End.Slot)
+			require.Equal(t, [32]byte(end.Hash), r.End.Hash)
 			require.Equal(t, failure, r.Failure)
 			require.Equal(t, h.client.WriteObservationSession(), r.Session)
 			require.NotZero(t, r.Session)
@@ -174,7 +178,7 @@ func TestReceiveObservationSeparatesQueueWaitFromDecode(t *testing.T) {
 		1,
 		lcommon.Blake2b256{},
 		10,
-		1,
+		5,
 		2,
 	)
 	require.NoError(t, err)
@@ -237,6 +241,10 @@ func TestReceiveObservationSeparatesQueueWaitFromDecode(t *testing.T) {
 	require.Len(t, records, 2)
 	second := records[1]
 	require.Equal(t, id, second.RequestID)
+	require.Equal(t, uint64(1), second.RangeIndex)
+	require.Equal(t, blocks[1].SlotNumber(), second.Point.Slot)
+	require.Equal(t, [32]byte(blocks[1].Hash().Bytes()), second.Point.Hash)
+	require.Equal(t, [32]byte(blocks[0].Hash().Bytes()), second.ParentHash)
 	require.False(t, second.ReceivedAt.After(releaseAt))
 	require.False(t, second.HandlingStartedAt.Before(releaseAt))
 	require.False(t, second.DecodeStartedAt.Before(second.HandlingStartedAt))
