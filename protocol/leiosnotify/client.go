@@ -269,29 +269,30 @@ func (c *Client) messageHandler(msg protocol.Message) error {
 }
 
 func (c *Client) handleBlockAnnouncement(msg protocol.Message) {
-	select {
-	case <-c.DoneChan():
-	case c.notificationChan <- msg:
-	}
+	c.deliverNotification(msg)
 }
 
 func (c *Client) handleBlockOffer(msg protocol.Message) {
-	select {
-	case <-c.DoneChan():
-	case c.notificationChan <- msg:
-	}
+	c.deliverNotification(msg)
 }
 
 func (c *Client) handleBlockTxsOffer(msg protocol.Message) {
-	select {
-	case <-c.DoneChan():
-	case c.notificationChan <- msg:
-	}
+	c.deliverNotification(msg)
 }
 
 func (c *Client) handleVotesOffer(msg protocol.Message) {
+	c.deliverNotification(msg)
+}
+
+// deliverNotification hands msg to the notification loop. It also gives up
+// once the protocol is stopping: the loop may already have returned (a
+// failing NotificationFunc stops the protocol and ends it), and DoneChan
+// closes only after this receive loop handler returns, so waiting on DoneChan
+// alone would block the receive loop, and every Stop that joins it, for ever.
+func (c *Client) deliverNotification(msg protocol.Message) {
 	select {
 	case <-c.DoneChan():
+	case <-c.StopChan():
 	case c.notificationChan <- msg:
 	}
 }
