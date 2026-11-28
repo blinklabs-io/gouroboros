@@ -46,7 +46,6 @@ const (
 )
 
 type ingressTestBlock struct {
-	raw     []byte
 	wrapped []byte
 	point   pcommon.Point
 }
@@ -84,7 +83,6 @@ func ingressTestChain(t *testing.T, count int) []ingressTestBlock {
 		require.NoError(t, err)
 		prevHash = decoded.Hash()
 		blocks = append(blocks, ingressTestBlock{
-			raw:     blockCbor,
 			wrapped: wrapped,
 			point:   pcommon.NewPoint(slot, prevHash.Bytes()),
 		})
@@ -130,21 +128,12 @@ func startIngressTestPeer(
 						return
 					}
 					for _, blk := range serve {
-						if err := server.Block(
-							ledger.BlockTypeBabbage,
-							blk.raw,
+						// Await each write to keep only one body pending.
+						if err := server.ProtocolInstance().SendMessageAndWait(
+							blockfetch.NewMsgBlock(blk.wrapped),
 						); err != nil {
 							peer.errs <- err
 							return
-						}
-						// Pace on the server's own send queue, which holds
-						// at most one block's worth of pending bytes.
-						for !server.ProtocolInstance().WaitSendQueueDrained(
-							ingressTestTimeout,
-						) {
-							if server.ProtocolInstance().IsDone() {
-								return
-							}
 						}
 					}
 					if err := server.BatchDone(); err != nil {

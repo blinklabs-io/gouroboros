@@ -215,6 +215,74 @@ and can itself cause visible recording loss. Snapshot does not reset capacity;
 use a fresh recorder for each bounded measurement window. Serialize/export the
 copied records outside protocol and mux goroutines.
 
+## Body receipt and decoding measurements
+
+Construct `NewReceiveRecorder(capacity)` and pass
+`WithReceiveRecorder(recorder)` to record receipt, queue waiting, wrapper and
+typed decoding, range correlation, and body callback boundaries. This observes
+library rejections that occur before a raw callback can run. It changes no
+validation, correlation, delivery, or shutdown verdict. Recording retains
+fixed-size metadata rather than body bytes, and never exports on a protocol
+goroutine.
+
+`ReceivedAt` follows decoding the outer protocol message and precedes waiting
+in the receive queue. It is not a packet or NIC timestamp. For an uncompressed
+body or a compressed frame, `HandlingStartedAt` distinguishes queue waiting
+from subsequent processing. An expanded body shares its frame's receipt
+time, so its interval to `HandlingStartedAt` also includes decompression and
+any earlier body handlers; use the frame record for queue time.
+`WrapperStartedAt` and
+`WrapperCompletedAt` cover the wrapped-block envelope; `DecodeStartedAt` and
+`DecodeCompletedAt` cover the typed block decoder. `CorrelatedAt` follows the
+existing range checks. `CallbackStartedAt` and `CallbackCompletedAt` bracket
+the actual body callback, and `CompletedAt` closes the handler observation.
+Zero timestamps identify stages not reached. `ReceiveFailure` distinguishes
+native rejection, failed delivery and interrupted handling.
+
+Records carry complete requested and observed points, parent hashes, a
+client-lifetime `Session`, the native `RequestID`, and a recorder-local `ID`.
+`RangeIndex` counts bodies already charged to the range when the handler
+enters; it is not a slot difference. `WriteObservationSession()` identifies the
+same session on request-write and body-receive records. Body callbacks expose
+`ReceiveObservationID` and `ReceivedAt` in their callback context, so a caller
+can join its own decoder or ledger observations to these native boundaries.
+The callback fields are zero when recording is disabled or rejected. Reused
+addresses and repeated requests for the same range remain distinct.
+
+`EncodedHash` is SHA-256 of the complete encoded message, not a Cardano block
+hash. It identifies the encoding even if the body cannot be decoded.
+Compressed frames have their own record. Expanded bodies retain the frame's
+`ReceivedAt`, identify their parent through `FrameID`, and carry a zero-based
+`FrameIndex`. `FrameBlocks` counts bodies handed to the block handler;
+`FrameComplete` means the whole sequence was handled. An expanded body's
+`EncodedBytes` and `EncodedHash` describe its reconstructed uncompressed
+Block message; the frame record describes the actual compressed message.
+On a frame, decode timestamps and `DecodeSucceeded` describe decompression.
+An invalid expanded sequence remains a failure even when decompression succeeds.
+
+`DecodeSucceeded` describes this client's typed decoder. A raw-layout fallback
+can have `RawFallback=true`, `DecodeSucceeded=false` and no terminal failure:
+the raw consumer decides whether it understands that layout. A configured
+processing pipeline instead sets `Pipeline=true` and leaves typed-decode
+timestamps unset, because decoding happens in that pipeline. Library decoder
+completion must not be mistaken for consumer validation or ledger application.
+
+Capacity is fixed at construction, from 1 through 1,000,000 records, including
+compressed frames and bodies. Full or zero-value recorders reject observations
+without affecting delivery. Connection labels are limited to 1024 bytes.
+`Rejected()` and `Lost()` report recording failure; a contended update marks
+its record lost instead of waiting on a live snapshot. Snapshot copies do not
+alias the recorder and do not reset capacity. With recording disabled, the
+ordinary message codec and message allocations remain unchanged.
+
+Copy `Snapshot()` after protocol writers stop and require zero rejected/lost
+counts and no `Lost` records. A record with both `HandlingStartedAt` and
+`CompletedAt` unset was admitted but abandoned before handling; retain that
+fact instead of inventing a decode or delivery time. A started handler without
+completion is incomplete. Native failures remain observations of failures;
+they do not become successful benchmark outcomes. Serialize records outside
+protocol goroutines and reconcile the consuming application's final counts.
+
 ## Block Format
 
 Blocks are wrapped in CBOR with a type identifier:

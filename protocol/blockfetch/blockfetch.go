@@ -118,6 +118,9 @@ type Config struct {
 	// WriteRecorder opts into bounded connection-write observations for
 	// client range requests. Nil leaves recording disabled.
 	WriteRecorder *muxer.WriteRecorder
+	// ReceiveRecorder opts into bounded body receipt and decode observations.
+	// Nil leaves recording disabled.
+	ReceiveRecorder *ReceiveRecorder
 	// CompressionEnabled opts into network-wide experimental CIP-0150 at
 	// Dijkstra protocol versions. All peers must use compatible settings.
 	CompressionEnabled  bool
@@ -249,6 +252,12 @@ type CallbackContext struct {
 	// and completion to the MsgRequestRange that asked for it. It is zero
 	// for server-side callbacks.
 	RequestId uint64
+	// ReceiveObservationID joins this body callback to a ReceiveRecord. It is
+	// zero when receive recording is disabled or for non-body callbacks.
+	ReceiveObservationID uint64
+	// ReceivedAt is the outer Block message's receipt before the receive queue
+	// and this client's block decoder. It is zero without receive recording.
+	ReceivedAt time.Time
 	// ctx is returned by Context.
 	ctx context.Context
 }
@@ -381,6 +390,11 @@ func WithBlockRawFunc(blockRawFunc BlockRawFunc) BlockFetchOptionFunc {
 // The recorder is shared safely across connections and client restarts.
 func WithWriteRecorder(recorder *muxer.WriteRecorder) BlockFetchOptionFunc {
 	return func(c *Config) { c.WriteRecorder = recorder }
+}
+
+// WithReceiveRecorder enables bounded body receipt and decode observations.
+func WithReceiveRecorder(recorder *ReceiveRecorder) BlockFetchOptionFunc {
+	return func(c *Config) { c.ReceiveRecorder = recorder }
 }
 
 // WithRangeDoneFunc sets the RangeDoneFunc callback in the Config.
