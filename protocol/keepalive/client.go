@@ -37,7 +37,13 @@ type Client struct {
 	callbackContext CallbackContext
 	timer           *time.Timer
 	timerMutex      sync.Mutex
-	onceStart       sync.Once
+	// timerCallbacks counts the timer callbacks that are armed or running:
+	// one is added under timerMutex for each timer armed, and released when
+	// a Stop prevents that timer from firing or when its callback returns.
+	// startTimer adds none once shutdown has begun, and the cleanup loop
+	// takes timerMutex after that, so its Wait follows every Add.
+	timerCallbacks sync.WaitGroup
+	onceStart      sync.Once
 	// scheduleHook is test-only synchronization for the shutdown race.
 	scheduleHook func()
 	// stopHook, when set by a test, runs in Stop once the timer is cleared.
@@ -110,16 +116,20 @@ func (c *Client) Start() {
 				"connection_id", c.callbackContext.ConnectionId.String(),
 			)
 		c.Protocol.Start()
-		// Start goroutine to cleanup resources on protocol shutdown
-		go func() {
-			<-c.DoneChan()
-			// Stop any existing timer
-			c.timerMutex.Lock()
-			if c.timer != nil {
-				c.timer.Stop()
+		// The cleanup is one of the protocol's loops, so Stop and the
+		// connection's Close also wait for a timer callback already
+		// running. When RunLoop refuses, the protocol is stopping or done
+		// and startTimer arms nothing.
+		c.RunLoop("keep-alive timer cleanup", func() {
+			select {
+			case <-c.StopChan():
+			case <-c.DoneChan():
 			}
+			c.timerMutex.Lock()
+			c.stopTimerLocked()
 			c.timerMutex.Unlock()
-		}()
+			c.timerCallbacks.Wait()
+		})
 		c.sendKeepAlive()
 	})
 }
@@ -159,12 +169,21 @@ func (c *Client) startTimer() {
 	if c.IsStopping() || c.IsDone() {
 		return
 	}
-	// Stop any existing timer
-	if c.timer != nil {
-		c.timer.Stop()
+	c.stopTimerLocked()
+	c.timerCallbacks.Add(1)
+	c.timer = time.AfterFunc(c.period, func() {
+		defer c.timerCallbacks.Done()
+		c.sendKeepAlive()
+	})
+}
+
+// stopTimerLocked stops and clears the armed timer, releasing its count
+// when the Stop prevented the callback. timerMutex must be held.
+func (c *Client) stopTimerLocked() {
+	if c.timer != nil && c.timer.Stop() {
+		c.timerCallbacks.Done()
 	}
-	// Create new timer
-	c.timer = time.AfterFunc(c.period, c.sendKeepAlive)
+	c.timer = nil
 }
 
 // Stop stops the keep-alive protocol client and cancels any pending timers.
@@ -181,10 +200,7 @@ func (c *Client) Stop(ctx context.Context) error {
 	proto := c.Protocol
 	_ = proto.Stop(proto.CallbackContext()) //nolint:contextcheck // the callback marker makes this Stop only signal
 	c.timerMutex.Lock()
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
-	}
+	c.stopTimerLocked()
 	c.timerMutex.Unlock()
 	if c.stopHook != nil {
 		c.stopHook()
