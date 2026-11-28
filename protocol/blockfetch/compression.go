@@ -126,7 +126,15 @@ func (m *MsgCompressedBlocks) decompressed(limit uint64) ([]byte, error) {
 	}
 }
 
-func (c *Client) handleCompressedBlocks(generic protocol.Message) error {
+func (c *Client) handleCompressedBlocks(
+	generic protocol.Message,
+) (retErr error) {
+	generic, observation := unwrapReceived(generic)
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) { r.HandlingStartedAt = at })
+		defer func() { observation.finish(retErr) }()
+	}
 	msg, ok := generic.(*MsgCompressedBlocks)
 	if !ok || !c.config.CompressionEnabled {
 		return fmt.Errorf("%s: compressed blocks disabled", ProtocolName)
@@ -137,6 +145,7 @@ func (c *Client) handleCompressedBlocks(generic protocol.Message) error {
 		c.queueMutex.Unlock()
 		return err
 	}
+	observation.setRange(req.id, req.blocksReceived, req.start, req.end)
 	// Charge the outer wire envelope separately; each expanded block is charged
 	// by handleBlock, so compression cannot bypass either range byte bound.
 	wireBytes := uint64(len(msg.Cbor()))
@@ -151,7 +160,20 @@ func (c *Client) handleCompressedBlocks(generic protocol.Message) error {
 		return c.failRequest(req, ErrRangeTimeout)
 	}
 	c.queueMutex.Unlock()
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) { r.DecodeStartedAt = at })
+	}
 	raw, err := msg.decompressed(remaining)
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) {
+			r.DecodeCompletedAt, r.DecodeSucceeded = at, err == nil
+			if err != nil {
+				r.Failure = ReceiveFailureCompression
+			}
+		})
+	}
 	if err != nil {
 		return c.failRequest(req, err)
 	}
@@ -192,10 +214,21 @@ func (c *Client) handleCompressedBlocks(generic protocol.Message) error {
 			return c.failRequest(req, err)
 		}
 		block.SetCbor(encoded)
-		if err := c.handleBlock(block); err != nil {
+		var delivery protocol.Message = block
+		if observation != nil {
+			observation.update(func(r *ReceiveRecord) { r.FrameBlocks = count })
+			delivery = c.observeReceivedMessage(
+				block,
+				observation.received,
+				observation.id,
+				count-1,
+			)
+		}
+		if err := c.handleBlock(delivery); err != nil {
 			return err
 		}
 		raw = raw[n:]
 	}
+	observation.update(func(r *ReceiveRecord) { r.FrameComplete = true })
 	return nil
 }

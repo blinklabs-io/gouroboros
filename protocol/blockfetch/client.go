@@ -183,6 +183,7 @@ type Client struct {
 	writeSession    uint64
 	writeConnection string
 	writeRecorder   *muxer.WriteRecorder
+	receiveRecorder *ReceiveRecorder
 	*protocol.Protocol
 	protocolMu      sync.RWMutex
 	config          *Config         // Protocol configuration
@@ -270,15 +271,16 @@ func NewClient(protoOptions protocol.ProtocolOptions, cfg *Config) *Client {
 		cfg = &tmpCfg
 	}
 	c := &Client{
-		writeRecorder:  cfg.WriteRecorder,
-		config:         cfg,
-		protoOptions:   protoOptions,
-		lifecycleState: clientStateNew,
-		bytesFreed:     make(chan struct{}),
-		rangeSendToken: make(chan struct{}, 1),
+		writeRecorder:   cfg.WriteRecorder,
+		receiveRecorder: cfg.ReceiveRecorder,
+		config:          cfg,
+		protoOptions:    protoOptions,
+		lifecycleState:  clientStateNew,
+		bytesFreed:      make(chan struct{}),
+		rangeSendToken:  make(chan struct{}, 1),
 	}
 	c.rangeSendToken <- struct{}{}
-	if cfg.WriteRecorder != nil {
+	if cfg.WriteRecorder != nil || cfg.ReceiveRecorder != nil {
 		c.writeSession = nextWriteSession.Add(1)
 		c.writeConnection = protoOptions.ConnectionId.String()
 	}
@@ -317,6 +319,9 @@ func (c *Client) initProtocol() {
 		if c.config.IngressLimit > 0 {
 			protoConfig.IngressLimit = c.config.IngressLimit
 		}
+	}
+	if c.receiveRecorder != nil {
+		protoConfig.MessageFromCborFunc = c.receiveMessageFromCbor
 	}
 	p := protocol.New(protoConfig)
 	c.protocolMu.Lock()
@@ -374,9 +379,9 @@ func (c *Client) protocolStateMap() protocol.StateMap {
 }
 
 // WriteObservationSession returns the session in this client's transport-write
-// records. It is zero when recording is disabled and remains unchanged across
-// protocol restarts. Combine it with a callback's RequestId to identify the
-// corresponding request record, including when connection addresses are reused.
+// and receive records. It is zero when both recorders are disabled and remains
+// unchanged across protocol restarts. Combine it with a callback's RequestId
+// to identify the request record, including when connection addresses are reused.
 func (c *Client) WriteObservationSession() uint64 {
 	return c.writeSession
 }
@@ -672,7 +677,8 @@ func (c *Client) stop(ctx context.Context) error {
 			// stopped, it refuses. Signalled under lifecycleMutex because
 			// the stop unregisters the role, which must not remove the
 			// registration of an instance a concurrent Start installs.
-			_ = proto.Stop(proto.CallbackContext()) //nolint:contextcheck // the callback marker makes this Stop only signal
+			//nolint:contextcheck // the callback marker makes this Stop only signal
+			_ = proto.Stop(proto.CallbackContext())
 		}
 		// The callbacks below must not run under lifecycleMutex: one that
 		// calls Stop or Start would wait for it forever. Once it is released
@@ -724,7 +730,8 @@ func (c *Client) stop(ctx context.Context) error {
 	// The callback marker makes this Stop only signal; the wait follows
 	// once lifecycleMutex is released.
 	proto, group := c.Protocol, c.goroutines
-	_ = proto.Stop(proto.CallbackContext()) //nolint:contextcheck // the callback marker makes this Stop only signal
+	//nolint:contextcheck // the callback marker makes this Stop only signal
+	_ = proto.Stop(proto.CallbackContext())
 	c.lifecycleState = clientStateStopped
 
 	// Release lock while waiting for protocol shutdown to avoid deadlock.
@@ -1782,7 +1789,13 @@ func (c *Client) handleNoBlocks() error {
 }
 
 // handleBlock handles the Block message from the server.
-func (c *Client) handleBlock(msgGeneric protocol.Message) error {
+func (c *Client) handleBlock(msgGeneric protocol.Message) (retErr error) {
+	msgGeneric, observation := unwrapReceived(msgGeneric)
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) { r.HandlingStartedAt = at })
+		defer func() { observation.finish(retErr) }()
+	}
 	if c.config != nil && c.config.Pipeline != nil &&
 		!c.config.Pipeline.ValidatesPeerBlocks() {
 		return ErrPipelineValidationRequired
@@ -1804,6 +1817,7 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 		c.queueMutex.Unlock()
 		return err
 	}
+	observation.setRange(req.id, req.blocksReceived, req.start, req.end)
 	if err := req.chargeBlock(
 		time.Now(),
 		uint64(len(msg.Cbor())),
@@ -1831,7 +1845,17 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 	// response point must be correlated with the requested range; otherwise a
 	// peer can inject an unrelated block into a valid batch.
 	var wrappedBlock WrappedBlock
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) { r.WrapperStartedAt = at })
+	}
 	if _, err := cbor.Decode(msg.WrappedBlock, &wrappedBlock); err != nil {
+		if observation != nil {
+			at := time.Now()
+			observation.update(func(r *ReceiveRecord) {
+				r.Failure, r.WrapperCompletedAt = ReceiveFailureWrapper, at
+			})
+		}
 		return c.failRequest(
 			req,
 			fmt.Errorf("%s: decode error: %w", ProtocolName, err),
@@ -1839,9 +1863,20 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 	}
 	pipelineDelivery := c.config.Pipeline != nil &&
 		req.delivery == deliveryCallback
+	observation.update(func(r *ReceiveRecord) {
+		r.BlockType, r.HasBlockType = wrappedBlock.Type, true
+		r.BlockBytes, r.Pipeline = len(wrappedBlock.RawBlock), pipelineDelivery
+		r.WrapperCompletedAt = time.Now()
+	})
 	var block ledger.Block
 	var decodeErr error
 	if !pipelineDelivery {
+		if observation != nil {
+			at := time.Now()
+			observation.update(
+				func(r *ReceiveRecord) { r.DecodeStartedAt = at },
+			)
+		}
 		block, decodeErr = ledger.NewBlockFromCbor(
 			wrappedBlock.Type,
 			wrappedBlock.RawBlock,
@@ -1849,6 +1884,13 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 				SkipBodyHashValidation: c.config.SkipBlockValidation,
 			},
 		)
+		if observation != nil {
+			at := time.Now()
+			observation.update(func(r *ReceiveRecord) {
+				r.DecodeCompletedAt, r.DecodeSucceeded = at, decodeErr == nil &&
+					block != nil
+			})
+		}
 	}
 	if !pipelineDelivery && decodeErr != nil {
 		// The era decoders return a typed nil pointer alongside their error
@@ -1880,7 +1922,11 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 		c.config.Pipeline == nil &&
 		c.config.BlockRawFunc != nil &&
 		!blockLayoutRepresentable(wrappedBlock.Type, wrappedBlock.RawBlock)
+	observation.update(func(r *ReceiveRecord) { r.RawFallback = rawFallback })
 	if decodeErr != nil && !rawFallback {
+		observation.update(
+			func(r *ReceiveRecord) { r.Failure = ReceiveFailureDecode },
+		)
 		return c.failRequest(req, decodeErr)
 	}
 	if !pipelineDelivery && decodeErr == nil && block == nil {
@@ -1918,16 +1964,28 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 			c.config.ByronSlotsPerEpoch,
 		)
 		if err != nil {
+			observation.update(func(r *ReceiveRecord) { r.Failure = ReceiveFailureHeader })
 			return c.failRequest(req, errors.Join(decodeErr, err))
 		}
 		blockPoint = info.point
 		prevHash = info.prevHash
 	}
+	observation.update(func(r *ReceiveRecord) {
+		r.Point, r.HasPoint = receivePoint(blockPoint), true
+		copy(r.ParentHash[:], prevHash)
+	})
 	c.queueMutex.Lock()
 	err = req.recordBlock(blockPoint, prevHash)
 	c.queueMutex.Unlock()
 	if err != nil {
+		observation.update(
+			func(r *ReceiveRecord) { r.Failure = ReceiveFailureRange },
+		)
 		return c.failRequest(req, err)
+	}
+	if observation != nil {
+		at := time.Now()
+		observation.update(func(r *ReceiveRecord) { r.CorrelatedAt = at })
 	}
 	// If pipeline is configured, submit to pipeline
 	// Only use pipeline if we are in callback mode (GetBlockRange, RequestRange),
@@ -1949,6 +2007,9 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 	// Check for shutdown
 	select {
 	case <-req.protocol.StopChan():
+		observation.update(
+			func(r *ReceiveRecord) { r.Failure = ReceiveFailureShutdown },
+		)
 		return c.failRequest(req, protocol.ErrProtocolShuttingDown)
 	default:
 	}
@@ -1956,13 +2017,44 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) error {
 	// channel for a single block
 	if req.delivery == deliveryCallback {
 		cbCtx := c.callbackContextFor(req)
+		if observation != nil {
+			at := time.Now()
+			observation.update(
+				func(r *ReceiveRecord) { r.CallbackStartedAt = at },
+			)
+			cbCtx.ReceiveObservationID, cbCtx.ReceivedAt = observation.id, observation.received
+		}
 		switch {
 		case c.config.BlockRawFunc != nil:
-			if err := c.config.BlockRawFunc(cbCtx, wrappedBlock.Type, wrappedBlock.RawBlock); err != nil {
+			err := c.config.BlockRawFunc(
+				cbCtx,
+				wrappedBlock.Type,
+				wrappedBlock.RawBlock,
+			)
+			if observation != nil {
+				at := time.Now()
+				observation.update(
+					func(r *ReceiveRecord) { r.CallbackCompletedAt = at },
+				)
+			}
+			if err != nil {
+				observation.update(
+					func(r *ReceiveRecord) { r.Failure = ReceiveFailureConsumer },
+				)
 				return c.failRequest(req, err)
 			}
 		case c.config.BlockFunc != nil:
-			if err := c.config.BlockFunc(cbCtx, wrappedBlock.Type, block); err != nil {
+			err := c.config.BlockFunc(cbCtx, wrappedBlock.Type, block)
+			if observation != nil {
+				at := time.Now()
+				observation.update(
+					func(r *ReceiveRecord) { r.CallbackCompletedAt = at },
+				)
+			}
+			if err != nil {
+				observation.update(
+					func(r *ReceiveRecord) { r.Failure = ReceiveFailureConsumer },
+				)
 				return c.failRequest(req, err)
 			}
 		default:

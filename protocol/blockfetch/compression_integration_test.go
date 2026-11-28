@@ -37,6 +37,8 @@ func TestCompressedBlocksThroughPipelinedRange(t *testing.T) {
 	for _, encoding := range []uint64{blockfetch.CompressionRaw, blockfetch.CompressionZstandard} {
 		t.Run(string(rune('0'+encoding)), func(t *testing.T) {
 			t.Parallel()
+			recorder, err := blockfetch.NewReceiveRecorder(4)
+			require.NoError(t, err)
 			wrapped, point := testBlock(t, 100)
 			data := wrapped
 			if encoding == blockfetch.CompressionZstandard {
@@ -85,6 +87,7 @@ func TestCompressedBlocksThroughPipelinedRange(t *testing.T) {
 					blockfetch.NewMsgBatchDone(),
 				),
 			}, blockfetch.WithCompressionEnabled(true),
+				blockfetch.WithReceiveRecorder(recorder),
 				blockfetch.WithMaxRangeBytes(limit))
 			defer h.close(t)
 			ctx, cancel := context.WithTimeout(
@@ -110,6 +113,35 @@ func TestCompressedBlocksThroughPipelinedRange(t *testing.T) {
 				require.Equal(t, id, result.requestId)
 				require.NoError(t, result.err)
 			}
+			h.close(t)
+			records := recorder.Snapshot()
+			require.Len(t, records, 4)
+			for i, id := range ids {
+				parent, child := records[2*i], records[2*i+1]
+				require.Equal(
+					t,
+					uint8(blockfetch.MessageTypeCompressedBlocks),
+					parent.MessageType,
+				)
+				require.Equal(
+					t,
+					uint8(blockfetch.MessageTypeBlock),
+					child.MessageType,
+				)
+				require.Equal(t, parent.ID, child.FrameID)
+				require.Zero(t, child.FrameIndex)
+				require.Equal(t, parent.ReceivedAt, child.ReceivedAt)
+				require.Equal(t, uint64(1), parent.FrameBlocks)
+				require.True(t, parent.FrameComplete)
+				require.Equal(t, id, parent.RequestID)
+				require.Equal(t, id, child.RequestID)
+				require.Equal(t, parent.Session, child.Session)
+				require.Equal(t, [32]byte(point.Hash), child.Point.Hash)
+				require.Equal(t, blockfetch.ReceiveFailureNone, parent.Failure)
+				require.Equal(t, blockfetch.ReceiveFailureNone, child.Failure)
+			}
+			require.Zero(t, recorder.Lost())
+			require.Zero(t, recorder.Rejected())
 		})
 	}
 }
