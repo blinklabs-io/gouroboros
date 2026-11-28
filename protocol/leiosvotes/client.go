@@ -280,8 +280,14 @@ func (c *Client) messageHandler(msg protocol.Message) error {
 
 func (c *Client) handleVote(msg protocol.Message) {
 	msgVote := msg.(*MsgVote)
+	// Give up once the protocol is stopping: the vote loop may already have
+	// returned (a failing VoteFunc stops the protocol and ends it), and
+	// DoneChan closes only after this receive loop handler returns, so
+	// waiting on DoneChan alone would block the receive loop, and every Stop
+	// that joins it, for ever.
 	select {
 	case <-c.DoneChan():
+	case <-c.StopChan():
 	case c.voteChan <- msgVote.Vote:
 	}
 }
