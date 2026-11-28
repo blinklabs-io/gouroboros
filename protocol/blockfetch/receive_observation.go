@@ -46,6 +46,8 @@ const (
 // bytes. ReceivedAt follows outer protocol-message decoding and precedes the
 // receive queue and block decoding; it is not a NIC timestamp. FrameID links
 // expanded bodies to their compressed frame, whose receipt timestamp they share.
+// An expanded body's pre-handler delay includes decompression and earlier body
+// handlers; the frame record isolates receive-queue waiting.
 // Decode timestamps describe this client's typed block decoder or compressed
 // frame decompressor, not a raw callback or configured processing pipeline.
 // Zero timestamps mean a stage was not

@@ -62,23 +62,28 @@ func TestReceiveRecorderBoundsAndImmutableSnapshots(t *testing.T) {
 }
 
 func BenchmarkBlockReceiveRecorded(b *testing.B) {
-	recorder, err := NewReceiveRecorder(b.N)
-	require.NoError(b, err)
-	benchmarkBlockReceive(
-		b,
-		&Config{ReceiveRecorder: recorder},
+	benchmarkBlockReceive(b,
+		func(count int) (*Config, func()) {
+			recorder, err := NewReceiveRecorder(count)
+			require.NoError(b, err)
+			return &Config{ReceiveRecorder: recorder}, func() {
+				records := recorder.Snapshot()
+				require.Len(b, records, count)
+				require.Zero(b, recorder.Lost())
+				require.Zero(b, recorder.Rejected())
+				for _, record := range records {
+					require.Equal(b, ReceiveFailureNone, record.Failure)
+				}
+			}
+		},
 		func(c *Client, kind uint, raw []byte) (protocol.Message, error) {
 			return c.receiveMessageFromCbor(kind, raw)
 		},
 	)
-	b.ReportMetric(float64(reflect.TypeFor[receiveObservation]().Size()), "B/slot")
-	records := recorder.Snapshot()
-	require.Len(b, records, b.N)
-	require.Zero(b, recorder.Lost())
-	require.Zero(b, recorder.Rejected())
-	for _, record := range records {
-		require.Equal(b, ReceiveFailureNone, record.Failure)
-	}
+	b.ReportMetric(
+		float64(reflect.TypeFor[receiveObservation]().Size()),
+		"B/slot",
+	)
 }
 
 func TestReceiveRecorderContendedUpdateNeverWaits(t *testing.T) {

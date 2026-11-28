@@ -31,7 +31,7 @@ import (
 func BenchmarkBlockReceiveDisabled(b *testing.B) {
 	benchmarkBlockReceive(
 		b,
-		&Config{},
+		func(int) (*Config, func()) { return &Config{}, nil },
 		func(_ *Client, kind uint, raw []byte) (protocol.Message, error) {
 			return NewMsgFromCbor(kind, raw)
 		},
@@ -40,10 +40,11 @@ func BenchmarkBlockReceiveDisabled(b *testing.B) {
 
 func benchmarkBlockReceive(
 	b *testing.B,
-	cfg *Config,
+	newBatch func(int) (*Config, func()),
 	decode func(*Client, uint, []byte) (protocol.Message, error),
 ) {
 	b.Helper()
+	b.StopTimer()
 	var fixture testdata.TestBlock
 	for _, block := range testdata.GetTestBlocks() {
 		if block.Name == "Babbage" {
@@ -63,29 +64,42 @@ func benchmarkBlockReceive(
 	require.NoError(b, err)
 	encoded, err := NewMsgBlock(wrapped).MarshalCBOR()
 	require.NoError(b, err)
-	cfg.BlockRawFunc = func(CallbackContext, uint, []byte) error { return nil }
-	c := NewClient(protocol.ProtocolOptions{
-		Logger: slog.New(slog.DiscardHandler),
-		ConnectionId: connection.ConnectionId{
-			LocalAddr:  &net.TCPAddr{},
-			RemoteAddr: &net.TCPAddr{},
-		},
-	}, cfg)
-	b.Cleanup(c.pipelineCancel)
-	req := c.appendTestRequest(1)
-	req.start = pcommon.NewPoint(block.SlotNumber(), block.Hash().Bytes())
-	req.end, req.started = req.start, true
 	b.ReportAllocs()
 	b.ResetTimer()
-	for range b.N {
-		req.hasLastPoint, req.blocksReceived, req.bytesReceived = false, 0, 0
-		msg, err := decode(c, MessageTypeBlock, encoded)
-		if err != nil {
-			b.Fatal(err)
+	for remaining := b.N; remaining > 0; {
+		count := min(remaining, 10_000)
+		cfg, inspect := newBatch(count)
+		cfg.BlockRawFunc = func(CallbackContext, uint, []byte) error { return nil }
+		func() {
+			c := NewClient(protocol.ProtocolOptions{
+				Logger: slog.New(slog.DiscardHandler),
+				ConnectionId: connection.ConnectionId{
+					LocalAddr: &net.TCPAddr{}, RemoteAddr: &net.TCPAddr{},
+				},
+			}, cfg)
+			defer c.pipelineCancel()
+			req := c.appendTestRequest(1)
+			req.start = pcommon.NewPoint(
+				block.SlotNumber(),
+				block.Hash().Bytes(),
+			)
+			req.end, req.started = req.start, true
+			b.StartTimer()
+			for range count {
+				req.hasLastPoint, req.blocksReceived, req.bytesReceived = false, 0, 0
+				msg, err := decode(c, MessageTypeBlock, encoded)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err := c.handleBlock(msg); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.StopTimer()
+		}()
+		if inspect != nil {
+			inspect()
 		}
-		if err := c.handleBlock(msg); err != nil {
-			b.Fatal(err)
-		}
+		remaining -= count
 	}
-	b.StopTimer()
 }

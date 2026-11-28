@@ -226,8 +226,12 @@ fixed-size metadata rather than body bytes, and never exports on a protocol
 goroutine.
 
 `ReceivedAt` follows decoding the outer protocol message and precedes waiting
-in the receive queue. It is not a packet or NIC timestamp. `HandlingStartedAt`
-distinguishes queue waiting from subsequent processing. `WrapperStartedAt` and
+in the receive queue. It is not a packet or NIC timestamp. For an uncompressed
+body or a compressed frame, `HandlingStartedAt` distinguishes queue waiting
+from subsequent processing. An expanded body shares its frame's receipt
+time, so its interval to `HandlingStartedAt` also includes decompression and
+any earlier body handlers; use the frame record for queue time.
+`WrapperStartedAt` and
 `WrapperCompletedAt` cover the wrapped-block envelope; `DecodeStartedAt` and
 `DecodeCompletedAt` cover the typed block decoder. `CorrelatedAt` follows the
 existing range checks. `CallbackStartedAt` and `CallbackCompletedAt` bracket
