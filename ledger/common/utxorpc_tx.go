@@ -104,8 +104,20 @@ func witnessSetToUtxorpc(
 	return ret, nil
 }
 
-// ScriptToUtxorpc converts a native or Plutus script to its UTxO RPC form.
+// ErrScriptNotRepresentable reports a script that the UTxO RPC schema has no
+// variant for, such as a native script containing a require-guard clause.
+var ErrScriptNotRepresentable = errors.New(
+	"script has no UTxO RPC representation",
+)
+
+// ScriptToUtxorpc converts a native or Plutus script, held by value or by
+// pointer, to its UTxO RPC form. It returns an error wrapping
+// ErrScriptNotRepresentable when the schema cannot express the script.
 func ScriptToUtxorpc(script Script) (*utxorpc.Script, error) {
+	script, err := derefScript(script)
+	if err != nil {
+		return nil, err
+	}
 	switch s := script.(type) {
 	case NativeScript:
 		native, err := nativeScriptToUtxorpc(s.Item())
@@ -133,6 +145,38 @@ func ScriptToUtxorpc(script Script) (*utxorpc.Script, error) {
 		}, nil
 	}
 	return nil, fmt.Errorf("unsupported script type %T", script)
+}
+
+func derefScript(script Script) (Script, error) {
+	var ret Script
+	switch s := script.(type) {
+	case *NativeScript:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV1Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV2Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV3Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV4Script:
+		if s != nil {
+			ret = *s
+		}
+	default:
+		return script, nil
+	}
+	if ret == nil {
+		return nil, fmt.Errorf("nil %T script", script)
+	}
+	return ret, nil
 }
 
 func nativeScriptsToUtxorpc(
@@ -195,6 +239,11 @@ func nativeScriptToUtxorpc(item any) (*utxorpc.NativeScript, error) {
 		ret.NativeScript = &utxorpc.NativeScript_InvalidHereafter{
 			InvalidHereafter: s.Slot,
 		}
+	case *NativeScriptRequireGuard:
+		return nil, fmt.Errorf(
+			"%w: native script require-guard clause",
+			ErrScriptNotRepresentable,
+		)
 	default:
 		return nil, fmt.Errorf("unsupported native script %T", item)
 	}

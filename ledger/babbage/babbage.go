@@ -1260,6 +1260,11 @@ func (o BabbageTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 	var script *utxorpc.Script
 	if o.TxOutScriptRef != nil && o.TxOutScriptRef.Script != nil {
 		script, err = common.ScriptToUtxorpc(o.TxOutScriptRef.Script)
+		// The schema cannot express every script the ledger accepts; the rest
+		// of the output is still accurate, so omit only the script.
+		if errors.Is(err, common.ErrScriptNotRepresentable) {
+			script, err = nil, nil
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert reference script: %w", err)
 		}

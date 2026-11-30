@@ -86,3 +86,49 @@ func TestBabbageTransactionOutputUtxorpcDatumHashOnly(t *testing.T) {
 	require.Nil(t, txOutput.Datum.OriginalCbor)
 	require.Nil(t, txOutput.Script)
 }
+
+func TestBabbageTransactionOutputUtxorpcGuardScriptRefOmitted(t *testing.T) {
+	t.Parallel()
+	addr, err := common.NewAddress(
+		"addr_test1vqg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygxrcya6",
+	)
+	require.NoError(t, err)
+	addrBytes, err := addr.Bytes()
+	require.NoError(t, err)
+	// A require-guard native script, [6, [0, keyhash]], has no UTxO RPC
+	// variant; the output must still convert, without the script.
+	guardScript := []any{6, []any{0, make([]byte, 28)}}
+	scriptRefInner, err := cbor.Encode(
+		[]any{common.ScriptRefTypeNativeScript, guardScript},
+	)
+	require.NoError(t, err)
+	outputCbor, err := cbor.Encode(map[uint]any{
+		0: addrBytes,
+		1: uint64(2_000_000),
+		3: cbor.Tag{Number: cbor.CborTagCbor, Content: scriptRefInner},
+	})
+	require.NoError(t, err)
+	var output BabbageTransactionOutput
+	_, err = cbor.Decode(outputCbor, &output)
+	require.NoError(t, err)
+	require.NotNil(t, output.ScriptRef())
+
+	txOutput, err := output.Utxorpc()
+	require.NoError(t, err)
+	require.Nil(t, txOutput.Script)
+}
+
+func TestBabbageTransactionOutputUtxorpcPointerScriptRef(t *testing.T) {
+	t.Parallel()
+	plutusScript := common.PlutusV2Script{0x01, 0x02}
+	output := BabbageTransactionOutput{
+		OutputAmount: mary.MaryTransactionOutputValue{Amount: 1000},
+		TxOutScriptRef: &common.ScriptRef{
+			Type:   common.ScriptRefTypePlutusV2,
+			Script: &plutusScript,
+		},
+	}
+	txOutput, err := output.Utxorpc()
+	require.NoError(t, err)
+	require.Equal(t, []byte(plutusScript), txOutput.Script.GetPlutusV2())
+}

@@ -93,7 +93,7 @@ func TestNativeScriptToUtxorpcNested(t *testing.T) {
 	require.Equal(t, uint64(9), items[4].GetInvalidHereafter())
 
 	_, err = nativeScriptToUtxorpc(&NativeScriptRequireGuard{})
-	require.ErrorContains(t, err, "unsupported native script")
+	require.ErrorIs(t, err, ErrScriptNotRepresentable)
 }
 
 func TestMetadatumToUtxorpc(t *testing.T) {
