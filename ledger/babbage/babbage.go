@@ -1247,17 +1247,31 @@ func (o BabbageTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 		datumHash = []byte{}
 	}
 
+	datum := &utxorpc.Datum{Hash: datumHash}
+	if o.DatumOption != nil && o.DatumOption.data != nil {
+		payload, err := common.PlutusDataToUtxorpc(o.DatumOption.data.Data)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert inline datum: %w", err)
+		}
+		datum.Payload = payload
+		datum.OriginalCbor = o.DatumOption.data.Cbor()
+	}
+
+	var script *utxorpc.Script
+	if o.TxOutScriptRef != nil && o.TxOutScriptRef.Script != nil {
+		script, err = common.ScriptToUtxorpc(o.TxOutScriptRef.Script)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert reference script: %w", err)
+		}
+	}
+
 	return &utxorpc.TxOutput{
-			Address: address,
-			Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
-			Assets:  assets,
-			Datum: &utxorpc.Datum{
-				Hash: datumHash,
-				// OriginalCbor: o.Datum().Cbor(),
-			},
-			// Script:    o.ScriptRef,
-		},
-		nil
+		Address: address,
+		Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
+		Assets:  assets,
+		Datum:   datum,
+		Script:  script,
+	}, nil
 }
 
 func (o BabbageTransactionOutput) String() string {

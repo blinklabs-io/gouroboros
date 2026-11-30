@@ -88,14 +88,14 @@ func witnessSetToUtxorpc(
 		}
 	}
 	for _, s := range scripts {
-		script, err := scriptToUtxorpc(s)
+		script, err := ScriptToUtxorpc(s)
 		if err != nil {
 			return nil, err
 		}
 		ret.Script = append(ret.Script, script)
 	}
 	for _, d := range ws.PlutusData() {
-		datum, err := plutusDataToUtxorpc(d.Data)
+		datum, err := PlutusDataToUtxorpc(d.Data)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +104,8 @@ func witnessSetToUtxorpc(
 	return ret, nil
 }
 
-func scriptToUtxorpc(script Script) (*utxorpc.Script, error) {
+// ScriptToUtxorpc converts a native or Plutus script to its UTxO RPC form.
+func ScriptToUtxorpc(script Script) (*utxorpc.Script, error) {
 	switch s := script.(type) {
 	case NativeScript:
 		native, err := nativeScriptToUtxorpc(s.Item())
@@ -216,7 +217,8 @@ func plutusConstrTag(
 	return 102, index.Uint64(), nil
 }
 
-func plutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
+// PlutusDataToUtxorpc converts Plutus data to its UTxO RPC form.
+func PlutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
 	switch v := pd.(type) {
 	case *data.Constr:
 		tag, anyConstructor, err := plutusConstrTag(v.Tag)
@@ -239,11 +241,11 @@ func plutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
 	case *data.Map:
 		pairs := make([]*utxorpc.PlutusDataPair, 0, len(v.Pairs()))
 		for _, pair := range v.Pairs() {
-			key, err := plutusDataToUtxorpc(pair[0])
+			key, err := PlutusDataToUtxorpc(pair[0])
 			if err != nil {
 				return nil, err
 			}
-			value, err := plutusDataToUtxorpc(pair[1])
+			value, err := PlutusDataToUtxorpc(pair[1])
 			if err != nil {
 				return nil, err
 			}
@@ -285,7 +287,7 @@ func plutusDataListToUtxorpc(
 ) ([]*utxorpc.PlutusData, error) {
 	ret := make([]*utxorpc.PlutusData, 0, len(items))
 	for _, item := range items {
-		converted, err := plutusDataToUtxorpc(item)
+		converted, err := PlutusDataToUtxorpc(item)
 		if err != nil {
 			return nil, err
 		}
@@ -357,7 +359,7 @@ func auxDataToUtxorpc(
 			scripts = append(scripts, s)
 		}
 		for _, s := range scripts {
-			script, err := scriptToUtxorpc(s)
+			script, err := ScriptToUtxorpc(s)
 			if err != nil {
 				return nil, err
 			}
@@ -483,7 +485,7 @@ func attachRedeemers(tx Transaction, ret *utxorpc.Tx) error {
 		return cmp.Compare(inputs[a].Index(), inputs[b].Index())
 	})
 	for key, value := range witnesses.Redeemers().Iter() {
-		payload, err := plutusDataToUtxorpc(value.Data.Data)
+		payload, err := PlutusDataToUtxorpc(value.Data.Data)
 		if err != nil {
 			return fmt.Errorf("redeemer payload: %w", err)
 		}
