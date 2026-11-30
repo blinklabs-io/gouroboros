@@ -88,14 +88,14 @@ func witnessSetToUtxorpc(
 		}
 	}
 	for _, s := range scripts {
-		script, err := scriptToUtxorpc(s)
+		script, err := ScriptToUtxorpc(s)
 		if err != nil {
 			return nil, err
 		}
 		ret.Script = append(ret.Script, script)
 	}
 	for _, d := range ws.PlutusData() {
-		datum, err := plutusDataToUtxorpc(d.Data)
+		datum, err := PlutusDataToUtxorpc(d.Data)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +104,20 @@ func witnessSetToUtxorpc(
 	return ret, nil
 }
 
-func scriptToUtxorpc(script Script) (*utxorpc.Script, error) {
+// ErrScriptNotRepresentable reports a script that the UTxO RPC schema has no
+// variant for, such as a native script containing a require-guard clause.
+var ErrScriptNotRepresentable = errors.New(
+	"script has no UTxO RPC representation",
+)
+
+// ScriptToUtxorpc converts a native or Plutus script, held by value or by
+// pointer, to its UTxO RPC form. It returns an error wrapping
+// ErrScriptNotRepresentable when the schema cannot express the script.
+func ScriptToUtxorpc(script Script) (*utxorpc.Script, error) {
+	script, err := derefScript(script)
+	if err != nil {
+		return nil, err
+	}
 	switch s := script.(type) {
 	case NativeScript:
 		native, err := nativeScriptToUtxorpc(s.Item())
@@ -132,6 +145,38 @@ func scriptToUtxorpc(script Script) (*utxorpc.Script, error) {
 		}, nil
 	}
 	return nil, fmt.Errorf("unsupported script type %T", script)
+}
+
+func derefScript(script Script) (Script, error) {
+	var ret Script
+	switch s := script.(type) {
+	case *NativeScript:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV1Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV2Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV3Script:
+		if s != nil {
+			ret = *s
+		}
+	case *PlutusV4Script:
+		if s != nil {
+			ret = *s
+		}
+	default:
+		return script, nil
+	}
+	if ret == nil {
+		return nil, fmt.Errorf("nil %T script", script)
+	}
+	return ret, nil
 }
 
 func nativeScriptsToUtxorpc(
@@ -194,6 +239,11 @@ func nativeScriptToUtxorpc(item any) (*utxorpc.NativeScript, error) {
 		ret.NativeScript = &utxorpc.NativeScript_InvalidHereafter{
 			InvalidHereafter: s.Slot,
 		}
+	case *NativeScriptRequireGuard:
+		return nil, fmt.Errorf(
+			"%w: native script require-guard clause",
+			ErrScriptNotRepresentable,
+		)
 	default:
 		return nil, fmt.Errorf("unsupported native script %T", item)
 	}
@@ -216,7 +266,8 @@ func plutusConstrTag(
 	return 102, index.Uint64(), nil
 }
 
-func plutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
+// PlutusDataToUtxorpc converts Plutus data to its UTxO RPC form.
+func PlutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
 	switch v := pd.(type) {
 	case *data.Constr:
 		tag, anyConstructor, err := plutusConstrTag(v.Tag)
@@ -239,11 +290,11 @@ func plutusDataToUtxorpc(pd data.PlutusData) (*utxorpc.PlutusData, error) {
 	case *data.Map:
 		pairs := make([]*utxorpc.PlutusDataPair, 0, len(v.Pairs()))
 		for _, pair := range v.Pairs() {
-			key, err := plutusDataToUtxorpc(pair[0])
+			key, err := PlutusDataToUtxorpc(pair[0])
 			if err != nil {
 				return nil, err
 			}
-			value, err := plutusDataToUtxorpc(pair[1])
+			value, err := PlutusDataToUtxorpc(pair[1])
 			if err != nil {
 				return nil, err
 			}
@@ -285,7 +336,7 @@ func plutusDataListToUtxorpc(
 ) ([]*utxorpc.PlutusData, error) {
 	ret := make([]*utxorpc.PlutusData, 0, len(items))
 	for _, item := range items {
-		converted, err := plutusDataToUtxorpc(item)
+		converted, err := PlutusDataToUtxorpc(item)
 		if err != nil {
 			return nil, err
 		}
@@ -357,7 +408,7 @@ func auxDataToUtxorpc(
 			scripts = append(scripts, s)
 		}
 		for _, s := range scripts {
-			script, err := scriptToUtxorpc(s)
+			script, err := ScriptToUtxorpc(s)
 			if err != nil {
 				return nil, err
 			}
@@ -483,7 +534,7 @@ func attachRedeemers(tx Transaction, ret *utxorpc.Tx) error {
 		return cmp.Compare(inputs[a].Index(), inputs[b].Index())
 	})
 	for key, value := range witnesses.Redeemers().Iter() {
-		payload, err := plutusDataToUtxorpc(value.Data.Data)
+		payload, err := PlutusDataToUtxorpc(value.Data.Data)
 		if err != nil {
 			return fmt.Errorf("redeemer payload: %w", err)
 		}

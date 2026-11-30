@@ -38,7 +38,7 @@ func TestPlutusDataToUtxorpcConstrTags(t *testing.T) {
 		{127, 1400, 0},
 		{128, 102, 128},
 	} {
-		got, err := plutusDataToUtxorpc(data.NewConstr(tc.index))
+		got, err := PlutusDataToUtxorpc(data.NewConstr(tc.index))
 		require.NoError(t, err)
 		require.Equal(t, tc.tag, got.GetConstr().Tag, "index %d", tc.index)
 		require.Equal(t, tc.anyConstr, got.GetConstr().AnyConstructor)
@@ -56,7 +56,7 @@ func TestPlutusDataToUtxorpcContainers(t *testing.T) {
 			data.NewConstr(1),
 		),
 	}})
-	got, err := plutusDataToUtxorpc(pd)
+	got, err := PlutusDataToUtxorpc(pd)
 	require.NoError(t, err)
 	pair := got.GetMap().Pairs[0]
 	require.Equal(t, []byte{1}, pair.Key.GetBoundedBytes())
@@ -93,7 +93,7 @@ func TestNativeScriptToUtxorpcNested(t *testing.T) {
 	require.Equal(t, uint64(9), items[4].GetInvalidHereafter())
 
 	_, err = nativeScriptToUtxorpc(&NativeScriptRequireGuard{})
-	require.ErrorContains(t, err, "unsupported native script")
+	require.ErrorIs(t, err, ErrScriptNotRepresentable)
 }
 
 func TestMetadatumToUtxorpc(t *testing.T) {
