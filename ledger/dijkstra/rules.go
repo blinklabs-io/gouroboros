@@ -4334,14 +4334,15 @@ func MinFeeTxWithRefScriptSize(
 	return baseFee + refScriptFee, nil
 }
 
-// MinFeeTxWithUtxo calculates the Dijkstra minimum fee from reference scripts
-// consumed by the top-level transaction and every subtransaction.
+// MinFeeTxWithUtxo charges reference scripts from the top-level body only,
+// matching getConwayMinFeeTxUtxo in the reference ledger. Child scripts still
+// contribute to the separate batch reference-script size limit.
 func MinFeeTxWithUtxo(
 	tx common.Transaction,
 	pp common.ProtocolParameters,
 	utxoState common.UtxoState,
 ) (uint64, error) {
-	scriptSize, err := consumedRefScriptSize(tx, utxoState)
+	scriptSize, err := common.ConsumedReferenceScriptSize(tx, utxoState)
 	if err != nil {
 		return 0, err
 	}

@@ -2875,7 +2875,8 @@ func TestDijkstraRefScriptFeeUsesConsumedScriptSet(t *testing.T) {
 	require.Zero(t, publishingFee)
 }
 
-func TestDijkstraRefScriptFeeIncludesSubTransactions(t *testing.T) {
+func TestDijkstraRefScriptFeeExcludesSubTransactions(t *testing.T) {
+	t.Parallel()
 	input, utxo := dijkstraRefScriptInput(t, 0x01, 0, 101)
 	tx := &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
@@ -2906,23 +2907,23 @@ func TestDijkstraRefScriptFeeIncludesSubTransactions(t *testing.T) {
 	}
 	ls := dijkstraRefScriptLedgerState(t, utxo)
 
-	t.Run("fee includes sub-transaction reference scripts", func(t *testing.T) {
+	t.Run("fee excludes sub-transaction reference scripts", func(t *testing.T) {
 		minFee, err := MinFeeTxWithUtxo(tx, pp, ls)
 		require.NoError(t, err)
-		require.Equal(t, uint64(102), minFee)
+		require.Zero(t, minFee)
 	})
 
 	t.Run(
-		"fee includes sub-transaction scripts for value transaction",
+		"fee excludes sub-transaction scripts for value transaction",
 		func(t *testing.T) {
 			minFee, err := MinFeeTxWithUtxo(*tx, pp, ls)
 			require.NoError(t, err)
-			require.Equal(t, uint64(102), minFee)
+			require.Zero(t, minFee)
 		},
 	)
 
 	t.Run(
-		"fee includes sub-transaction scripts for wrapped transaction",
+		"fee excludes sub-transaction scripts for wrapped transaction",
 		func(t *testing.T) {
 			minFee, err := MinFeeTxWithUtxo(
 				struct{ *DijkstraTransaction }{tx},
@@ -2930,9 +2931,29 @@ func TestDijkstraRefScriptFeeIncludesSubTransactions(t *testing.T) {
 				ls,
 			)
 			require.NoError(t, err)
-			require.Equal(t, uint64(102), minFee)
+			require.Zero(t, minFee)
 		},
 	)
+
+	t.Run("fee rule accepts an exact fee without child scripts", func(t *testing.T) {
+		require.NoError(t, UtxoValidateFeeTooSmallUtxo(tx, 0, ls, pp))
+	})
+
+	t.Run("top-level script remains chargeable with the same child input", func(t *testing.T) {
+		top := *tx
+		top.Body = tx.Body
+		top.Body.TxReferenceInputs = cbor.NewSetType(
+			[]shelley.ShelleyTransactionInput{input}, false,
+		)
+		minFee, err := MinFeeTxWithUtxo(&top, pp, ls)
+		require.NoError(t, err)
+		require.Equal(t, uint64(102), minFee)
+		top.Body.TxFee = minFee - 1
+		require.ErrorAs(t, UtxoValidateFeeTooSmallUtxo(&top, 0, ls, pp),
+			&shelley.FeeTooSmallUtxoError{})
+		top.Body.TxFee = minFee
+		require.NoError(t, UtxoValidateFeeTooSmallUtxo(&top, 0, ls, pp))
+	})
 
 	t.Run("per-tx limit uses batch reference scripts", func(t *testing.T) {
 		err := UtxoValidateRefScriptSizePerTx(tx, 0, ls, pp)
