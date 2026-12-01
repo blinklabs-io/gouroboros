@@ -2907,53 +2907,82 @@ func TestDijkstraRefScriptFeeExcludesSubTransactions(t *testing.T) {
 	}
 	ls := dijkstraRefScriptLedgerState(t, utxo)
 
-	t.Run("fee excludes sub-transaction reference scripts", func(t *testing.T) {
-		minFee, err := MinFeeTxWithUtxo(tx, pp, ls)
-		require.NoError(t, err)
-		require.Zero(t, minFee)
-	})
-
-	t.Run(
-		"fee excludes sub-transaction scripts for value transaction",
-		func(t *testing.T) {
-			minFee, err := MinFeeTxWithUtxo(*tx, pp, ls)
-			require.NoError(t, err)
-			require.Zero(t, minFee)
+	forms := []struct {
+		name string
+		wrap func(*DijkstraTransaction) common.Transaction
+	}{
+		{
+			"pointer",
+			func(tx *DijkstraTransaction) common.Transaction { return tx },
 		},
-	)
-
-	t.Run(
-		"fee excludes sub-transaction scripts for wrapped transaction",
-		func(t *testing.T) {
-			minFee, err := MinFeeTxWithUtxo(
-				struct{ *DijkstraTransaction }{tx},
-				pp,
-				ls,
+		{
+			"value",
+			func(tx *DijkstraTransaction) common.Transaction { return *tx },
+		},
+		{"wrapped", func(tx *DijkstraTransaction) common.Transaction {
+			return struct{ *DijkstraTransaction }{tx}
+		}},
+	}
+	for _, form := range forms {
+		t.Run(form.name, func(t *testing.T) {
+			t.Parallel()
+			params := *pp
+			params.MinFeeB = 3
+			candidate := *tx
+			candidate.Body.TxFee = 3
+			minFee, err := MinFeeTxWithUtxo(form.wrap(&candidate), &params, ls)
+			require.NoError(t, err)
+			require.Equal(t, uint64(3), minFee)
+			require.NoError(
+				t,
+				UtxoValidateFeeTooSmallUtxo(
+					form.wrap(&candidate),
+					0,
+					ls,
+					&params,
+				),
 			)
+			candidate.Body.TxFee--
+			require.ErrorAs(
+				t,
+				UtxoValidateFeeTooSmallUtxo(
+					form.wrap(&candidate),
+					0,
+					ls,
+					&params,
+				),
+				&shelley.FeeTooSmallUtxoError{},
+			)
+
+			candidate.Body.TxReferenceInputs = cbor.NewSetType(
+				[]shelley.ShelleyTransactionInput{input}, false,
+			)
+			minFee, err = MinFeeTxWithUtxo(form.wrap(&candidate), &params, ls)
 			require.NoError(t, err)
-			require.Zero(t, minFee)
-		},
-	)
-
-	t.Run("fee rule accepts an exact fee without child scripts", func(t *testing.T) {
-		require.NoError(t, UtxoValidateFeeTooSmallUtxo(tx, 0, ls, pp))
-	})
-
-	t.Run("top-level script remains chargeable with the same child input", func(t *testing.T) {
-		top := *tx
-		top.Body = tx.Body
-		top.Body.TxReferenceInputs = cbor.NewSetType(
-			[]shelley.ShelleyTransactionInput{input}, false,
-		)
-		minFee, err := MinFeeTxWithUtxo(&top, pp, ls)
-		require.NoError(t, err)
-		require.Equal(t, uint64(102), minFee)
-		top.Body.TxFee = minFee - 1
-		require.ErrorAs(t, UtxoValidateFeeTooSmallUtxo(&top, 0, ls, pp),
-			&shelley.FeeTooSmallUtxoError{})
-		top.Body.TxFee = minFee
-		require.NoError(t, UtxoValidateFeeTooSmallUtxo(&top, 0, ls, pp))
-	})
+			require.Equal(t, uint64(105), minFee)
+			candidate.Body.TxFee = minFee - 1
+			require.ErrorAs(
+				t,
+				UtxoValidateFeeTooSmallUtxo(
+					form.wrap(&candidate),
+					0,
+					ls,
+					&params,
+				),
+				&shelley.FeeTooSmallUtxoError{},
+			)
+			candidate.Body.TxFee = minFee
+			require.NoError(
+				t,
+				UtxoValidateFeeTooSmallUtxo(
+					form.wrap(&candidate),
+					0,
+					ls,
+					&params,
+				),
+			)
+		})
+	}
 
 	t.Run("per-tx limit uses batch reference scripts", func(t *testing.T) {
 		err := UtxoValidateRefScriptSizePerTx(tx, 0, ls, pp)

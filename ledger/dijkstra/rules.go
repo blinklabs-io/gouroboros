@@ -726,7 +726,8 @@ func (s *dijkstraGovernanceStateView) proposedCommitteeMember(
 			continue
 		}
 		for credential, expiry := range action.CredEpochs {
-			if credential == nil || dijkstraAccountKeyFor(*credential) != coldKey {
+			if credential == nil ||
+				dijkstraAccountKeyFor(*credential) != coldKey {
 				continue
 			}
 			if member == nil || expiry > member.ExpiryEpoch {
@@ -4336,7 +4337,7 @@ func MinFeeTxWithRefScriptSize(
 
 // MinFeeTxWithUtxo charges reference scripts from the top-level body only,
 // matching getConwayMinFeeTxUtxo in the reference ledger. Child scripts still
-// contribute to the separate batch reference-script size limit.
+// count toward the per-transaction reference-script size limit.
 func MinFeeTxWithUtxo(
 	tx common.Transaction,
 	pp common.ProtocolParameters,
