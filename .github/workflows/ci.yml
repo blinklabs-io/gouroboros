@@ -14,15 +14,33 @@ concurrency:
 
 jobs:
   go-test:
-    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-test.yml@d90d0eef9c2d00ecac430e1b184ac2993ac768fb
+    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@97950cff2d80bf9bb35bb7911ea68eebb547bb2a
     permissions:
       contents: read
     with:
+      analysis-go-version: 1.26.x
+      analysis-platform: ubuntu-26.04
+      check-format: true
+      check-mod-tidy: true
       go-arches: '["amd64","386"]'
-      nilaway-include-pkgs: github.com/blinklabs-io/gouroboros
+      go-versions: '["1.26.x","1.27.x"]'
+      golangci-version: v2.15.0
+      govulncheck-version: v1.7.0
+      max-parallel: 2
+      module-directories: '["."]'
+      nilaway-include-pkgs: github.com/${{ github.repository }}
+      nilaway-version: ad240b12fb4c370017eb413f0388c71f3be8722c
+      platforms: '["ubuntu-26.04"]'
+      race-enabled: true
+      race-go-version: 1.27.x
+      race-platform: ubuntu-26.04
+      run-build: false
       run-golangci-lint: true
+      run-govulncheck: true
       run-nilaway: true
+      run-vet: true
       submodules: true
+      verify-modules: true
   publish:
     needs: [go-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
