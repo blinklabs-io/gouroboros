@@ -1954,6 +1954,10 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
+	rewardAccount, err := c.rewardAccountBytes()
+	if err != nil {
+		return nil, err
+	}
 	tmpPoolOwners := make([][]byte, len(c.PoolOwners))
 	for i, owner := range c.PoolOwners {
 		tmpPoolOwners[i] = owner.Bytes()
@@ -1980,7 +1984,7 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 				Pledge:        ToUtxorpcBigInt(c.Pledge),
 				Cost:          ToUtxorpcBigInt(c.Cost),
 				Margin:        margin,
-				RewardAccount: c.RewardAccount.Bytes(),
+				RewardAccount: rewardAccount,
 				PoolOwners:    tmpPoolOwners,
 				Relays:        tmpRelays,
 				PoolMetadata:  poolMetadata,

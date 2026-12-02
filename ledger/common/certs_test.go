@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net"
 	"reflect"
@@ -892,4 +893,49 @@ func TestDrepCBORRoundTrip(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, expected, actual)
 	}
+}
+
+func TestPoolRegistrationCertificateUtxorpcRewardAccount(t *testing.T) {
+	credential := bytes.Repeat([]byte{0x03}, Blake2b224Size)
+	for _, header := range []byte{0xe0, 0xe1, 0xf0, 0xf1} {
+		t.Run(fmt.Sprintf("header 0x%02x", header), func(t *testing.T) {
+			rewardAccount := append([]byte{header}, credential...)
+			encoded, err := cbor.Encode([]any{
+				uint(CertificateTypePoolRegistration),
+				NewBlake2b224(bytes.Repeat([]byte{0x01}, Blake2b224Size)),
+				NewBlake2b256(bytes.Repeat([]byte{0x02}, Blake2b256Size)),
+				uint64(1_000_000),
+				uint64(340_000_000),
+				NewGenesisRat(1, 20),
+				rewardAccount,
+				[]AddrKeyHash{},
+				[]PoolRelay{},
+				nil,
+			})
+			require.NoError(t, err)
+			var decoded PoolRegistrationCertificate
+			_, err = cbor.Decode(encoded, &decoded)
+			require.NoError(t, err)
+
+			converted, err := decoded.Utxorpc()
+			require.NoError(t, err)
+			assert.Equal(
+				t,
+				rewardAccount,
+				converted.GetPoolRegistration().GetRewardAccount(),
+			)
+		})
+	}
+
+	t.Run("constructed without reward account metadata", func(t *testing.T) {
+		cert := PoolRegistrationCertificate{
+			CertType:      uint(CertificateTypePoolRegistration),
+			Margin:        NewGenesisRat(1, 20),
+			RewardAccount: NewBlake2b224(credential),
+		}
+		_, err := cbor.Encode(cert)
+		require.Error(t, err)
+		_, err = cert.Utxorpc()
+		require.ErrorContains(t, err, "pool reward account metadata")
+	})
 }

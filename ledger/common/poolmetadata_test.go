@@ -56,6 +56,10 @@ func TestPoolRegistrationUtxorpcOptionalMetadata(t *testing.T) {
 				Margin:       common.NewGenesisRat(0, 1),
 				PoolMetadata: test.metadata,
 			}
+			require.NoError(t, cert.SetRewardAccountCredential(
+				common.Credential{CredType: common.CredentialTypeAddrKeyHash},
+				common.AddressNetworkTestnet,
+			))
 			var converted *utxorpc.Certificate
 			require.NotPanics(t, func() {
 				var err error
@@ -218,6 +222,10 @@ func TestPoolRegistrationCertificateUtxorpcIncludesMetadata(t *testing.T) {
 		Relays:        []common.PoolRelay{},
 		PoolMetadata:  pm,
 	}
+	require.NoError(t, cert.SetRewardAccountCredential(
+		common.Credential{CredType: common.CredentialTypeAddrKeyHash},
+		common.AddressNetworkTestnet,
+	))
 
 	rpcCert, err := cert.Utxorpc()
 	assert.NoError(t, err)
