@@ -950,6 +950,16 @@ func validateDijkstraGovernanceLevels(
 	if !ok {
 		return validate(tx, ls)
 	}
+	levels := dijkstraTransactionLevels(dijkstraTx)
+	if len(levels) == 1 && len(dijkstraTx.Body.TxProposalProcedures) == 0 &&
+		len(dijkstraTx.Body.TxCertificates) == 0 {
+		// Keep the level projection and governance capabilities. With no
+		// proposals or certificates to stage, the view can use nil maps.
+		return validate(
+			levels[0],
+			&dijkstraGovernanceStateView{LedgerState: ls},
+		)
+	}
 	state := &dijkstraGovernanceStateView{
 		LedgerState:      ls,
 		actions:          make(map[common.GovActionId]common.GovActionState),
@@ -961,7 +971,7 @@ func validateDijkstraGovernanceLevels(
 		committeeCold:    make(map[dijkstraAccountKey]*common.CommitteeMember),
 		committeeColdHot: make(map[dijkstraAccountKey]*dijkstraAccountKey),
 	}
-	for _, level := range dijkstraTransactionLevels(dijkstraTx) {
+	for _, level := range levels {
 		if err := validate(level, state); err != nil {
 			return err
 		}
