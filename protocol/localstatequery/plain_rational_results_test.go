@@ -77,10 +77,13 @@ func TestRewardProvenanceResultAcceptsPlainRationals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			raw := cbor.RawMessage(mustDecodeHex(t, ratio))
 			inner := []any{
-				uint64(432000), map[ledger.Blake2b224]uint64{},
+				uint64(432000),
+				map[ledger.Blake2b224]uint64{},
 				uint64(1), uint64(2), uint64(3), uint64(4), uint64(5),
 				uint64(6), raw, uint64(7), raw, uint64(8), uint64(9),
-				uint64(10), cbor.RawMessage{0xa0}, cbor.RawMessage{0xa0},
+				uint64(10),
+				cbor.RawMessage{0xa0},
+				cbor.RawMessage{0xa0},
 			}
 			data, err := cbor.Encode([]any{inner})
 			require.NoError(t, err)

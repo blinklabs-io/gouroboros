@@ -148,29 +148,49 @@ func TestPreConwaySetFieldsRefuseTag258(t *testing.T) {
 		}
 	}
 	cases := []tc{
-		{"shelley pool owners", certs(shelleyBodyFields),
-			func() any { return &shelley.ShelleyTransactionBody{} }},
-		{"allegra pool owners", certs(alonzoBodyFields),
-			func() any { return &allegra.AllegraTransactionBody{} }},
-		{"mary pool owners", certs(alonzoBodyFields),
-			func() any { return &mary.MaryTransactionBody{} }},
-		{"alonzo pool owners", certs(alonzoBodyFields),
-			func() any { return &alonzo.AlonzoTransactionBody{} }},
-		{"babbage pool owners", certs(alonzoBodyFields),
-			func() any { return &babbage.BabbageTransactionBody{} }},
-		{"alonzo collateral", bodyField(alonzoBodyFields, 0x0d, txIn(2)),
-			func() any { return &alonzo.AlonzoTransactionBody{} }},
-		{"alonzo required signers",
+		{
+			"shelley pool owners", certs(shelleyBodyFields),
+			func() any { return &shelley.ShelleyTransactionBody{} },
+		},
+		{
+			"allegra pool owners", certs(alonzoBodyFields),
+			func() any { return &allegra.AllegraTransactionBody{} },
+		},
+		{
+			"mary pool owners", certs(alonzoBodyFields),
+			func() any { return &mary.MaryTransactionBody{} },
+		},
+		{
+			"alonzo pool owners", certs(alonzoBodyFields),
+			func() any { return &alonzo.AlonzoTransactionBody{} },
+		},
+		{
+			"babbage pool owners", certs(alonzoBodyFields),
+			func() any { return &babbage.BabbageTransactionBody{} },
+		},
+		{
+			"alonzo collateral", bodyField(alonzoBodyFields, 0x0d, txIn(2)),
+			func() any { return &alonzo.AlonzoTransactionBody{} },
+		},
+		{
+			"alonzo required signers",
 			bodyField(alonzoBodyFields, 0x0e, bstr(28, 2)),
-			func() any { return &alonzo.AlonzoTransactionBody{} }},
-		{"babbage collateral", bodyField(alonzoBodyFields, 0x0d, txIn(2)),
-			func() any { return &babbage.BabbageTransactionBody{} }},
-		{"babbage required signers",
+			func() any { return &alonzo.AlonzoTransactionBody{} },
+		},
+		{
+			"babbage collateral", bodyField(alonzoBodyFields, 0x0d, txIn(2)),
+			func() any { return &babbage.BabbageTransactionBody{} },
+		},
+		{
+			"babbage required signers",
 			bodyField(alonzoBodyFields, 0x0e, bstr(28, 2)),
-			func() any { return &babbage.BabbageTransactionBody{} }},
-		{"babbage reference inputs",
+			func() any { return &babbage.BabbageTransactionBody{} },
+		},
+		{
+			"babbage reference inputs",
 			bodyField(alonzoBodyFields, 0x12, txIn(2)),
-			func() any { return &babbage.BabbageTransactionBody{} }},
+			func() any { return &babbage.BabbageTransactionBody{} },
+		},
 	}
 	witnessFields := []struct {
 		key  byte
@@ -187,18 +207,24 @@ func TestPreConwaySetFieldsRefuseTag258(t *testing.T) {
 	}
 	for _, w := range witnessFields {
 		if w.key <= 2 {
-			cases = append(cases, tc{"shelley " + w.name,
+			cases = append(cases, tc{
+				"shelley " + w.name,
 				witness(w.key, w.item),
-				func() any { return &shelley.ShelleyTransactionWitnessSet{} }})
+				func() any { return &shelley.ShelleyTransactionWitnessSet{} },
+			})
 		}
 		if w.key <= 5 {
-			cases = append(cases, tc{"alonzo " + w.name,
+			cases = append(cases, tc{
+				"alonzo " + w.name,
 				witness(w.key, w.item),
-				func() any { return &alonzo.AlonzoTransactionWitnessSet{} }})
+				func() any { return &alonzo.AlonzoTransactionWitnessSet{} },
+			})
 		}
-		cases = append(cases, tc{"babbage " + w.name,
+		cases = append(cases, tc{
+			"babbage " + w.name,
 			witness(w.key, w.item),
-			func() any { return &babbage.BabbageTransactionWitnessSet{} }})
+			func() any { return &babbage.BabbageTransactionWitnessSet{} },
+		})
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -368,36 +394,48 @@ func TestBuiltPoolOwnersRoundTripPerEra(t *testing.T) {
 		certs  func(body) []common.CertificateWrapper
 		tagged bool
 	}{
-		{"shelley", shelleyBodyFields(field{0x04, arr(poolCert(false))}),
+		{
+			"shelley", shelleyBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &shelley.ShelleyTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*shelley.ShelleyTransactionBody).TxCertificates
-			}, false},
-		{"allegra", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
+			}, false,
+		},
+		{
+			"allegra", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &allegra.AllegraTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*allegra.AllegraTransactionBody).TxCertificates
-			}, false},
-		{"mary", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
+			}, false,
+		},
+		{
+			"mary", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &mary.MaryTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*mary.MaryTransactionBody).TxCertificates
-			}, false},
-		{"alonzo", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
+			}, false,
+		},
+		{
+			"alonzo", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &alonzo.AlonzoTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*alonzo.AlonzoTransactionBody).TxCertificates
-			}, false},
-		{"babbage", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
+			}, false,
+		},
+		{
+			"babbage", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &babbage.BabbageTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*babbage.BabbageTransactionBody).TxCertificates
-			}, false},
-		{"conway", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
+			}, false,
+		},
+		{
+			"conway", alonzoBodyFields(field{0x04, arr(poolCert(false))}),
 			func() body { return &conway.ConwayTransactionBody{} },
 			func(b body) []common.CertificateWrapper {
 				return b.(*conway.ConwayTransactionBody).TxCertificates
-			}, true},
+			}, true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			built := tc.dest()

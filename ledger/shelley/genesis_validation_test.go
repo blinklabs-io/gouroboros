@@ -21,9 +21,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/stretchr/testify/require"
 )
 
 // loadShelleyDoc reads a genesis fixture into a generic document. Numbers keep

@@ -17,12 +17,11 @@ package conway_test
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/cbor"
 	internaltest "github.com/blinklabs-io/gouroboros/internal/test"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // maxRejectMapAllocBytes is far below the megabytes needed to hold every pair of
