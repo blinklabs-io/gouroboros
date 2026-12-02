@@ -32,10 +32,31 @@ var errPreDecodeRefused = errors.New("pre-decode check refused the block")
 
 // The Musashi fixture is a block the typed Conway decoder rejects, so a
 // request that reaches the decoder fails with "decode Conway block error".
-// Failing with the pre-decode error instead shows the check ran first.
+// Failing with the pre-decode error shows the check ran before the decode
+// error was acted on; the receive record shows the decode never started.
+
+func newPreDecodeRecorder(t *testing.T) *blockfetch.ReceiveRecorder {
+	t.Helper()
+	recorder, err := blockfetch.NewReceiveRecorder(4)
+	require.NoError(t, err)
+	return recorder
+}
+
+func requireRefusedBeforeDecode(
+	t *testing.T,
+	recorder *blockfetch.ReceiveRecorder,
+) {
+	t.Helper()
+	records := recorder.Snapshot()
+	require.Len(t, records, 1)
+	require.Equal(t, blockfetch.ReceiveFailureConsumer, records[0].Failure)
+	require.True(t, records[0].HasBlockType)
+	require.True(t, records[0].DecodeStartedAt.IsZero())
+}
 
 func TestBlockPreDecodeFuncRefusesRangeBlockBeforeDecode(t *testing.T) {
 	raw, point := musashiBlockFixture(t)
+	recorder := newPreDecodeRecorder(t)
 	conversation := append(
 		conversationHandshakeRequestRange,
 		ouroboros_mock.ConversationEntryOutput{
@@ -63,6 +84,7 @@ func TestBlockPreDecodeFuncRefusesRangeBlockBeforeDecode(t *testing.T) {
 		},
 		ouroboros.WithBlockFetchConfig(blockfetch.Config{
 			SkipBlockValidation: true,
+			ReceiveRecorder:     recorder,
 			BlockPreDecodeFunc: func(
 				_ blockfetch.CallbackContext,
 				blockType uint,
@@ -83,6 +105,7 @@ func TestBlockPreDecodeFuncRefusesRangeBlockBeforeDecode(t *testing.T) {
 		}),
 	)
 	require.ErrorIs(t, connErr, errPreDecodeRefused)
+	requireRefusedBeforeDecode(t, recorder)
 	select {
 	case got := <-seen:
 		require.Equal(t, raw, got)
@@ -98,6 +121,7 @@ func TestBlockPreDecodeFuncRefusesRangeBlockBeforeDecode(t *testing.T) {
 
 func TestBlockPreDecodeFuncRefusesSingleBlockBeforeDecode(t *testing.T) {
 	raw, point := musashiBlockFixture(t)
+	recorder := newPreDecodeRecorder(t)
 	conversation := append(
 		conversationHandshakeRequestRange,
 		ouroboros_mock.ConversationEntryOutput{
@@ -121,6 +145,7 @@ func TestBlockPreDecodeFuncRefusesSingleBlockBeforeDecode(t *testing.T) {
 		},
 		ouroboros.WithBlockFetchConfig(blockfetch.Config{
 			SkipBlockValidation: true,
+			ReceiveRecorder:     recorder,
 			BlockPreDecodeFunc: func(
 				blockfetch.CallbackContext,
 				uint,
@@ -131,6 +156,7 @@ func TestBlockPreDecodeFuncRefusesSingleBlockBeforeDecode(t *testing.T) {
 		}),
 	)
 	require.ErrorIs(t, connErr, errPreDecodeRefused)
+	requireRefusedBeforeDecode(t, recorder)
 }
 
 // TestBlockPreDecodeFuncPassesAcceptedBlock covers the accepting case: the

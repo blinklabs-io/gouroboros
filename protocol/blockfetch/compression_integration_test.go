@@ -287,9 +287,10 @@ func TestCompressedBlocksPreserveMultiBlockOrder(t *testing.T) {
 
 // TestCompressedBlocksRunPreDecodeCheck covers a check that refuses the
 // second block of a compressed frame: the first is still delivered, and the
-// range fails with the check's error. The refused payload is valid CBOR inside
-// a valid envelope but not a Babbage block, so a decode ahead of the check
-// would fail the range with a decode error instead.
+// range fails with the check's error. The receive record proves the refused
+// block's decode never started; its payload is valid CBOR inside a valid
+// envelope but not a Babbage block, so a decode that ran first would also fail
+// the range with a decode error instead.
 func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 	t.Parallel()
 	first, firstPoint := testBlock(t, 100)
@@ -325,11 +326,14 @@ func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 		)},
 	}
 	refused := errors.New("pre-decode check refused the block")
+	recorder, err := blockfetch.NewReceiveRecorder(8)
+	require.NoError(t, err)
 	h := newPipelineHarness(t, []ouroboros_mock.ConversationEntry{
 		ouroboros_mock.ConversationEntryHandshakeRequestGeneric, reply,
 		requestRangeInput(), batchOutput(blockfetch.NewMsgStartBatch(), msg, blockfetch.NewMsgBatchDone()),
 	},
 		blockfetch.WithCompressionEnabled(true),
+		blockfetch.WithReceiveRecorder(recorder),
 		blockfetch.WithBlockPreDecodeFunc(
 			func(_ blockfetch.CallbackContext, _ uint, raw []byte) error {
 				if bytes.Equal(raw, encoded) {
@@ -354,6 +358,18 @@ func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 	require.Equal(t, deliveredBlock{requestId: id, slot: 100}, h.nextBlock(t))
 	result := waitForDone(t, h)
 	require.ErrorIs(t, result.err, refused)
+	h.close(t)
+	bodies := make(map[uint64]blockfetch.ReceiveRecord)
+	for _, r := range recorder.Snapshot() {
+		if r.MessageType == blockfetch.MessageTypeBlock {
+			bodies[r.FrameIndex] = r
+		}
+	}
+	require.Len(t, bodies, 2)
+	require.False(t, bodies[0].DecodeStartedAt.IsZero())
+	require.Equal(t, blockfetch.ReceiveFailureConsumer, bodies[1].Failure)
+	require.True(t, bodies[1].HasBlockType)
+	require.True(t, bodies[1].DecodeStartedAt.IsZero())
 }
 
 func TestCompressionServerEmitsOptInWireMessage(t *testing.T) {
