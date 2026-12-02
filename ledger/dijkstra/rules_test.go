@@ -2875,7 +2875,7 @@ func TestDijkstraRefScriptFeeUsesConsumedScriptSet(t *testing.T) {
 	require.Zero(t, publishingFee)
 }
 
-func TestDijkstraRefScriptFeeExcludesSubTransactions(t *testing.T) {
+func TestDijkstraRefScriptFeeIncludesSubTransactions(t *testing.T) {
 	t.Parallel()
 	input, utxo := dijkstraRefScriptInput(t, 0x01, 0, 101)
 	tx := &DijkstraTransaction{
@@ -2929,35 +2929,8 @@ func TestDijkstraRefScriptFeeExcludesSubTransactions(t *testing.T) {
 			params := *pp
 			params.MinFeeB = 3
 			candidate := *tx
-			candidate.Body.TxFee = 3
+			// A script referenced only by a child adds 102 lovelace to MinFeeB.
 			minFee, err := MinFeeTxWithUtxo(form.wrap(&candidate), &params, ls)
-			require.NoError(t, err)
-			require.Equal(t, uint64(3), minFee)
-			require.NoError(
-				t,
-				UtxoValidateFeeTooSmallUtxo(
-					form.wrap(&candidate),
-					0,
-					ls,
-					&params,
-				),
-			)
-			candidate.Body.TxFee--
-			require.ErrorAs(
-				t,
-				UtxoValidateFeeTooSmallUtxo(
-					form.wrap(&candidate),
-					0,
-					ls,
-					&params,
-				),
-				&shelley.FeeTooSmallUtxoError{},
-			)
-
-			candidate.Body.TxReferenceInputs = cbor.NewSetType(
-				[]shelley.ShelleyTransactionInput{input}, false,
-			)
-			minFee, err = MinFeeTxWithUtxo(form.wrap(&candidate), &params, ls)
 			require.NoError(t, err)
 			require.Equal(t, uint64(105), minFee)
 			candidate.Body.TxFee = minFee - 1
