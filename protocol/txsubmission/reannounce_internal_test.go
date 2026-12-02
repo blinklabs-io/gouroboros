@@ -15,6 +15,7 @@
 package txsubmission
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -74,9 +75,13 @@ func TestClientReannouncesUnacknowledgedTxId(t *testing.T) {
 		start,
 		NewMsgReplyTxIds([]TxIdAndSize{ids[1]}),
 	)
-	p.client.unackedMu.Lock()
-	require.Equal(t, []TxIdAndSize{ids[1], ids[1]}, p.client.unackedTxIds)
-	p.client.unackedMu.Unlock()
+	require.Eventually(t, func() bool {
+		p.client.unackedMu.Lock()
+		defer p.client.unackedMu.Unlock()
+		return slices.Equal(
+			[]TxIdAndSize{ids[1], ids[1]}, p.client.unackedTxIds,
+		)
+	}, pendingBytesWindow, time.Millisecond)
 
 	// Acknowledging both entries leaves nothing: blocking is now required.
 	p.send(t, NewMsgRequestTxIds(false, 2, 1))

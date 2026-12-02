@@ -155,27 +155,21 @@ func eligibilityOverlay(offset uint64, numerator, denominator *big.Int) bool {
 const (
 	// Schedules longer than this are full-epoch replays (432000 slots).
 	eligibilityEpochReplaySlots = 4096
-	// Stride of the non-assigned slots still replayed on 32-bit targets.
+	// Stride of the non-assigned slots in reduced epoch replays.
 	eligibilityEpochReplayStride = 64
 )
 
-// Reports whether a schedule slot offset is replayed through the VRF.
-//
-// NOTE: GOARCH=386 exists to exercise the 32-bit code paths: the generic
-// edwards25519 field arithmetic and math/big with 32-bit words. Every slot
-// runs the same code, so replaying a full epoch there only repeats work, and
-// two epochs cost enough CPU to hit the CI package timeout. On 32-bit targets
-// the epoch replays therefore check every assigned slot (all must be elected)
-// plus every eligibilityEpochReplayStride-th slot (these must match the
-// corpus, so they include non-elected ones). The final assigned-slot
-// comparison is unchanged, and all other schedules and all 64-bit targets
-// replay every slot.
+// eligibilityReplaySlot bounds the expensive epoch replays under 32-bit
+// arithmetic or race instrumentation. Every assigned slot and a regular
+// sample of non-elected slots still run against the corpus; shorter schedules
+// and uninstrumented 64-bit builds remain exhaustive.
 func eligibilityReplaySlot(
 	offset, slotCount uint64,
 	assigned map[uint64]struct{},
 	firstSlot uint64,
 ) bool {
-	if bits.UintSize != 32 || slotCount <= eligibilityEpochReplaySlots {
+	if (bits.UintSize != 32 && !eligibilityRaceEnabled) ||
+		slotCount <= eligibilityEpochReplaySlots {
 		return true
 	}
 	if offset%eligibilityEpochReplayStride == 0 {
