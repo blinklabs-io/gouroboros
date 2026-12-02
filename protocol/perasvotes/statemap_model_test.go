@@ -59,7 +59,8 @@ var (
 	modelInit        = modelState{"Init", StateInit, noWindow}
 	modelIdleEmpty   = modelState{"IdleEmpty", StateIdle, noWindow}
 	modelIdleOne     = modelState{"IdleOne", StateIdle, oneOutstanding}
-	modelIDsBlocking = modelState{"ObjectIDsBlocking", StateObjectIDsBlocking,
+	modelIDsBlocking = modelState{
+		"ObjectIDsBlocking", StateObjectIDsBlocking,
 		func(t *testing.T, ctx *stateContext) {
 			t.Helper()
 			require.True(
@@ -69,7 +70,8 @@ var (
 					NewMsgRequestObjectIDs(true, 0, 1),
 				),
 			)
-		}}
+		},
+	}
 	modelIDsMustReply = modelState{
 		"ObjectIDsBlockingMustReply",
 		StateObjectIDsBlockingMustReply,
@@ -99,7 +101,8 @@ var (
 			)
 		},
 	}
-	modelObjects = modelState{"Objects", StateObjects,
+	modelObjects = modelState{
+		"Objects", StateObjects,
 		func(t *testing.T, ctx *stateContext) {
 			t.Helper()
 			oneOutstanding(t, ctx)
@@ -110,7 +113,8 @@ var (
 					NewMsgRequestObjects([]VoteID{modelIDA}),
 				),
 			)
-		}}
+		},
+	}
 )
 
 var modelStates = []modelState{

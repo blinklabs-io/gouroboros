@@ -20,9 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
+	"github.com/stretchr/testify/require"
 )
 
 // alonzoDecodeWith decodes the network fixture after setting the dotted path

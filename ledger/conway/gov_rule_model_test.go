@@ -205,29 +205,39 @@ func TestGovProposalAncestryTableModel(t *testing.T) {
 		typ     common.GovActionType
 		mk      func(prev *common.GovActionId) common.GovAction
 	}{
-		{"ParameterChange", pparams, common.GovActionTypeParameterChange,
+		{
+			"ParameterChange", pparams, common.GovActionTypeParameterChange,
 			func(p *common.GovActionId) common.GovAction {
 				return &conway.ConwayParameterChangeGovAction{ActionId: p}
-			}},
-		{"HardForkInitiation", hardFork, common.GovActionTypeHardForkInitiation,
+			},
+		},
+		{
+			"HardForkInitiation", hardFork, common.GovActionTypeHardForkInitiation,
 			func(p *common.GovActionId) common.GovAction {
 				return &common.HardForkInitiationGovAction{ActionId: p}
-			}},
-		{"NoConfidence", committee, common.GovActionTypeNoConfidence,
+			},
+		},
+		{
+			"NoConfidence", committee, common.GovActionTypeNoConfidence,
 			func(p *common.GovActionId) common.GovAction {
 				return &common.NoConfidenceGovAction{ActionId: p}
-			}},
-		{"UpdateCommittee", committee, common.GovActionTypeUpdateCommittee,
+			},
+		},
+		{
+			"UpdateCommittee", committee, common.GovActionTypeUpdateCommittee,
 			func(p *common.GovActionId) common.GovAction {
 				return &common.UpdateCommitteeGovAction{
 					ActionId: p,
 					Quorum:   modelQuorum(),
 				}
-			}},
-		{"NewConstitution", constitution, common.GovActionTypeNewConstitution,
+			},
+		},
+		{
+			"NewConstitution", constitution, common.GovActionTypeNewConstitution,
 			func(p *common.GovActionId) common.GovAction {
 				return &common.NewConstitutionGovAction{ActionId: p}
-			}},
+			},
+		},
 	}
 
 	// One root and one live proposal per kind. A root is enacted, so the

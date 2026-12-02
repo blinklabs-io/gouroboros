@@ -77,19 +77,29 @@ func TestVerifyBlockStateUsesLeaderSnapshot(t *testing.T) {
 	}{
 		{name: "matching registration", current: matching, snapshot: &vrfHash},
 		{name: "retired but still active", snapshot: &vrfHash},
-		{name: "rotation not yet active",
+		{
+			name: "rotation not yet active",
 			current: &common.PoolRegistrationCertificate{
 				Operator: poolHash, VrfKeyHash: rotated,
-			}, snapshot: &vrfHash},
-		{name: "current registration cannot establish membership",
+			}, snapshot: &vrfHash,
+		},
+		{
+			name:    "current registration cannot establish membership",
 			current: matching,
-			want:    common.ValidationErrorTypeStakePool},
-		{name: "current VRF cannot override snapshot", current: matching,
-			snapshot: &rotated, want: common.ValidationErrorTypeVRF},
-		{name: "lookup failure", current: matching, snapshot: &vrfHash,
-			lookupErr: queryErr, want: common.ValidationErrorTypeStakePool},
-		{name: "missing provider", current: matching, missingProvider: true,
-			want: common.ValidationErrorTypeConfiguration},
+			want:    common.ValidationErrorTypeStakePool,
+		},
+		{
+			name: "current VRF cannot override snapshot", current: matching,
+			snapshot: &rotated, want: common.ValidationErrorTypeVRF,
+		},
+		{
+			name: "lookup failure", current: matching, snapshot: &vrfHash,
+			lookupErr: queryErr, want: common.ValidationErrorTypeStakePool,
+		},
+		{
+			name: "missing provider", current: matching, missingProvider: true,
+			want: common.ValidationErrorTypeConfiguration,
+		},
 		{name: "explicit skip", missingProvider: true, skip: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

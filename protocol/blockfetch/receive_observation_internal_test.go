@@ -40,8 +40,10 @@ func TestReceiveRecorderBoundsAndImmutableSnapshots(t *testing.T) {
 	encoded := []byte{0x82, 4, 0x80}
 	hash := sha256.Sum256(encoded)
 	o := r.begin(
-		ReceiveRecord{Session: math.MaxUint64, RequestID: math.MaxUint64,
-			ReceivedAt: time.Now(), Point: muxer.WritePoint{HashLength: 32, Hash: [32]byte{42}}},
+		ReceiveRecord{
+			Session: math.MaxUint64, RequestID: math.MaxUint64,
+			ReceivedAt: time.Now(), Point: muxer.WritePoint{HashLength: 32, Hash: [32]byte{42}},
+		},
 		encoded,
 	)
 	require.NotNil(t, o)

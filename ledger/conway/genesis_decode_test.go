@@ -22,9 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/stretchr/testify/require"
 )
 
 // conwayDecodeWith decodes the mainnet fixture after setting the dotted path

@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	ouroboros "github.com/blinklabs-io/gouroboros"
-
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	"github.com/blinklabs-io/gouroboros/protocol"
