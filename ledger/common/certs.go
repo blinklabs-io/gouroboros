@@ -1112,10 +1112,25 @@ func (p PoolRelay) MarshalCBOR() ([]byte, error) {
 	}
 }
 
+// Utxorpc converts the relay to its UTxO RPC form. Each field comes only from
+// the relay types that carry it: UnmarshalCBOR leaves the fields of another
+// relay type in place when a PoolRelay is decoded into more than once.
 func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
 	ret := &utxorpc.Relay{}
-	if p.Port != nil {
-		ret.Port = *p.Port
+	switch p.Type {
+	case PoolRelayTypeSingleHostAddress, PoolRelayTypeSingleHostName:
+		if p.Port != nil {
+			ret.Port = *p.Port
+		}
+	}
+	switch p.Type {
+	case PoolRelayTypeSingleHostName, PoolRelayTypeMultiHostName:
+		if p.Hostname != nil {
+			ret.DnsName = *p.Hostname
+		}
+	}
+	if p.Type != PoolRelayTypeSingleHostAddress {
+		return ret, nil
 	}
 	if p.Ipv4 != nil {
 		ret.IpV4 = []byte(*p.Ipv4)
