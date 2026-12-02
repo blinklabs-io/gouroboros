@@ -20,9 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
+	"github.com/stretchr/testify/require"
 )
 
 const alonzoNetworkFixture = "testdata/network-alonzo-genesis.json"

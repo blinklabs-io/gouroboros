@@ -37,8 +37,10 @@ func TestEgressReleaseGrantsOneTurn(t *testing.T) {
 		{"only Praos waits", 2, 0, 0, EgressClassPraos, 0, false},
 		{"only Leios waits", 0, 2, 0, EgressClassLeios, 0, false},
 		{"both wait, run below burst", 1, 1, 0, EgressClassPraos, 1, false},
-		{"both wait, run one short of burst", 1, 1, praosBurst - 1,
-			EgressClassPraos, praosBurst, false},
+		{
+			"both wait, run one short of burst", 1, 1, praosBurst - 1,
+			EgressClassPraos, praosBurst, false,
+		},
 		{
 			"both wait, run at burst",
 			1,

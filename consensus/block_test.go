@@ -25,7 +25,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/kes"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/vrf"
-
 	"github.com/stretchr/testify/require"
 )
 

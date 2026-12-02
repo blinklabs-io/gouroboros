@@ -18,10 +18,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/blinklabs-io/gouroboros/protocol"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
-
-	"github.com/blinklabs-io/gouroboros/protocol"
 )
 
 // TestRangeDeliveryEndsWhenCallerLeavesAfterLastReply covers a range whose
