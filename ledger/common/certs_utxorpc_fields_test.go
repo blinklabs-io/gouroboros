@@ -18,6 +18,8 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"math/big"
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -137,4 +139,53 @@ func TestRegistrationDelegationUtxorpcDeposits(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPoolRegistrationUtxorpcRelays(t *testing.T) {
+	port := uint32(3001)
+	singleName := "preview-node.world.dev.cardano.org"
+	multiName := "relays.example.org"
+	ipv4 := net.IP{192, 0, 2, 1}
+	cert := testPoolRegistrationCertificate(
+		testGenesisRat(big.NewInt(1), big.NewInt(2)),
+	)
+	cert.Relays = []PoolRelay{
+		{
+			Type:     PoolRelayTypeSingleHostName,
+			Port:     &port,
+			Hostname: &singleName,
+		},
+		{
+			Type:     PoolRelayTypeMultiHostName,
+			Hostname: &multiName,
+		},
+		{
+			Type: PoolRelayTypeSingleHostAddress,
+			Port: &port,
+			Ipv4: &ipv4,
+		},
+	}
+	converted, err := cert.Utxorpc()
+	require.NoError(t, err)
+	wire, err := proto.Marshal(converted)
+	require.NoError(t, err)
+	var decoded utxorpc.Certificate
+	require.NoError(t, proto.Unmarshal(wire, &decoded))
+	relays := decoded.GetPoolRegistration().GetRelays()
+	require.Len(t, relays, 3)
+
+	require.Equal(t, singleName, relays[0].GetDnsName())
+	require.Equal(t, port, relays[0].GetPort())
+	require.Empty(t, relays[0].GetIpV4())
+	require.Empty(t, relays[0].GetIpV6())
+
+	require.Equal(t, multiName, relays[1].GetDnsName())
+	require.Zero(t, relays[1].GetPort())
+	require.Empty(t, relays[1].GetIpV4())
+	require.Empty(t, relays[1].GetIpV6())
+
+	require.Empty(t, relays[2].GetDnsName())
+	require.Equal(t, port, relays[2].GetPort())
+	require.Equal(t, []byte(ipv4), relays[2].GetIpV4())
+	require.Empty(t, relays[2].GetIpV6())
 }

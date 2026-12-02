@@ -1117,6 +1117,9 @@ func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
 	if p.Port != nil {
 		ret.Port = *p.Port
 	}
+	if p.Hostname != nil {
+		ret.DnsName = *p.Hostname
+	}
 	if p.Ipv4 != nil {
 		ret.IpV4 = []byte(*p.Ipv4)
 	}
