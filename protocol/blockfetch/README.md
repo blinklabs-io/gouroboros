@@ -105,6 +105,8 @@ These are the reference implementation's `longWait` limits, and the
 blockfetch.NewConfig(
     blockfetch.WithBlockFunc(blockCallback),
     blockfetch.WithBlockRawFunc(blockRawCallback),
+    // Refuse a block from its raw CBOR before the client decodes it
+    blockfetch.WithBlockPreDecodeFunc(blockPreDecodeCallback),
     blockfetch.WithBatchDoneFunc(batchDoneCallback),
     blockfetch.WithRequestRangeFunc(requestRangeCallback),
     blockfetch.WithBatchStartTimeout(60 * time.Second),

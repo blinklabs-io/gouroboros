@@ -15,6 +15,7 @@
 package blockfetch_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -282,6 +283,78 @@ func TestCompressedBlocksPreserveMultiBlockOrder(t *testing.T) {
 	require.Equal(t, deliveredBlock{requestId: id, slot: 101}, h.nextBlock(t))
 	result := h.nextDone(t)
 	require.NoError(t, result.err)
+}
+
+// TestCompressedBlocksRunPreDecodeCheck covers a check that refuses the
+// second block of a compressed frame: the first is still delivered, and the
+// range fails with the check's error rather than reaching the decoder.
+func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
+	t.Parallel()
+	first, firstPoint := testBlock(t, 100)
+	secondBlock := newTestBabbageBlock(101, 101)
+	copy(secondBlock.BlockHeader.Body.PrevHash[:], firstPoint.Hash)
+	encoded, err := cbor.Encode(secondBlock)
+	require.NoError(t, err)
+	_, err = cbor.Decode(encoded, &secondBlock)
+	require.NoError(t, err)
+	second, err := cbor.Encode(
+		blockfetch.WrappedBlock{
+			Type:     ledger.BlockTypeBabbage,
+			RawBlock: encoded,
+		},
+	)
+	require.NoError(t, err)
+	lastPoint := pcommon.NewPoint(101, secondBlock.Hash().Bytes())
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	require.NoError(t, err)
+	defer enc.Close()
+	msg := &blockfetch.MsgCompressedBlocks{
+		MessageBase: protocol.MessageBase{
+			MessageType: blockfetch.MessageTypeCompressedBlocks,
+		},
+		Encoding: blockfetch.CompressionZstandard, EncodedData: enc.EncodeAll(append(first, second...), nil),
+	}
+	reply := ouroboros_mock.ConversationEntryOutput{
+		ProtocolId: handshake.ProtocolId, IsResponse: true,
+		Messages: []protocol.Message{handshake.NewMsgAcceptVersion(
+			15,
+			protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic: ouroboros_mock.MockNetworkMagic,
+				},
+			},
+		)},
+	}
+	refused := errors.New("pre-decode check refused the block")
+	h := newPipelineHarness(t, []ouroboros_mock.ConversationEntry{
+		ouroboros_mock.ConversationEntryHandshakeRequestGeneric, reply,
+		requestRangeInput(), batchOutput(blockfetch.NewMsgStartBatch(), msg, blockfetch.NewMsgBatchDone()),
+	},
+		blockfetch.WithCompressionEnabled(true),
+		blockfetch.WithBlockPreDecodeFunc(
+			func(_ blockfetch.CallbackContext, _ uint, raw []byte) error {
+				if bytes.Equal(raw, encoded) {
+					return refused
+				}
+				return nil
+			},
+		),
+	)
+	defer h.close(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	defer cancel()
+	id, err := h.client.RequestRange(
+		ctx,
+		blockfetch.RangeRequest{
+			Start:         firstPoint,
+			End:           lastPoint,
+			ExpectedBytes: 8192,
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, deliveredBlock{requestId: id, slot: 100}, h.nextBlock(t))
+	result := h.nextDone(t)
+	require.ErrorIs(t, result.err, refused)
 }
 
 func TestCompressionServerEmitsOptInWireMessage(t *testing.T) {
