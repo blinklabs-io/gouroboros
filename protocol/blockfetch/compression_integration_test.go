@@ -287,16 +287,15 @@ func TestCompressedBlocksPreserveMultiBlockOrder(t *testing.T) {
 
 // TestCompressedBlocksRunPreDecodeCheck covers a check that refuses the
 // second block of a compressed frame: the first is still delivered, and the
-// range fails with the check's error rather than reaching the decoder.
+// range fails with the check's error. The refused payload is valid CBOR inside
+// a valid envelope but not a Babbage block, so a decode ahead of the check
+// would fail the range with a decode error instead.
 func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 	t.Parallel()
 	first, firstPoint := testBlock(t, 100)
-	secondBlock := newTestBabbageBlock(101, 101)
-	copy(secondBlock.BlockHeader.Body.PrevHash[:], firstPoint.Hash)
-	encoded, err := cbor.Encode(secondBlock)
-	require.NoError(t, err)
-	_, err = cbor.Decode(encoded, &secondBlock)
-	require.NoError(t, err)
+	encoded := []byte{0x82, 0x01, 0x02}
+	_, err := ledger.NewBlockFromCbor(ledger.BlockTypeBabbage, encoded)
+	require.Error(t, err)
 	second, err := cbor.Encode(
 		blockfetch.WrappedBlock{
 			Type:     ledger.BlockTypeBabbage,
@@ -304,7 +303,7 @@ func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	lastPoint := pcommon.NewPoint(101, secondBlock.Hash().Bytes())
+	lastPoint := pcommon.NewPoint(101, bytes.Repeat([]byte{0x01}, 32))
 	enc, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
 	require.NoError(t, err)
 	defer enc.Close()
@@ -353,7 +352,7 @@ func TestCompressedBlocksRunPreDecodeCheck(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, deliveredBlock{requestId: id, slot: 100}, h.nextBlock(t))
-	result := h.nextDone(t)
+	result := waitForDone(t, h)
 	require.ErrorIs(t, result.err, refused)
 }
 
