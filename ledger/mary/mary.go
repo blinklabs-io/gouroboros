@@ -795,12 +795,30 @@ func (o MaryTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get address bytes: %w", err)
 	}
+	var assets []*utxorpc.Multiasset
+	if tmpAssets := o.Assets(); tmpAssets != nil {
+		for _, policyId := range tmpAssets.Policies() {
+			ma := &utxorpc.Multiasset{
+				PolicyId: policyId.Bytes(),
+			}
+			for _, assetName := range tmpAssets.Assets(policyId) {
+				ma.Assets = append(ma.Assets, &utxorpc.Asset{
+					Name: assetName,
+					Quantity: &utxorpc.Asset_OutputCoin{
+						OutputCoin: common.BigIntToUtxorpcBigInt(
+							tmpAssets.Asset(policyId, assetName),
+						),
+					},
+				})
+			}
+			assets = append(assets, ma)
+		}
+	}
 	return &utxorpc.TxOutput{
-			Address: addressBytes,
-			Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
-			// Assets: o.Assets,
-		},
-		err
+		Address: addressBytes,
+		Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
+		Assets:  assets,
+	}, nil
 }
 
 func (o MaryTransactionOutput) String() string {
