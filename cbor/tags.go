@@ -213,6 +213,9 @@ func tagNumber(data []byte) (uint64, bool) {
 }
 
 func (r *Rat) MarshalCBOR() ([]byte, error) {
+	if r == nil || r.Rat == nil {
+		return nil, errors.New("invalid cbor.Rat: nil big.Rat")
+	}
 	tmpContent := make([]any, 2)
 	// Numerator
 	if r.Num().IsUint64() {
