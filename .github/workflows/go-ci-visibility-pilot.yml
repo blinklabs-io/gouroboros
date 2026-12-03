@@ -1,0 +1,54 @@
+name: Go CI visibility pilot
+
+on:
+  push:
+    branches: [ci/go-ci-visibility-pilot]
+
+permissions:
+  contents: read
+
+jobs:
+  go-test:
+    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@2d08662967362e06dbdd3599e5e2974e7105643e
+    permissions:
+      contents: read
+    with:
+      analysis-go-version: 1.26.x
+      analysis-platform: ubuntu-26.04
+      check-format: true
+      check-mod-tidy: true
+      go-arches: '["amd64","386"]'
+      go-versions: '["1.26.x","1.27.x"]'
+      golangci-version: v2.15.0
+      govulncheck-version: v1.7.0
+      max-parallel: 2
+      module-directories: '["."]'
+      nilaway-include-pkgs: github.com/${{ github.repository }}
+      nilaway-version: ad240b12fb4c370017eb413f0388c71f3be8722c
+      platforms: '["ubuntu-26.04"]'
+      race-enabled: true
+      race-go-version: 1.27.x
+      race-platform: ubuntu-26.04
+      run-build: false
+      run-golangci-lint: true
+      run-govulncheck: true
+      run-nilaway: true
+      run-vet: true
+      submodules: true
+      verify-modules: true
+
+      # The race-only fixture deliberately fails so the runner publishes a summary.
+      pre-test-command: |
+        mkdir -p internal/go_ci_visibility_probe
+        cat > internal/go_ci_visibility_probe/probe_test.go <<'GO'
+        //go:build race
+
+        package visibilityprobe
+
+        import "testing"
+
+        func TestIntentionalGoCIVisibilityFailure(t *testing.T) {
+            t.Fatal("intentional failure for the Go CI summary pilot")
+        }
+        GO
+        gofmt -w internal/go_ci_visibility_probe/probe_test.go
