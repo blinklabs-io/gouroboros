@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   go-test:
-    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@2d08662967362e06dbdd3599e5e2974e7105643e
+    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@08e7045484e0f716d1b42be1f16a00f8208dce91
     permissions:
       contents: read
     with:
