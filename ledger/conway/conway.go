@@ -847,7 +847,7 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 	if fieldCount < 0 {
 		return false, errors.New("invalid Conway transaction body map")
 	}
-	decoder, err := cbor.NewStreamDecoder(cborData)
+	decoder, err := cbor.NewImmutableCursor(cborData)
 	if err != nil {
 		return false, err
 	}

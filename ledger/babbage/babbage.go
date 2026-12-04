@@ -876,7 +876,7 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 			n,
 		)
 	}
-	dec, err := cbor.NewStreamDecoder(cborData)
+	dec, err := cbor.NewImmutableCursor(cborData)
 	if err != nil {
 		return err
 	}
