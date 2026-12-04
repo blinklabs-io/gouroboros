@@ -94,6 +94,39 @@ func TestVerifyPossessionProof(t *testing.T) {
 	require.ErrorIs(t, VerifyPossessionProof(malformed), ErrInvalidProof)
 }
 
+func TestVerifyPossessionProofRejectsTrailingEncodingBytes(t *testing.T) {
+	t.Parallel()
+	secret := big.NewInt(7)
+	key := makeLeiosTestKey(t, secret)
+	public, err := decodePublicKey(key.PublicKey)
+	require.NoError(t, err)
+	compressedPublic := public.Bytes()
+
+	paddedPublic := make([]byte, common.LeiosBlsPublicKeySize)
+	copy(paddedPublic, compressedPublic[:])
+	err = VerifyPossessionProof(common.LeiosKey{
+		PublicKey:       paddedPublic,
+		PossessionProof: key.PossessionProof,
+	})
+	require.ErrorIs(t, err, ErrInvalidProof)
+	require.ErrorContains(t, err, "public key has 96 trailing bytes")
+
+	compressedProof := signLeiosTestMessage(
+		t,
+		secret,
+		compressedPublic[:],
+		leiosProofDST,
+	)
+	paddedProof := make([]byte, common.LeiosBlsPossessionProofSize)
+	copy(paddedProof, compressedProof)
+	err = VerifyPossessionProof(common.LeiosKey{
+		PublicKey:       key.PublicKey,
+		PossessionProof: paddedProof,
+	})
+	require.ErrorIs(t, err, ErrInvalidProof)
+	require.ErrorContains(t, err, "signature has 48 trailing bytes")
+}
+
 // A proof that fails the pairing check is a proof failure, not an aggregate
 // signature failure.
 func TestVerifyPossessionProofFailureIsNotDescribedAsAggregate(t *testing.T) {

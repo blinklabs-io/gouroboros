@@ -374,8 +374,15 @@ func decodePublicKey(encoded []byte) (*bls12381.G2Affine, error) {
 		)
 	}
 	var pub bls12381.G2Affine
-	if _, err := pub.SetBytes(encoded); err != nil {
+	consumed, err := pub.SetBytes(encoded)
+	if err != nil {
 		return nil, err
+	}
+	if consumed != len(encoded) {
+		return nil, fmt.Errorf(
+			"public key has %d trailing bytes",
+			len(encoded)-consumed,
+		)
 	}
 	if pub.IsInfinity() || !pub.IsInSubGroup() {
 		return nil, errors.New(
@@ -399,8 +406,15 @@ func verifySignature(
 		)
 	}
 	var sig bls12381.G1Affine
-	if _, err := sig.SetBytes(signature); err != nil {
+	consumed, err := sig.SetBytes(signature)
+	if err != nil {
 		return err
+	}
+	if consumed != len(signature) {
+		return fmt.Errorf(
+			"signature has %d trailing bytes",
+			len(signature)-consumed,
+		)
 	}
 	if sig.IsInfinity() || !sig.IsInSubGroup() {
 		return errors.New("signature is infinity or outside the G1 subgroup")
