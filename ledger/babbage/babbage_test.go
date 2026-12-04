@@ -3078,8 +3078,7 @@ func TestBabbageTransactionOutput_Utxorpc_DatumOptionNil(t *testing.T) {
 	}
 
 	assert.NotNil(t, txOutput)
-	assert.NotNil(t, txOutput.Datum)
-	assert.Nil(t, txOutput.Datum.Hash)
+	assert.Nil(t, txOutput.Datum)
 	assert.Equal(t, []byte{0x0}, txOutput.Address)
 	coin := txOutput.Coin
 	if bigUInt := coin.GetBigUInt(); bigUInt != nil {
