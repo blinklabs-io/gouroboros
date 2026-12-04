@@ -247,6 +247,7 @@ func VerifyDijkstraCertificateForMessage(
 		message,
 		signature,
 		leiosSignatureDST,
+		common.LeiosBlsSignatureSize,
 	); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSignature, err)
 	}
@@ -363,11 +364,13 @@ func proofDomainDST(domain common.DijkstraBlsProofDomain) (string, error) {
 }
 
 func decodePublicKey(encoded []byte) (*bls12381.G2Affine, error) {
-	if len(encoded) != common.LeiosBlsPublicKeySize {
+	if len(encoded) != common.LeiosBlsPublicKeySize &&
+		len(encoded) != common.LeiosBlsCompressedPublicKeySize {
 		return nil, fmt.Errorf(
-			"public key length is %d, want %d",
+			"public key length is %d, want %d or %d",
 			len(encoded),
 			common.LeiosBlsPublicKeySize,
+			common.LeiosBlsCompressedPublicKeySize,
 		)
 	}
 	var pub bls12381.G2Affine
@@ -386,12 +389,13 @@ func verifySignature(
 	pub *bls12381.G2Affine,
 	message, signature []byte,
 	dst string,
+	expectedSize int,
 ) error {
-	if len(signature) != common.LeiosBlsSignatureSize {
+	if len(signature) != expectedSize {
 		return fmt.Errorf(
 			"signature length is %d, want %d",
 			len(signature),
-			common.LeiosBlsSignatureSize,
+			expectedSize,
 		)
 	}
 	var sig bls12381.G1Affine

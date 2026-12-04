@@ -41,6 +41,7 @@ var verifiedKeys = struct {
 // verifiedKeyID identifies a key and proof of possession under a proof
 // domain. A fixed-size key keeps lookups allocation free.
 type verifiedKeyID struct {
+	encoding  common.DijkstraBlsKeyEncoding
 	dst       string
 	publicKey [common.LeiosBlsPublicKeySize]byte
 	proof     [common.LeiosBlsPossessionProofSize]byte
@@ -62,35 +63,34 @@ func verifiedPossessionKey(
 	key *common.LeiosKey,
 	dst string,
 ) (*bls12381.G2Affine, keyCheckStage, error) {
-	// Only well-formed lengths are cached; decoding rejects the others.
-	cacheable := len(key.PublicKey) == common.LeiosBlsPublicKeySize &&
-		len(key.PossessionProof) == common.LeiosBlsPossessionProofSize
+	encoding, encodingErr := common.DijkstraBlsKeyEncodingOf(*key)
+	if encodingErr != nil {
+		return nil, keyCheckDecode, encodingErr
+	}
 	var id verifiedKeyID
-	if cacheable {
-		id.dst = dst
-		copy(id.publicKey[:], key.PublicKey)
-		copy(id.proof[:], key.PossessionProof)
-		verifiedKeys.RLock()
-		pub, ok := verifiedKeys.keys[id]
-		verifiedKeys.RUnlock()
-		if ok {
-			return pub, 0, nil
-		}
+	id.encoding = encoding
+	id.dst = dst
+	copy(id.publicKey[:], key.PublicKey)
+	copy(id.proof[:], key.PossessionProof)
+	verifiedKeys.RLock()
+	pub, ok := verifiedKeys.keys[id]
+	verifiedKeys.RUnlock()
+	if ok {
+		return pub, 0, nil
 	}
 	pub, err := decodePublicKey(key.PublicKey)
 	if err != nil {
 		return nil, keyCheckDecode, err
 	}
+	compressedPublic := pub.Bytes()
 	if err := verifySignature(
 		pub,
-		key.PublicKey,
+		compressedPublic[:],
 		key.PossessionProof,
 		dst,
+		len(key.PossessionProof),
 	); err != nil {
 		return nil, keyCheckProof, err
-	}
-	if !cacheable {
-		return pub, 0, nil
 	}
 	verifiedKeys.Lock()
 	if len(verifiedKeys.keys) >= verifiedKeyCacheMax {

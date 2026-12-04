@@ -1558,9 +1558,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 
 	// Verify block-wide execution-unit budget (BBODY: sum of every
 	// transaction's ExUnits must not exceed ppMaxBlockExUnits) and the block
-	// body/header sizes against ppMaxBlockBodySize/ppMaxBlockHeaderSize,
-	// using the exact serialized CBOR representation (can be skipped via
-	// config).
+	// body/header sizes against ppMaxBlockBodySize/ppMaxBlockHeaderSize (can be
+	// skipped via config). Dijkstra header size is the signed body plus raw KES
+	// signature, excluding the enclosing array; earlier eras use the exact
+	// serialized header CBOR.
 	//
 	// This is intentionally independent of SkipTransactionValidation: it is
 	// a block-local structural/resource check, not a per-transaction UTxO
@@ -1708,12 +1709,14 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 					)
 				}
 			}
-			// headerSize is derived from the header's own preserved CBOR
-			// bytes, which is independent of whether the full block's raw
-			// CBOR (rawBlockCbor) is available, so this check must not be
-			// nested inside the rawBlockCbor guard below.
+			// Header size is independent of whether the full block's raw CBOR
+			// (rawBlockCbor) is available, so this check must not be nested
+			// inside the rawBlockCbor guard below.
 			if len(headerCbor) > 0 && maxHeaderSize > 0 {
 				headerSize := uint64(len(headerCbor))
+				if sized, ok := header.(interface{ HeaderSize() uint64 }); ok {
+					headerSize = sized.HeaderSize()
+				}
 				if headerSize > maxHeaderSize {
 					return common.NewValidationError(
 						common.ValidationErrorTypeProtocol,

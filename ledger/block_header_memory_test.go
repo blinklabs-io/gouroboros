@@ -129,7 +129,15 @@ func TestHeaderDecodeStoresCborOnce(t *testing.T) {
 
 			stored := header.Cbor()
 			require.Equal(t, hdrCbor, stored)
-			require.Equal(t, common.Blake2b256Hash(hdrCbor), header.Hash())
+			if dijkstraHeader, ok := header.(*dijkstra.DijkstraBlockHeader); ok {
+				require.Equal(
+					t,
+					common.Blake2b256Hash(hdrCbor),
+					dijkstraHeader.LegacyHash(),
+				)
+			} else {
+				require.Equal(t, common.Blake2b256Hash(hdrCbor), header.Hash())
+			}
 
 			body, fields := headerParts(t, header)
 			require.NotEmpty(t, body)

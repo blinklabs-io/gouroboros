@@ -83,7 +83,10 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 		err,
 		"fixture decodes as Conway; it no longer covers the raw-callback gap",
 	)
-	return raw, pcommon.NewPoint(header.SlotNumber(), header.Hash().Bytes())
+	return raw, pcommon.NewPoint(
+		header.SlotNumber(),
+		header.LegacyHash().Bytes(),
+	)
 }
 
 // conwayTaggedWrappedBlock wraps raw block bytes the way a Musashi peer does:

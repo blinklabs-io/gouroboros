@@ -1258,6 +1258,27 @@ func validateDijkstraPoolBlsKeys(
 		if !ok || registration.LeiosKey == nil {
 			continue
 		}
+		encoding, err := common.DijkstraBlsKeyEncodingOf(*registration.LeiosKey)
+		if err != nil {
+			return err
+		}
+		expectedEncoding := common.DijkstraBlsKeyEncodingFor(ls)
+		if expectedEncoding != common.DijkstraBlsKeyEncodingUncompressed &&
+			expectedEncoding != common.DijkstraBlsKeyEncodingCompressed {
+			return common.NewValidationError(
+				common.ValidationErrorTypeConfiguration,
+				"unsupported Dijkstra BLS key encoding",
+				map[string]any{"encoding": expectedEncoding},
+				nil,
+			)
+		}
+		if encoding != expectedEncoding {
+			return &BlsKeyWrongEncodingError{
+				PoolId:   registration.Operator,
+				Expected: expectedEncoding,
+				Actual:   encoding,
+			}
+		}
 		if err := leios.VerifyPossessionProofForDomain(
 			*registration.LeiosKey,
 			common.DijkstraBlsProofDomainFor(ls),

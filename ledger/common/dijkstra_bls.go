@@ -40,6 +40,42 @@ func DijkstraBlsProofDomainFor(ls LedgerState) DijkstraBlsProofDomain {
 	return DijkstraBlsProofDomainPop
 }
 
+// DijkstraBlsKeyEncoding selects the on-chain encoding of a pool's BLS
+// verification key and proof of possession.
+type DijkstraBlsKeyEncoding uint8
+
+const (
+	// DijkstraBlsKeyEncodingUncompressed is the current Dijkstra encoding.
+	DijkstraBlsKeyEncodingUncompressed DijkstraBlsKeyEncoding = iota
+	// DijkstraBlsKeyEncodingCompressed is used by earlier prototype networks.
+	DijkstraBlsKeyEncodingCompressed
+)
+
+func (e DijkstraBlsKeyEncoding) String() string {
+	switch e {
+	case DijkstraBlsKeyEncodingUncompressed:
+		return "uncompressed"
+	case DijkstraBlsKeyEncodingCompressed:
+		return "compressed"
+	default:
+		return "unknown"
+	}
+}
+
+// DijkstraBlsKeyEncodingState supplies a network's pool-key wire encoding.
+type DijkstraBlsKeyEncodingState interface {
+	DijkstraBlsKeyEncoding() DijkstraBlsKeyEncoding
+}
+
+// DijkstraBlsKeyEncodingFor returns the first encoding provider's choice
+// through validation adapters, or the current uncompressed encoding.
+func DijkstraBlsKeyEncodingFor(ls LedgerState) DijkstraBlsKeyEncoding {
+	if state, ok := ledgerStateCapabilityFor[DijkstraBlsKeyEncodingState](ls); ok {
+		return state.DijkstraBlsKeyEncoding()
+	}
+	return DijkstraBlsKeyEncodingUncompressed
+}
+
 // DijkstraLeiosCertificateMessage selects the bytes a Leios certificate's
 // aggregate signature covers.
 type DijkstraLeiosCertificateMessage uint8

@@ -60,12 +60,12 @@ func TestDijkstraLeiosW30PoolKeyGoldenTransaction(t *testing.T) {
 	require.Len(
 		t,
 		poolRegistration.LeiosKey.PublicKey,
-		common.LeiosBlsPublicKeySize,
+		common.LeiosBlsCompressedPublicKeySize,
 	)
 	require.Len(
 		t,
 		poolRegistration.LeiosKey.PossessionProof,
-		common.LeiosBlsPossessionProofSize,
+		common.LeiosBlsCompressedPossessionProofSize,
 	)
 
 	encoded, err := cbor.Encode(tx)

@@ -1097,8 +1097,7 @@ const leiosExtendedHeaderHex = "828b19ff661a0013fb9c582017f18b18364e406fdf68a728
 
 // TestDijkstraBlockHeaderDecodesLeiosExtension verifies that a 12-field
 // Dijkstra block header decodes, exposes the standard Babbage fields, retains
-// both Leios fields, and round-trips byte-for-byte so the header hash is
-// stable.
+// both Leios fields and round-trips byte-for-byte.
 func TestDijkstraBlockHeaderDecodesLeiosExtension(t *testing.T) {
 	full, err := hex.DecodeString(leiosExtendedHeaderHex)
 	require.NoError(t, err)
@@ -1141,11 +1140,17 @@ func TestDijkstraBlockHeaderDecodesLeiosExtension(t *testing.T) {
 	require.Len(t, top, 2)
 	require.Equal(t, []byte(top[0]), header.Body.Cbor())
 
-	// Round-trips byte-for-byte so the header hash matches the wire bytes.
+	// The wire bytes round-trip, while the current header identity excludes the
+	// enclosing array. LegacyHash retains the prototype network's identity.
 	out, err := header.MarshalCBOR()
 	require.NoError(t, err)
 	require.Equal(t, raw, out)
-	require.Equal(t, common.Blake2b256Hash(raw), header.Hash())
+	require.Equal(
+		t,
+		"ec3a3fbd003be34bb06c9010b70d29d0d7a35baa9a337f2c0817d1b2d978ff07",
+		header.Hash().String(),
+	)
+	require.Equal(t, common.Blake2b256Hash(raw), header.LegacyHash())
 }
 
 // TestDijkstraBlockHeaderRejectsElevenFieldBody verifies that the superseded

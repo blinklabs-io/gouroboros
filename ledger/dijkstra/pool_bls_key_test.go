@@ -38,22 +38,50 @@ func testLeiosPoolKeyForDomain(
 	secret int64,
 	dst string,
 ) common.LeiosKey {
+	return testLeiosPoolKeyForEncoding(
+		t,
+		secret,
+		dst,
+		common.DijkstraBlsKeyEncodingUncompressed,
+	)
+}
+
+func testLeiosPoolKeyForEncoding(
+	t *testing.T,
+	secret int64,
+	dst string,
+	encoding common.DijkstraBlsKeyEncoding,
+) common.LeiosKey {
 	t.Helper()
 	scalar := big.NewInt(secret)
 	var public bls12381.G2Affine
 	public.ScalarMultiplicationBase(scalar)
-	encodedPublic := public.Bytes()
+	compressedPublic := public.Bytes()
 	hash, err := bls12381.HashToG1(
-		encodedPublic[:],
+		compressedPublic[:],
 		[]byte(dst),
 	)
 	require.NoError(t, err)
 	var proof bls12381.G1Affine
 	proof.ScalarMultiplication(&hash, scalar)
-	encodedProof := proof.Bytes()
+	var encodedPublic []byte
+	var encodedProof []byte
+	switch encoding {
+	case common.DijkstraBlsKeyEncodingUncompressed:
+		publicBytes := public.RawBytes()
+		proofBytes := proof.RawBytes()
+		encodedPublic = publicBytes[:]
+		encodedProof = proofBytes[:]
+	case common.DijkstraBlsKeyEncodingCompressed:
+		proofBytes := proof.Bytes()
+		encodedPublic = compressedPublic[:]
+		encodedProof = proofBytes[:]
+	default:
+		t.Fatalf("unsupported test BLS key encoding %d", encoding)
+	}
 	return common.LeiosKey{
-		PublicKey:       encodedPublic[:],
-		PossessionProof: encodedProof[:],
+		PublicKey:       encodedPublic,
+		PossessionProof: encodedProof,
 	}
 }
 
@@ -148,6 +176,96 @@ func TestUtxoValidatePoolCertificatesBlsProofOfPossession(t *testing.T) {
 type poolProofDomainState struct {
 	common.LedgerState
 	domain common.DijkstraBlsProofDomain
+}
+
+type poolKeyEncodingState struct {
+	common.LedgerState
+	encoding common.DijkstraBlsKeyEncoding
+}
+
+func (s poolKeyEncodingState) DijkstraBlsKeyEncoding() common.DijkstraBlsKeyEncoding {
+	return s.encoding
+}
+
+func (s poolKeyEncodingState) UnwrapLedgerState() common.LedgerState {
+	return s.LedgerState
+}
+
+func TestUtxoValidatePoolCertificatesSelectsBlsKeyEncoding(t *testing.T) {
+	t.Parallel()
+	base := futurePoolLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithNetworkId(0).
+			Build(),
+	}
+	pp := &DijkstraProtocolParameters{}
+	pp.ProtocolVersion.Major = 12
+	pp.MinPoolCost = 340_000_000
+	uncompressed := testLeiosPoolKeyForEncoding(
+		t, 11, testLeiosProofDST, common.DijkstraBlsKeyEncodingUncompressed,
+	)
+	compressed := testLeiosPoolKeyForEncoding(
+		t, 11, testLeiosProofDST, common.DijkstraBlsKeyEncodingCompressed,
+	)
+	for _, test := range []struct {
+		name     string
+		state    common.LedgerState
+		accepted *common.LeiosKey
+		rejected *common.LeiosKey
+	}{
+		{name: "default", state: base, accepted: &uncompressed, rejected: &compressed},
+		{
+			name: "compressed prototype",
+			state: poolKeyEncodingState{
+				LedgerState: base,
+				encoding:    common.DijkstraBlsKeyEncodingCompressed,
+			},
+			accepted: &compressed,
+			rejected: &uncompressed,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			for _, state := range []common.LedgerState{
+				test.state,
+				common.NewBlockLedgerState(test.state),
+			} {
+				require.NoError(t, UtxoValidatePoolCertificates(
+					testPoolRegistrationTx(t, test.accepted, false), 0, state, pp,
+				))
+				err := UtxoValidatePoolCertificates(
+					testPoolRegistrationTx(t, test.rejected, false), 0, state, pp,
+				)
+				var encodingErr *BlsKeyWrongEncodingError
+				require.ErrorAs(t, err, &encodingErr)
+			}
+		})
+	}
+}
+
+func TestUtxoValidatePoolCertificatesUnknownBlsKeyEncoding(t *testing.T) {
+	t.Parallel()
+	state := poolKeyEncodingState{
+		LedgerState: futurePoolLedgerState{
+			mockledger.NewLedgerStateBuilder().WithNetworkId(0).Build(),
+		},
+		encoding: common.DijkstraBlsKeyEncoding(255),
+	}
+	pp := &DijkstraProtocolParameters{}
+	pp.ProtocolVersion.Major = 12
+	pp.MinPoolCost = 340_000_000
+	key := testLeiosPoolKey(t, 11)
+	err := UtxoValidatePoolCertificates(
+		testPoolRegistrationTx(t, &key, false),
+		0,
+		common.NewBlockLedgerState(state),
+		pp,
+	)
+	var configErr *common.ValidationError
+	require.ErrorAs(t, err, &configErr)
+	require.Equal(t, common.ValidationErrorTypeConfiguration, configErr.Type)
+	var encodingErr *BlsKeyWrongEncodingError
+	require.NotErrorAs(t, err, &encodingErr)
 }
 
 func (s poolProofDomainState) DijkstraBlsProofDomain() common.DijkstraBlsProofDomain {

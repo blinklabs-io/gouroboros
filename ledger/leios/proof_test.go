@@ -73,12 +73,15 @@ func TestVerifyPossessionProof(t *testing.T) {
 
 	// A signature over the key under the signing DST is not a proof of
 	// possession: the two DSTs keep the schemes apart.
+	public, err := decodePublicKey(key.PublicKey)
+	require.NoError(t, err)
+	compressedPublic := public.Bytes()
 	signedKey := common.LeiosKey{
 		PublicKey: key.PublicKey,
-		PossessionProof: signLeiosTestMessage(
+		PossessionProof: signLeiosTestProof(
 			t,
 			big.NewInt(7),
-			key.PublicKey,
+			compressedPublic[:],
 			leiosSignatureDST,
 		),
 	}
