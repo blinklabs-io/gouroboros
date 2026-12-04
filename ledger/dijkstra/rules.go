@@ -1260,7 +1260,11 @@ func validateDijkstraPoolBlsKeys(
 		}
 		encoding, err := common.DijkstraBlsKeyEncodingOf(*registration.LeiosKey)
 		if err != nil {
-			return err
+			return &BlsKeyInvalidProofOfPossessionError{
+				PoolId: registration.Operator,
+				Key:    *registration.LeiosKey,
+				Err:    fmt.Errorf("%w: %w", leios.ErrInvalidProof, err),
+			}
 		}
 		expectedEncoding := common.DijkstraBlsKeyEncodingFor(ls)
 		if expectedEncoding != common.DijkstraBlsKeyEncodingUncompressed &&

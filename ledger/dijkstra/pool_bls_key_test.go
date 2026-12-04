@@ -173,6 +173,31 @@ func TestUtxoValidatePoolCertificatesBlsProofOfPossession(t *testing.T) {
 	require.NoError(t, UtxoValidatePoolCertificates(invalidTx, 0, ls, pp))
 }
 
+func TestUtxoValidatePoolCertificatesMalformedBlsKeyUsesProofError(t *testing.T) {
+	t.Parallel()
+	ls := futurePoolLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithNetworkId(0).
+			Build(),
+	}
+	pp := &DijkstraProtocolParameters{}
+	pp.ProtocolVersion.Major = 12
+	pp.MinPoolCost = 340_000_000
+	malformed := common.LeiosKey{
+		PublicKey:       make([]byte, 1),
+		PossessionProof: make([]byte, common.LeiosBlsPossessionProofSize),
+	}
+	err := UtxoValidatePoolCertificates(
+		testPoolRegistrationTx(t, &malformed, false),
+		0,
+		ls,
+		pp,
+	)
+	var proofErr *BlsKeyInvalidProofOfPossessionError
+	require.ErrorAs(t, err, &proofErr)
+	require.ErrorIs(t, err, leios.ErrInvalidProof)
+}
+
 type poolProofDomainState struct {
 	common.LedgerState
 	domain common.DijkstraBlsProofDomain

@@ -138,3 +138,25 @@ func TestDijkstraBlockHeaderIdentityIgnoresOuterArrayEncoding(t *testing.T) {
 	require.Equal(t, len(hashInput)+1+signatureFraming, len(definiteRaw))
 	require.Equal(t, len(hashInput)+2+signatureFraming, len(indefiniteRaw))
 }
+
+func TestDijkstraBlockHeaderConstructedExtensionReplacesStoredBody(t *testing.T) {
+	plainRaw := dijkstraHeaderWithBodyFields(t)
+	var header DijkstraBlockHeader
+	_, err := cbor.Decode(plainRaw, &header)
+	require.NoError(t, err)
+	staleBody := append([]byte(nil), header.Body.Cbor()...)
+
+	header.SetCbor(nil)
+	header.LeiosHeaderExtension = []cbor.RawMessage{{0xf4}, {0xf6}}
+	encoded, err := header.MarshalCBOR()
+	require.NoError(t, err)
+	var top []cbor.RawMessage
+	_, err = cbor.Decode(encoded, &top)
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+	require.NotEqual(t, staleBody, []byte(top[0]))
+
+	wantInput := append(append([]byte(nil), top[0]...), header.Signature...)
+	require.Equal(t, common.Blake2b256Hash(wantInput), header.Hash())
+	require.Equal(t, uint64(len(wantInput)), header.HeaderSize())
+}

@@ -545,10 +545,15 @@ func (h *PoolMetadataHash) UnmarshalCBOR(cborData []byte) error {
 }
 
 const (
-	LeiosBlsPublicKeySize                 = 192
-	LeiosBlsPossessionProofSize           = 96
-	LeiosBlsCompressedPublicKeySize       = 96
-	LeiosBlsCompressedPossessionProofSize = 48
+	LeiosBlsUncompressedPublicKeySize       = 192
+	LeiosBlsUncompressedPossessionProofSize = 96
+	LeiosBlsCompressedPublicKeySize         = 96
+	LeiosBlsCompressedPossessionProofSize   = 48
+	// LeiosBlsPublicKeySize and LeiosBlsPossessionProofSize name the current
+	// uncompressed Dijkstra encoding. The explicit names above are preferred
+	// when code handles more than one network encoding.
+	LeiosBlsPublicKeySize       = LeiosBlsUncompressedPublicKeySize
+	LeiosBlsPossessionProofSize = LeiosBlsUncompressedPossessionProofSize
 )
 
 // LeiosKey is the BLS12-381 verification key and proof of possession

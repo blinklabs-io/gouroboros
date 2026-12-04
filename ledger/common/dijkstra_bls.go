@@ -76,6 +76,34 @@ func DijkstraBlsKeyEncodingFor(ls LedgerState) DijkstraBlsKeyEncoding {
 	return DijkstraBlsKeyEncodingUncompressed
 }
 
+// DijkstraHeaderHashEncoding selects a Dijkstra header's chain identity.
+type DijkstraHeaderHashEncoding uint8
+
+const (
+	// DijkstraHeaderHashBodyAndSignature hashes the signed header body followed
+	// by the raw KES signature, as current Dijkstra consensus requires.
+	DijkstraHeaderHashBodyAndSignature DijkstraHeaderHashEncoding = iota
+	// DijkstraHeaderHashFullCbor hashes the complete received header CBOR, as
+	// earlier Leios prototype networks did.
+	DijkstraHeaderHashFullCbor
+)
+
+// DijkstraHeaderHashEncodingState supplies a network's header identity rule.
+type DijkstraHeaderHashEncodingState interface {
+	DijkstraHeaderHashEncoding() DijkstraHeaderHashEncoding
+}
+
+// DijkstraHeaderHashEncodingFor returns the first provider's choice through
+// validation adapters, or the current body-and-signature identity.
+func DijkstraHeaderHashEncodingFor(
+	ls LedgerState,
+) DijkstraHeaderHashEncoding {
+	if state, ok := ledgerStateCapabilityFor[DijkstraHeaderHashEncodingState](ls); ok {
+		return state.DijkstraHeaderHashEncoding()
+	}
+	return DijkstraHeaderHashBodyAndSignature
+}
+
 // DijkstraLeiosCertificateMessage selects the bytes a Leios certificate's
 // aggregate signature covers.
 type DijkstraLeiosCertificateMessage uint8

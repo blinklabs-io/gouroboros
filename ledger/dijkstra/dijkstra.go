@@ -574,7 +574,10 @@ func (h *DijkstraBlockHeader) HeaderSize() uint64 {
 
 func (h *DijkstraBlockHeader) hashInput() []byte {
 	bodyCbor := h.Body.Cbor()
-	if bodyCbor == nil {
+	// A retained body belongs to this header only when the outer header was
+	// retained with it. Constructed headers can embed a decoded Babbage body and
+	// then add the Leios extension; in that case the body must be re-derived.
+	if h.Cbor() == nil || bodyCbor == nil {
 		headerCbor, err := h.MarshalCBOR()
 		if err != nil {
 			panic(fmt.Sprintf("encode Dijkstra header for hashing: %v", err))

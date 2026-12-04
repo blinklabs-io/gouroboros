@@ -155,6 +155,7 @@ func TestOnChainBlockBodyCborMatchesRealCertRbs(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, decoded.HasInlinedCertifiedTransactions())
 			require.Len(t, decoded.BlockBody.Transactions, 2)
+			require.Equal(t, block.Hash(), decoded.Hash())
 			require.Equal(t, block.LegacyHash(), decoded.LegacyHash())
 			require.Equal(
 				t,

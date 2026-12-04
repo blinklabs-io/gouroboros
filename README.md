@@ -152,6 +152,9 @@ This is not an exhaustive list of existing and planned features, but it covers t
       - [X] Every key-hash reward credential present in withdrawals requires a
         DRep vote delegation at PV10/PV11, including zero amounts
     - [X] Dijkstra
+      - Header identity covers the signed body plus raw KES signature by
+        default. Networks replaying prototype history can select the full-header
+        identity through `common.DijkstraHeaderHashEncodingState`.
       - Pool BLS keys and proofs use the current uncompressed encoding by
         default. Networks replaying prototype history can select the compressed
         encoding through `common.DijkstraBlsKeyEncodingState`; validation

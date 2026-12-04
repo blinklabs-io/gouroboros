@@ -269,7 +269,31 @@ func validateDijkstraLeiosHeader(
 		context.Predecessor = nil
 	}
 	if context.Predecessor != nil {
-		predecessorHash := context.Predecessor.Hash()
+		var predecessorHash common.Blake2b256
+		switch common.DijkstraHeaderHashEncodingFor(ledgerState) {
+		case common.DijkstraHeaderHashBodyAndSignature:
+			predecessorHash = context.Predecessor.Hash()
+		case common.DijkstraHeaderHashFullCbor:
+			legacy, ok := context.Predecessor.(interface {
+				LegacyHash() common.Blake2b256
+			})
+			if !ok {
+				return common.NewValidationError(
+					common.ValidationErrorTypeConfiguration,
+					"legacy Dijkstra header identity requires a legacy-capable predecessor",
+					details,
+					nil,
+				)
+			}
+			predecessorHash = legacy.LegacyHash()
+		default:
+			return common.NewValidationError(
+				common.ValidationErrorTypeConfiguration,
+				"unsupported Dijkstra header hash encoding",
+				details,
+				nil,
+			)
+		}
 		prevHash := header.PrevHash()
 		if subtle.ConstantTimeCompare(predecessorHash[:], prevHash[:]) != 1 {
 			return common.NewValidationError(
