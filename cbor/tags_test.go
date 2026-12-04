@@ -236,6 +236,37 @@ func TestRatToBigRat(t *testing.T) {
 	}
 }
 
+func TestRatMarshalCBOR(t *testing.T) {
+	testDefs := []struct {
+		name    string
+		rat     *cbor.Rat
+		wantErr bool
+	}{
+		{name: "zero-value Rat", rat: &cbor.Rat{}, wantErr: true},
+		{name: "normal Rat", rat: &cbor.Rat{Rat: big.NewRat(3, 4)}},
+	}
+	for _, test := range testDefs {
+		t.Run(test.name, func(t *testing.T) {
+			data, err := cbor.Encode(test.rat)
+			if test.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			var got cbor.Rat
+			_, err = cbor.Decode(data, &got)
+			require.NoError(t, err)
+			assert.Zero(t, got.Cmp(test.rat.Rat))
+		})
+	}
+}
+
+func TestRatMarshalCBORNilReceiver(t *testing.T) {
+	var r *cbor.Rat
+	_, err := r.MarshalCBOR()
+	require.Error(t, err)
+}
+
 func TestWrappedCborBytes(t *testing.T) {
 	data := []byte{0xab, 0xcd, 0xef}
 	wrapped := cbor.WrappedCbor(data)
