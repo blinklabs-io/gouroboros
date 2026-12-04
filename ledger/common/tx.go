@@ -615,8 +615,9 @@ func (b *TransactionBodyBase) DecodeTransactionBodyFieldPresence(
 	return nil
 }
 
-// RecordTransactionBodyFieldPresence takes the presence bits from the decoded
-// field map and stores them on the body.
+// RecordTransactionBodyFieldPresence sets optional-field presence solely from
+// the keys in fields. Callers must pass the complete field map decoded from
+// the same CBOR bytes as the typed transaction body.
 func (b *TransactionBodyBase) RecordTransactionBodyFieldPresence(
 	fields map[uint64]cbor.RawMessage,
 ) {
