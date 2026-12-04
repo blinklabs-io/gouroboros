@@ -160,6 +160,11 @@ type Config struct {
 	// the muxer may hold before delivering them to the protocol. Zero uses
 	// the protocol's default ingress limit.
 	IngressLimit int
+	// BlockPreDecodeFunc, when set, receives each block the client gets,
+	// with its type and raw CBOR, before the client decodes it or submits it
+	// to the pipeline. A non-nil error fails the request, and the block is
+	// neither decoded nor delivered.
+	BlockPreDecodeFunc BlockPreDecodeFunc
 }
 
 // MaxRecvQueueSize is the maximum allowed receive queue size (messages).
@@ -287,6 +292,11 @@ type BlockFunc func(CallbackContext, uint, ledger.Block) error
 // BlockRawFunc is a callback for handling raw block data.
 type BlockRawFunc func(CallbackContext, uint, []byte) error
 
+// BlockPreDecodeFunc is a callback that can refuse a received block, from
+// its type and raw CBOR, before the client decodes it. See
+// Config.BlockPreDecodeFunc.
+type BlockPreDecodeFunc func(CallbackContext, uint, []byte) error
+
 // BatchDoneFunc is a callback invoked when a batch is complete. It is not
 // used for requests made through Client.RequestRange, which report
 // completion through RangeDoneFunc instead.
@@ -383,6 +393,15 @@ func WithBlockFunc(blockFunc BlockFunc) BlockFetchOptionFunc {
 func WithBlockRawFunc(blockRawFunc BlockRawFunc) BlockFetchOptionFunc {
 	return func(c *Config) {
 		c.BlockRawFunc = blockRawFunc
+	}
+}
+
+// WithBlockPreDecodeFunc sets the BlockPreDecodeFunc callback in the Config.
+func WithBlockPreDecodeFunc(
+	blockPreDecodeFunc BlockPreDecodeFunc,
+) BlockFetchOptionFunc {
+	return func(c *Config) {
+		c.BlockPreDecodeFunc = blockPreDecodeFunc
 	}
 }
 
