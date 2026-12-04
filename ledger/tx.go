@@ -150,6 +150,18 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	}
 	// Fast path: check first byte to distinguish Byron from post-Shelley eras
 	firstByte := data[0]
+	if firstByte == 0x9f {
+		// An indefinite-length outer array is a valid encoding of the same
+		// 3- or 4-element transaction, so classify it by component count.
+		if txArray, _, err := decodeTxComponents(data); err == nil {
+			// decodeTxComponents only accepts 3 or 4 components.
+			if len(txArray) == 3 {
+				firstByte = 0x83
+			} else {
+				firstByte = 0x84
+			}
+		}
+	}
 	switch firstByte {
 	case 0x82: // Byron signed transactions (TxAux) are 2-element arrays (body, witnesses)
 		if _, err := NewByronTransactionFromCbor(data); err == nil {
