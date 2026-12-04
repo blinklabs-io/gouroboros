@@ -648,7 +648,6 @@ func TestBabbageTransactionOutput_Utxorpc(t *testing.T) {
 	want := &utxorpc.TxOutput{
 		Address: addr,
 		Coin:    common.ToUtxorpcBigInt(amount),
-		Datum:   &utxorpc.Datum{},
 	}
 
 	if !proto.Equal(got, want) {
