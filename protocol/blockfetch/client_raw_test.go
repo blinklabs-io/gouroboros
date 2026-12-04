@@ -54,7 +54,7 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 	raw, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
 	require.NoError(t, err)
 	// The captured block uses the pre-respin Dijkstra body. Current consensus
-	// decoding rejects it, but raw callbacks retain the header point so
+	// decoding rejects it, but raw callbacks retain the current header point so
 	// archive tooling can still inspect the original bytes.
 	var blockParts []cbor.RawMessage
 	_, err = cbor.Decode(raw, &blockParts)
@@ -85,7 +85,7 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 	)
 	return raw, pcommon.NewPoint(
 		header.SlotNumber(),
-		header.LegacyHash().Bytes(),
+		header.Hash().Bytes(),
 	)
 }
 
@@ -310,11 +310,12 @@ func TestGetBlockUndecodableBlockStillFails(t *testing.T) {
 	require.ErrorContains(t, connErr, "decode Conway block error")
 }
 
-// TestGetBlockRangePipelineStillFailsUndecodableBlock covers the remaining
-// consumer. The block pipeline takes precedence over BlockRawFunc and runs its
-// own typed decode, so configuring a raw callback alongside it must not make
-// the client accept a block the pipeline cannot decode either.
-func TestGetBlockRangePipelineStillFailsUndecodableBlock(t *testing.T) {
+// TestGetBlockRangePipelineCorrelatesDijkstraHashBeforeDecode requests a real
+// 12-field Dijkstra block by its current body-plus-signature identity. Range
+// correlation must accept that point before the pipeline reaches its expected
+// typed-decode failure. The pipeline takes precedence over BlockRawFunc, so
+// configuring a raw callback alongside it must not deliver the block there.
+func TestGetBlockRangePipelineCorrelatesDijkstraHashBeforeDecode(t *testing.T) {
 	raw, point := musashiBlockFixture(t)
 	conversation := append(
 		conversationHandshakeRequestRange,
