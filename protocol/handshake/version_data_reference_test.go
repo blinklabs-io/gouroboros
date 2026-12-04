@@ -61,7 +61,7 @@ func everyNtNFlags() []refFlags {
 
 // agreedVersionData combines every pair of decodable node-to-node data as
 // the reference does, for the four-field data of versions 14 and 15 and the
-// five-field data of version 16, and node-to-client query as
+// five-field data of versions 16 and 17, and node-to-client query as
 // local || remote. The DMQ rule does not apply to Cardano versions: an
 // initiator-only agreement keeps the peer sharing both sides offer.
 func TestAgreedVersionDataMatchesReference(t *testing.T) {
@@ -76,7 +76,7 @@ func TestAgreedVersionDataMatchesReference(t *testing.T) {
 			},
 		}
 	}
-	ntn16 := func(f refFlags) protocol.VersionDataNtN16andUp {
+	ntn17 := func(f refFlags) protocol.VersionDataNtN16andUp {
 		return protocol.VersionDataNtN16andUp{
 			CborNetworkMagic:                       magic,
 			CborInitiatorAndResponderDiffusionMode: f.initiatorOnly,
@@ -89,7 +89,7 @@ func TestAgreedVersionDataMatchesReference(t *testing.T) {
 		for _, r := range everyNtNFlags() {
 			want := refAgreeNtN(l, r)
 			name := fmt.Sprintf("%+v/%+v", l, r)
-			require.Equal(t, ntn16(want), agreedVersionData(16, ntn16(l), ntn16(r)), name)
+			require.Equal(t, ntn17(want), agreedVersionData(17, ntn17(l), ntn17(r)), name)
 			require.Equal(t, ntn13(want), agreedVersionData(14, ntn13(l), ntn13(r)), name)
 		}
 	}

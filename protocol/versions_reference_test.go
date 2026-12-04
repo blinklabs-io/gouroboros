@@ -33,11 +33,14 @@ func wireFields(t *testing.T, data VersionData) int {
 	return len(fields)
 }
 
-// The node-to-node versions of the released reference (cardano-diffusion
-// 1.3.0.1, NodeToNode/Version.hs): 14, 15 and 16, each with four data
-// fields [magic, initiatorOnly, peerSharing 0|1, query], and the Peras
-// field from 16. Every version from 14 runs keep-alive, full duplex and
-// peer sharing with the two-mode encoding.
+// The node-to-node versions this node proposes: 14 and 15 carry four data
+// fields [magic, initiatorOnly, peerSharing 0|1, query]; 16 and 17 add the
+// Peras field. The reference moved that field from 16 to 17 (ouroboros-network
+// 7732e7ec, cardano-diffusion NodeToNode/Version.hs, minPerasVersion), so
+// version 16 is proposed with five fields for peers on the earlier release
+// and a peer on the later one, which offers 17, never decodes it. Every
+// version from 14 runs keep-alive, full duplex and peer sharing with the
+// two-mode encoding.
 func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 	const magic = 764824073
 	versions := GetProtocolVersionsNtN()
@@ -48,6 +51,7 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 		{14, 4},
 		{15, 4},
 		{16, 5},
+		{17, 5},
 	} {
 		require.Contains(t, versions, test.version)
 		info := GetProtocolVersion(test.version)
@@ -82,13 +86,15 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 			require.Equal(t, peerSharing, decoded.PeerSharing())
 		}
 	}
-	// Without the Peras option the version 16 field is sent as false.
+	// Without the Peras option the version 16 and 17 field is sent as false.
 	data := GetProtocolVersionMap(
 		ProtocolModeNodeToNode, magic, DiffusionModeInitiatorOnly, true, false,
-	)[16]
-	peras, ok := data.(interface{ PerasSupported() bool })
-	require.True(t, ok)
-	require.False(t, peras.PerasSupported())
+	)
+	for _, version := range []uint16{16, 17} {
+		peras, ok := data[version].(interface{ PerasSupported() bool })
+		require.True(t, ok)
+		require.False(t, peras.PerasSupported())
+	}
 }
 
 // The node-to-client version of the reference (NodeToClient/Version.hs) is
@@ -121,4 +127,56 @@ func TestOtherVersionTablesMatchReference(t *testing.T) {
 			require.True(t, data.PeerSharing())
 		}
 	}
+}
+
+// Wire form of the node-to-node version data, as the reference encodes it
+// and decodes it for the version. The bytes are the reference's form for
+// magic 164, initiator and responder, peer sharing enabled, query off, Peras
+// unsupported. Versions 14 and 15 are four fields. Version 17 is five fields
+// and refuses four. Version 16 is proposed with five fields (the release
+// before minPerasVersion moved the flag to 17 requires them) and decoded
+// from four or five (the later release sends four).
+func TestNodeToNodeVersionDataWireFormByVersion(t *testing.T) {
+	four := []byte{0x84, 0x18, 0xa4, 0xf4, 0x01, 0xf4}
+	five := []byte{0x85, 0x18, 0xa4, 0xf4, 0x01, 0xf4, 0xf4}
+	table := GetProtocolVersionMap(
+		ProtocolModeNodeToNode, 164, DiffusionModeInitiatorAndResponder, true, false,
+	)
+	for _, test := range []struct {
+		version  uint16
+		want     []byte
+		accepted [][]byte
+		refused  [][]byte
+	}{
+		{14, four, [][]byte{four}, [][]byte{five}},
+		{15, four, [][]byte{four}, [][]byte{five}},
+		{16, five, [][]byte{four, five}, nil},
+		{17, five, [][]byte{five}, [][]byte{four}},
+	} {
+		data := table[test.version]
+		encoded, err := cbor.Encode(&data)
+		require.NoError(t, err)
+		require.Equal(t, test.want, encoded, "version %d", test.version)
+		info := GetProtocolVersion(test.version)
+		for _, wire := range test.accepted {
+			decoded, err := info.NewVersionDataFromCborFunc(wire)
+			require.NoError(t, err, "version %d accepts %x", test.version, wire)
+			require.Equal(t, uint32(164), decoded.NetworkMagic())
+			require.True(t, decoded.PeerSharing())
+		}
+		for _, wire := range test.refused {
+			_, err := info.NewVersionDataFromCborFunc(wire)
+			require.Error(t, err, "version %d refuses %x", test.version, wire)
+		}
+	}
+	// A version 16 list of any other length is refused.
+	_, err := GetProtocolVersion(16).NewVersionDataFromCborFunc(
+		[]byte{0x83, 0x18, 0xa4, 0xf4, 0x01},
+	)
+	require.Error(t, err)
+	// A four-field version 16 list decodes without the Peras flag.
+	decoded, err := GetProtocolVersion(16).NewVersionDataFromCborFunc(four)
+	require.NoError(t, err)
+	_, hasPeras := decoded.(interface{ PerasSupported() bool })
+	require.False(t, hasPeras)
 }

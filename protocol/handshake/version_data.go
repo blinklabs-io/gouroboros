@@ -69,6 +69,20 @@ func agreedVersionData(
 			return l
 		}
 	case protocol.VersionDataNtN16andUp:
+		// A version 16 peer that sends four fields has no Peras flag: the
+		// agreement is the four-field data, as the reference encodes version
+		// 16 (NodeToNode/Version.hs, the field only from minPerasVersion).
+		if r, ok := remote.(protocol.VersionDataNtN13andUp); ok {
+			four := protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       l.CborNetworkMagic,
+					CborInitiatorAndResponderDiffusionMode: l.CborInitiatorAndResponderDiffusionMode,
+					CborPeerSharing:                        l.CborPeerSharing,
+					CborQuery:                              l.CborQuery,
+				},
+			}
+			return agreedVersionData(version, four, r)
+		}
 		if r, ok := remote.(protocol.VersionDataNtN16andUp); ok {
 			l.CborInitiatorAndResponderDiffusionMode = l.CborInitiatorAndResponderDiffusionMode ||
 				r.CborInitiatorAndResponderDiffusionMode

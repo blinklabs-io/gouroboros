@@ -333,7 +333,7 @@ func TestPerasVotesHandshakeNegotiation(t *testing.T) {
 			})
 			for _, conn := range connections {
 				version, _ := conn.ProtocolVersion()
-				require.Equal(t, uint16(16), version)
+				require.Equal(t, uint16(17), version)
 				if test.wantEnabled {
 					require.NotNil(t, conn.PerasVotes())
 				} else {

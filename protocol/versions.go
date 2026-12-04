@@ -338,8 +338,26 @@ var protocolVersions = map[uint16]ProtocolVersion{
 		EnableFullDuplex:           true,
 		EnablePeerSharingProtocol:  true,
 	},
-	// Adds the Peras support flag to node-to-node version data.
+	// Introduces tx-submission outbound version 2. The reference first carried
+	// perasSupport here (five fields) and later moved it to version 17, so a
+	// peer's version 16 data has four or five fields and is decoded as either.
+	// This node proposes five: a peer that offers 17 never decodes it, and a
+	// peer that stops at an earlier 16 requires it.
 	16: {
+		NewVersionDataFromCborFunc: NewVersionDataNtN16FromCbor,
+		EnableShelleyEra:           true,
+		EnableKeepAliveProtocol:    true,
+		EnableAllegraEra:           true,
+		EnableMaryEra:              true,
+		EnableAlonzoEra:            true,
+		EnableBabbageEra:           true,
+		EnableConwayEra:            true,
+		EnableDijkstraEra:          true,
+		EnableFullDuplex:           true,
+		EnablePeerSharingProtocol:  true,
+	},
+	// Adds the Peras support flag to node-to-node version data.
+	17: {
 		NewVersionDataFromCborFunc: NewVersionDataNtN16andUpFromCbor,
 		EnableShelleyEra:           true,
 		EnableKeepAliveProtocol:    true,
@@ -373,7 +391,7 @@ func GetProtocolVersionMap(
 }
 
 // GetProtocolVersionMapWithPerasSupport returns the handshake version map and
-// opts into the Peras flag introduced by node-to-node protocol version 16.
+// opts into the Peras flag carried by node-to-node protocol versions 16 and 17.
 func GetProtocolVersionMapWithPerasSupport(
 	protocolMode ProtocolMode,
 	networkMagic uint32,

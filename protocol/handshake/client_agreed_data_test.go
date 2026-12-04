@@ -40,7 +40,7 @@ func TestClientEndsWithItsAgreement(t *testing.T) {
 		protocol.ProtocolModeNodeToNode, magic,
 		protocol.DiffusionModeInitiatorAndResponder, true, true, true,
 	)
-	for _, version := range []uint16{14, 15, 16} {
+	for _, version := range []uint16{14, 15, 16, 17} {
 		var got protocol.VersionData
 		cfg := NewConfig(
 			WithProtocolVersionMap(own),
