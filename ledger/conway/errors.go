@@ -456,7 +456,7 @@ type ResignedCommitteeMemberError struct {
 
 func (e ResignedCommitteeMemberError) Error() string {
 	return fmt.Sprintf(
-		"committee member %x is already resigned",
+		"committee member %s is already resigned",
 		e.ColdCredential.Credential,
 	)
 }
