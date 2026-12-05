@@ -97,12 +97,15 @@ const (
 	QueryTypeShelleyDRepDelegations         = 39
 
 	// GetStakePoolState (Shelley sub-query 40) reports the state of the
-	// registered stake pools, from node-to-client version 24.
+	// registered stake pools. Released nodes decode it from node-to-client
+	// version 24, so a client sends it only there; Leios prototype clients
+	// send it at version 23, so a server accepts it from there.
 	QueryTypeShelleyStakePoolState = 40
 
 	// GetLeiosCommittee (Shelley sub-query 41) reports the Leios voting
-	// committees of the current and the next epoch, from node-to-client
-	// version 24.
+	// committees of the current and the next epoch. As with sub-query 40, a
+	// client sends it from node-to-client version 24 and a server accepts it
+	// from version 23.
 	QueryTypeShelleyLeiosCommittee = 41
 
 	// A Shelley query needs at most one GetCBOR wrapper in current clients.
