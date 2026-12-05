@@ -576,8 +576,11 @@ func chainedMusashiBlock(
 	blockElems[0] = newHeader
 	newBlock, err := cbor.Encode(blockElems)
 	require.NoError(t, err)
-	hash := lcommon.Blake2b256Hash(newHeader)
-	return newBlock, pcommon.NewPoint(slot, hash.Bytes())
+	var header *dijkstra.DijkstraBlockHeader
+	_, err = cbor.Decode(newHeader, &header)
+	require.NoError(t, err)
+	require.NotNil(t, header)
+	return newBlock, pcommon.NewPoint(slot, header.Hash().Bytes())
 }
 
 // TestGetBlockRangeRawFuncMultiBlockContinuity covers the path the raw
@@ -587,6 +590,15 @@ func chainedMusashiBlock(
 func TestGetBlockRangeRawFuncMultiBlockContinuity(t *testing.T) {
 	raw, first := musashiBlockFixture(t)
 	second, secondPoint := chainedMusashiBlock(t, raw, first, first.Slot+1)
+	var secondElems []cbor.RawMessage
+	_, err := cbor.Decode(second, &secondElems)
+	require.NoError(t, err)
+	require.NotEmpty(t, secondElems)
+	var secondHeader *dijkstra.DijkstraBlockHeader
+	_, err = cbor.Decode(secondElems[0], &secondHeader)
+	require.NoError(t, err)
+	require.NotNil(t, secondHeader)
+	require.Equal(t, secondHeader.Hash().Bytes(), secondPoint.Hash)
 	conversation := append(
 		conversationHandshakeRequestRange,
 		ouroboros_mock.ConversationEntryOutput{
