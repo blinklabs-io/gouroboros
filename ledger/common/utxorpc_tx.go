@@ -478,16 +478,17 @@ func metadatumToUtxorpc(m TransactionMetadatum) (*utxorpc.Metadatum, error) {
 }
 
 // metadatumInt64 carries a metadatum integer in the int64 UTxO-RPC field.
-// The wire range is -2^64..2^64-1, so a value outside int64 keeps its low 64
-// bits in two's complement, as the pallas UTxO-RPC mapper does: a uint64
-// value is recovered by reading the field as uint64. Failing instead would
+// The wire range is -2^64..2^64-1, so a value outside int64 saturates at the
+// int64 bound on its side, as cardano-node reports it. Failing instead would
 // make a valid transaction, and the block holding it, unconvertible.
 func metadatumInt64(v *big.Int) int64 {
 	if v.IsInt64() {
 		return v.Int64()
 	}
-	low := new(big.Int).And(v, new(big.Int).SetUint64(math.MaxUint64))
-	return int64(low.Uint64()) // #nosec G115 -- two's complement by design
+	if v.Sign() < 0 {
+		return math.MinInt64
+	}
+	return math.MaxInt64
 }
 
 func redeemerPurposeToUtxorpc(tag RedeemerTag) utxorpc.RedeemerPurpose {

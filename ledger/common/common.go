@@ -3347,7 +3347,7 @@ type MissingTransactionMetadataError struct {
 
 func (e MissingTransactionMetadataError) Error() string {
 	return fmt.Sprintf(
-		"missing transaction metadata: body declares hash %x but no metadata provided",
+		"missing transaction metadata: body declares hash %s but no metadata provided",
 		e.Hash,
 	)
 }
@@ -3358,7 +3358,7 @@ type MissingTransactionAuxiliaryDataHashError struct {
 
 func (e MissingTransactionAuxiliaryDataHashError) Error() string {
 	return fmt.Sprintf(
-		"missing transaction auxiliary data hash: metadata provided with hash %x but body has no hash",
+		"missing transaction auxiliary data hash: metadata provided with hash %s but body has no hash",
 		e.Hash,
 	)
 }
@@ -3370,7 +3370,7 @@ type ConflictingMetadataHashError struct {
 
 func (e ConflictingMetadataHashError) Error() string {
 	return fmt.Sprintf(
-		"conflicting metadata hash: body declares %x, actual metadata hash is %x",
+		"conflicting metadata hash: body declares %s, actual metadata hash is %s",
 		e.Supplied,
 		e.Expected,
 	)

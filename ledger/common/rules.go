@@ -803,7 +803,7 @@ type MissingRequiredVKeyWitnessForSignerError struct{ Signer Blake2b224 }
 
 func (e MissingRequiredVKeyWitnessForSignerError) Error() string {
 	return fmt.Sprintf(
-		"missing required vkey witness for required signer %x",
+		"missing required vkey witness for required signer %s",
 		e.Signer,
 	)
 }
