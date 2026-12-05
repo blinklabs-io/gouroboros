@@ -12,67 +12,35 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package localstatequery_test
+package localstatequery
 
 import (
 	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
-	ouroboros "github.com/blinklabs-io/gouroboros"
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
-	"github.com/blinklabs-io/gouroboros/protocol"
-	"github.com/blinklabs-io/gouroboros/protocol/localstatequery"
-	ouroboros_mock "github.com/blinklabs-io/ouroboros-mock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// stakePoolStateRequestAt runs GetStakePoolState against a node at version 23
-// and returns the bytes of the query the client sent.
-func stakePoolStateRequestAt(
-	t *testing.T,
-	poolIds []ledger.PoolId,
-) []byte {
+// conwayEraId is the hard-fork era index of Conway.
+const conwayEraId = 6
+
+// stakePoolStateRequest returns the MsgQuery bytes GetStakePoolState sends
+// in Conway for the given pools. No node-to-client version this library
+// negotiates carries the query, so the bytes are built the way the client
+// builds them rather than captured from a conversation.
+func stakePoolStateRequest(t *testing.T, poolIds []ledger.PoolId) []byte {
 	t.Helper()
-	const conwayEra = 6
-	conversation := conversationEraQueryAt(23, conwayEra, []byte{0x81, 0xa0})
-	var mu sync.Mutex
-	var sent []byte
-	// The request is the third message of the conversation: the acquire, the
-	// era query, then this one. The capture hands the decoded message back as
-	// the expected one, so that the mock accepts it and the bytes are ours.
-	expected := localstatequery.NewMsgQuery(nil)
-	conversation[6] = ouroboros_mock.ConversationEntryInput{
-		ProtocolId: localstatequery.ProtocolId,
-		Message:    expected,
-		MsgFromCborFunc: func(
-			msgType uint,
-			data []byte,
-		) (protocol.Message, error) {
-			mu.Lock()
-			sent = append([]byte{}, data...)
-			mu.Unlock()
-			return expected, nil
-		},
-	}
-	runTest(
-		t,
-		conversation,
-		func(t *testing.T, oConn *ouroboros.Connection) {
-			_, err := oConn.LocalStateQuery().Client.GetStakePoolState(
-				poolIds,
-				true,
-			)
-			require.NoError(t, err)
-		},
-	)
-	mu.Lock()
-	defer mu.Unlock()
+	poolSet, err := encodeStakePoolIdSet(poolIds)
+	require.NoError(t, err)
+	query := buildStakePoolStateQuery(conwayEraId, poolSet, true)
+	sent, err := cbor.Encode(NewMsgQuery(query))
+	require.NoError(t, err)
 	return sent
 }
 
@@ -81,15 +49,15 @@ func stakePoolStateRequestAt(
 func stakePoolStateRequestWire(t *testing.T, filter []byte) string {
 	t.Helper()
 	wire, err := cbor.Encode([]any{
-		localstatequery.MessageTypeQuery,
+		MessageTypeQuery,
 		[]any{
-			localstatequery.QueryTypeBlock,
+			QueryTypeBlock,
 			[]any{
-				localstatequery.QueryTypeShelley,
+				QueryTypeShelley,
 				[]any{
-					6,
+					conwayEraId,
 					[]any{
-						localstatequery.QueryTypeShelleyStakePoolState,
+						QueryTypeShelleyStakePoolState,
 						[]any{cbor.RawMessage(filter)},
 						true,
 					},
@@ -167,7 +135,7 @@ func TestStakePoolStateClientPoolSetIsCanonical(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sent := stakePoolStateRequestAt(t, tc.pools)
+			sent := stakePoolStateRequest(t, tc.pools)
 			assert.Equal(
 				t,
 				stakePoolStateRequestWire(t, tc.want),
