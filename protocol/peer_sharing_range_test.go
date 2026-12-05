@@ -35,8 +35,8 @@ func TestVersionDataPeerSharingRange(t *testing.T) {
 		{"v13+ enabled", NewVersionDataNtN13andUpFromCbor, []byte{0x84, 0x01, 0xf4, 0x01, 0xf4}, true},
 		{"v13+ two", NewVersionDataNtN13andUpFromCbor, []byte{0x84, 0x01, 0xf4, 0x02, 0xf4}, false},
 		{"v13+ large", NewVersionDataNtN13andUpFromCbor, []byte{0x84, 0x01, 0xf4, 0x19, 0x01, 0x2c, 0xf4}, false},
-		{"v16 enabled", NewVersionDataNtN16andUpFromCbor, []byte{0x85, 0x01, 0xf4, 0x01, 0xf4, 0xf4}, true},
-		{"v16 two", NewVersionDataNtN16andUpFromCbor, []byte{0x85, 0x01, 0xf4, 0x02, 0xf4, 0xf4}, false},
+		{"v17 enabled", NewVersionDataNtN16andUpFromCbor, []byte{0x85, 0x01, 0xf4, 0x01, 0xf4, 0xf4}, true},
+		{"v17 two", NewVersionDataNtN16andUpFromCbor, []byte{0x85, 0x01, 0xf4, 0x02, 0xf4, 0xf4}, false},
 		// Versions 11 and 12 had three modes, 0 to 2.
 		{"v11 public", NewVersionDataNtN11to12FromCbor, []byte{0x84, 0x01, 0xf4, 0x02, 0xf4}, true},
 	} {
