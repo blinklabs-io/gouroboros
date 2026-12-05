@@ -32,8 +32,9 @@ import (
 // data with its own again reaches the same result. DMQ node-to-node
 // versions share the Cardano data type but not its rule: dmq-node also
 // disables peer sharing when the agreed mode is initiator-only, so the
-// version decides. Data of a type it does not know, or of mismatched types,
-// is returned as local. A table entry held as a pointer agrees as the value
+// version decides. Version 16 data may have four or five fields, and a pair
+// of one of each, in either order, agrees as the four-field data. Data of a
+// type it does not know, or of other mismatched types, is returned as local. A table entry held as a pointer agrees as the value
 // it points to.
 func agreedVersionData(
 	version uint16,
@@ -57,6 +58,12 @@ func agreedVersionData(
 			return agreedVersionDataNtN11(l, r)
 		}
 	case protocol.VersionDataNtN13andUp:
+		// A four-field local table entry for version 16 (a caller's own
+		// version map) agreed with five-field remote data: the agreement is
+		// four fields, the same result as the reverse pair below.
+		if r, ok := remote.(protocol.VersionDataNtN16andUp); ok {
+			remote = fourFieldNtN(r)
+		}
 		if r, ok := remote.(protocol.VersionDataNtN13andUp); ok {
 			l.VersionDataNtN11to12 = agreedVersionDataNtN11(
 				l.VersionDataNtN11to12,
@@ -73,15 +80,7 @@ func agreedVersionData(
 		// agreement is the four-field data, as the reference encodes version
 		// 16 (NodeToNode/Version.hs, the field only from minPerasVersion).
 		if r, ok := remote.(protocol.VersionDataNtN13andUp); ok {
-			four := protocol.VersionDataNtN13andUp{
-				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
-					CborNetworkMagic:                       l.CborNetworkMagic,
-					CborInitiatorAndResponderDiffusionMode: l.CborInitiatorAndResponderDiffusionMode,
-					CborPeerSharing:                        l.CborPeerSharing,
-					CborQuery:                              l.CborQuery,
-				},
-			}
-			return agreedVersionData(version, four, r)
+			return agreedVersionData(version, fourFieldNtN(l), r)
 		}
 		if r, ok := remote.(protocol.VersionDataNtN16andUp); ok {
 			l.CborInitiatorAndResponderDiffusionMode = l.CborInitiatorAndResponderDiffusionMode ||
@@ -93,6 +92,18 @@ func agreedVersionData(
 		}
 	}
 	return local
+}
+
+// fourFieldNtN drops the Peras flag from five-field data.
+func fourFieldNtN(v protocol.VersionDataNtN16andUp) protocol.VersionDataNtN13andUp {
+	return protocol.VersionDataNtN13andUp{
+		VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+			CborNetworkMagic:                       v.CborNetworkMagic,
+			CborInitiatorAndResponderDiffusionMode: v.CborInitiatorAndResponderDiffusionMode,
+			CborPeerSharing:                        v.CborPeerSharing,
+			CborQuery:                              v.CborQuery,
+		},
+	}
 }
 
 // agreedVersionDataNtN11 combines node-to-node data from version 11 on. The

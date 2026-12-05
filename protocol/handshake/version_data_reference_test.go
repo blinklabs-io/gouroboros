@@ -89,7 +89,12 @@ func TestAgreedVersionDataMatchesReference(t *testing.T) {
 		for _, r := range everyNtNFlags() {
 			want := refAgreeNtN(l, r)
 			name := fmt.Sprintf("%+v/%+v", l, r)
+			require.Equal(t, ntn17(want), agreedVersionData(16, ntn17(l), ntn17(r)), name)
 			require.Equal(t, ntn17(want), agreedVersionData(17, ntn17(l), ntn17(r)), name)
+			// Version 16 data of four and five fields, in either order,
+			// agrees as four fields: the flag is not on the wire.
+			require.Equal(t, ntn13(want), agreedVersionData(16, ntn13(l), ntn17(r)), name)
+			require.Equal(t, ntn13(want), agreedVersionData(16, ntn17(l), ntn13(r)), name)
 			require.Equal(t, ntn13(want), agreedVersionData(14, ntn13(l), ntn13(r)), name)
 		}
 	}

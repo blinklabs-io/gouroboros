@@ -180,3 +180,36 @@ func TestNodeToNodeVersionDataWireFormByVersion(t *testing.T) {
 	_, hasPeras := decoded.(interface{ PerasSupported() bool })
 	require.False(t, hasPeras)
 }
+
+// Version 16 data of either length decodes, indefinite-length arrays
+// included, and a list of any other length is refused before its fields are
+// materialized: a 5000-element list costs no per-field allocation.
+func TestNodeToNodeVersion16DecodeBoundsFieldCount(t *testing.T) {
+	decode := GetProtocolVersion(16).NewVersionDataFromCborFunc
+	indefiniteFour := []byte{0x9f, 0x18, 0xa4, 0xf4, 0x01, 0xf4, 0xff}
+	indefiniteFive := []byte{0x9f, 0x18, 0xa4, 0xf4, 0x01, 0xf4, 0xf4, 0xff}
+	indefiniteSix := []byte{0x9f, 0x18, 0xa4, 0xf4, 0x01, 0xf4, 0xf4, 0xf4, 0xff}
+	got, err := decode(indefiniteFour)
+	require.NoError(t, err)
+	require.Equal(t, uint32(164), got.NetworkMagic())
+	_, hasPeras := got.(interface{ PerasSupported() bool })
+	require.False(t, hasPeras)
+	got, err = decode(indefiniteFive)
+	require.NoError(t, err)
+	require.Equal(t, uint32(164), got.NetworkMagic())
+	_, hasPeras = got.(interface{ PerasSupported() bool })
+	require.True(t, hasPeras)
+	_, err = decode(indefiniteSix)
+	require.Error(t, err)
+	_, err = decode([]byte{0x80})
+	require.Error(t, err)
+	_, err = decode([]byte{0x01})
+	require.Error(t, err)
+
+	big := append([]byte{0x99, 0x13, 0x88}, make([]byte, 5000)...)
+	allocs := testing.AllocsPerRun(10, func() {
+		_, err := decode(big)
+		require.Error(t, err)
+	})
+	require.Less(t, allocs, 50.0)
+}

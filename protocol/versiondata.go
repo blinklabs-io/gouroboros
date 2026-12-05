@@ -15,6 +15,7 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -227,11 +228,24 @@ func NewVersionDataNtN16andUpFromCbor(cborData []byte) (VersionData, error) {
 // forms exist on the network. A four-field list is returned as
 // VersionDataNtN13andUp, without the flag.
 func NewVersionDataNtN16FromCbor(cborData []byte) (VersionData, error) {
-	var fields []cbor.RawMessage
-	if _, err := cbor.Decode(cborData, &fields); err != nil {
-		return nil, err
+	count, _, indefinite := cbor.ArrayInfo(cborData)
+	if count < 0 {
+		return nil, errors.New("node-to-node version 16 data is not an array")
 	}
-	switch len(fields) {
+	if indefinite {
+		// The field count is not in the header. The typed decoders check it
+		// without materializing the fields.
+		if v, err := NewVersionDataNtN16andUpFromCbor(cborData); err == nil {
+			return v, nil
+		}
+		if v, err := NewVersionDataNtN13andUpFromCbor(cborData); err == nil {
+			return v, nil
+		}
+		return nil, errors.New(
+			"node-to-node version 16 data does not have 4 or 5 fields",
+		)
+	}
+	switch count {
 	case 4:
 		return NewVersionDataNtN13andUpFromCbor(cborData)
 	case 5:
@@ -239,7 +253,7 @@ func NewVersionDataNtN16FromCbor(cborData []byte) (VersionData, error) {
 	}
 	return nil, fmt.Errorf(
 		"node-to-node version 16 data has %d fields, want 4 or 5",
-		len(fields),
+		count,
 	)
 }
 
