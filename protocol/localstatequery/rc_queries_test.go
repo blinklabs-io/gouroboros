@@ -487,3 +487,48 @@ func TestShelleyLeafQueryTypeSeesThroughGetCBOR(t *testing.T) {
 		query = &ShelleyCborQuery{Query: query}
 	}
 }
+
+// TestServerPassesPrototypeQueriesFromVersion23 checks the server leaves
+// GetStakePoolState and GetLeiosCommittee at version 23 to the callback:
+// Leios prototype clients send them there, and only the application knows
+// whether it serves a network that answers them.
+func TestServerPassesPrototypeQueriesFromVersion23(t *testing.T) {
+	cases := []struct {
+		name  string
+		query any
+	}{
+		{
+			name: "stake pool state",
+			query: &ShelleyStakePoolStateQuery{
+				Type: QueryTypeShelleyStakePoolState,
+			},
+		},
+		{
+			name: "leios committee",
+			query: &ShelleyLeiosCommitteeQuery{
+				simpleQueryBase{Type: QueryTypeShelleyLeiosCommittee},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			s := newServerWithVersion(
+				ntc(23),
+				func(_ CallbackContext, _ QueryWrapper) (any, error) {
+					called = true
+					return nil, errors.New("stop after callback")
+				},
+			)
+			msg := NewMsgQuery(&BlockQuery{
+				Query: &ShelleyQuery{
+					Era:   ledger.EraIdConway,
+					Query: tc.query,
+				},
+			})
+			err := s.handleQuery(msg)
+			assert.NotErrorIs(t, err, ErrQueryUnsupportedVersion)
+			assert.True(t, called, "callback did not see the query")
+		})
+	}
+}

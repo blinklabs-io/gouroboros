@@ -22,9 +22,12 @@ import (
 
 // shelleyQueryVersionRange bounds the node-to-client versions that carry a
 // Shelley query: first is the earliest, last (when non-zero) the latest.
+// serveFirst, when non-zero, is the earliest version a server accepts the
+// query on, for a query that prototype clients send before first.
 type shelleyQueryVersionRange struct {
-	first uint16
-	last  uint16
+	first      uint16
+	last       uint16
+	serveFirst uint16
 }
 
 // shelleyQueryVersionRanges follows blockQueryIsSupportedOnVersion in
@@ -41,8 +44,8 @@ var shelleyQueryVersionRanges = map[int]shelleyQueryVersionRange{
 	QueryTypeShelleyStakeDistribution2:            {first: 21},
 	QueryTypeShelleyMaxMajorProtocolVersion:       {first: 21},
 	QueryTypeShelleyDRepDelegations:               {first: 23},
-	QueryTypeShelleyStakePoolState:                {first: 24},
-	QueryTypeShelleyLeiosCommittee:                {first: 24},
+	QueryTypeShelleyStakePoolState:                {first: 24, serveFirst: 23},
+	QueryTypeShelleyLeiosCommittee:                {first: 24, serveFirst: 23},
 }
 
 // shelleyQuerySupported reports whether the node-to-client protocol version
@@ -59,6 +62,20 @@ func shelleyQuerySupported(queryType int, version uint16) bool {
 		return false
 	}
 	return r.last == 0 || v <= r.last
+}
+
+// shelleyQueryServed reports whether a server accepts the Shelley query type
+// on the node-to-client version. It differs from shelleyQuerySupported only
+// for queries Leios prototype nodes answer at version 23 while released
+// nodes do not decode them: a server passes those to its callback, which
+// knows which network it serves.
+func shelleyQueryServed(queryType int, version uint16) bool {
+	r, ok := shelleyQueryVersionRanges[queryType]
+	if !ok || r.serveFirst == 0 {
+		return shelleyQuerySupported(queryType, version)
+	}
+	v := version - protocol.ProtocolVersionNtCOffset
+	return v >= r.serveFirst && (r.last == 0 || v <= r.last)
 }
 
 func unsupportedQueryError(name string, version uint16) error {
