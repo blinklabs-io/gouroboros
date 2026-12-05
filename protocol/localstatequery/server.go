@@ -352,7 +352,7 @@ func (s *Server) handleQuery(msg protocol.Message) error {
 		}
 	}
 	if queryType, ok := shelleyLeafQueryType(msgQuery.Query); ok &&
-		!shelleyQueryServed(queryType, s.version) {
+		!shelleyQuerySupported(queryType, s.version) {
 		return fmt.Errorf("%s: %w", ProtocolName, unsupportedQueryError(
 			fmt.Sprintf("Shelley query %d", queryType),
 			s.version,

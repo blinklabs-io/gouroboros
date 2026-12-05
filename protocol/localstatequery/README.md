@@ -148,7 +148,7 @@ client.Release()
 ## Common Queries
 
 - **GetCurrentPParams**: Protocol parameters
-- **GetStakeDistribution**: Stake pool distribution (node-to-client version 20 and earlier; use GetStakeDistribution2 from version 21)
+- **GetStakeDistribution**: Stake pool distribution
 - **GetUTxOByAddress**: UTxOs at specific addresses
 - **GetUTxOByTxIn**: UTxOs by transaction inputs
 - **GetEpochNo**: Current epoch number
@@ -157,7 +157,7 @@ client.Release()
 - **GetRewardProvenance**: Reward calculation details
 - **GetStakePools**: Registered stake pools
 - **GetStakePoolParams**: Stake pool parameters
-- **GetStakePoolState**: State of the registered stake pools, with the delegators of each pool on request. It needs node-to-client version 24, which this library does not negotiate yet, so it returns `ErrQueryUnsupportedVersion` on every supported version. A server still passes it, and GetLeiosCommittee, to its query callback from version 23, where Leios prototype clients send them
+- **GetStakePoolState**: State of the registered stake pools, with the delegators of each pool on request. Nodes that implement the query answer it at every node-to-client version; other nodes return an unsupported-query error
 - **GetOpCertCounters**: On-chain operational-certificate counters (pool cold-key hash → highest accepted opcert issue number), the counter a synced node enforces
 - **DebugChainDepState**: Full consensus chain-dependent state (opcert counters, last slot, and the evolving, candidate, epoch, previous epoch and lab nonces); supports the Praos (Babbage+), TPraos (Shelley–Alonzo) and Praos2 (Leios) serialisations
 

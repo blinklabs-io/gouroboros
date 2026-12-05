@@ -32,9 +32,9 @@ const maxLeiosCommitteeSeats = lcommon.MaxLeiosCommitteeSize
 // key, the ledger's LeiosVerificationKey.
 const leiosVerificationKeySize = 96
 
-// ShelleyLeiosCommitteeQuery is GetLeiosCommittee (Shelley query 41), from
-// node-to-client protocol version 24: the Leios voting committees of the
-// current and the next epoch. Wire form: [41].
+// ShelleyLeiosCommitteeQuery is GetLeiosCommittee (Shelley query 41), added
+// by the Leios prototype: the Leios voting committees of the current and the
+// next epoch. Wire form: [41].
 type ShelleyLeiosCommitteeQuery struct {
 	simpleQueryBase
 }

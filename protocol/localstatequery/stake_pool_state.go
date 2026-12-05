@@ -26,8 +26,8 @@ import (
 )
 
 // ShelleyStakePoolStateQuery is GetStakePoolState (Shelley sub-query 40): the
-// state of the registered stake pools, from node-to-client protocol version
-// 24. The wire form is
+// state of the registered stake pools. Nodes that implement the query answer
+// it at every node-to-client protocol version. The wire form is
 //
 //	[40, poolFilter, includeDelegators]
 //
@@ -116,28 +116,6 @@ func (q ShelleyStakePoolStateQuery) MarshalCBOR() ([]byte, error) {
 		poolFilter = append(poolFilter, cbor.RawMessage(poolSet))
 	}
 	return cbor.Encode([]any{q.Type, poolFilter, q.IncludeDelegators})
-}
-
-// buildStakePoolStateQuery builds GetStakePoolState for era from a pool set
-// produced by encodeStakePoolIdSet. The pool filter is a StrictMaybe (Set
-// PoolId), encoded as a list: an empty list selects all pools (SNothing),
-// while a single-element list holding a tag-258 set restricts the reply to
-// those pools (SJust).
-func buildStakePoolStateQuery(
-	era int,
-	poolSet []byte,
-	includeDelegators bool,
-) []any {
-	poolFilter := []any{}
-	if poolSet != nil {
-		poolFilter = append(poolFilter, cbor.RawMessage(poolSet))
-	}
-	return buildShelleyQuery(
-		era,
-		QueryTypeShelleyStakePoolState,
-		poolFilter,
-		includeDelegators,
-	)
 }
 
 // encodeStakePoolIdSet encodes the pool filter of GetStakePoolState the way

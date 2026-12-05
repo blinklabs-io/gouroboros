@@ -269,8 +269,8 @@ func TestShelleyQueryVersionGates(t *testing.T) {
 			[]uint16{20},
 		},
 		{QueryTypeShelleyDRepDelegations, []uint16{23}, []uint16{21, 22}},
-		{QueryTypeShelleyStakePoolState, []uint16{24}, []uint16{22, 23}},
-		{QueryTypeShelleyLeiosCommittee, []uint16{24}, []uint16{22, 23}},
+		{QueryTypeShelleyStakePoolState, []uint16{9, 21, 22, 23}, nil},
+		{QueryTypeShelleyLeiosCommittee, []uint16{9, 21, 22, 23}, nil},
 		{QueryTypeShelleyEpochNo, []uint16{9, 23}, nil},
 	}
 	for _, tc := range cases {
@@ -315,14 +315,6 @@ func TestClientRefusesQueriesOutsideVersion(t *testing.T) {
 		}},
 		{"drep_delegations_v22", 22, func(c *Client) error {
 			_, err := c.GetDRepDelegations(nil)
-			return err
-		}},
-		{"stake_pool_state_v23", 23, func(c *Client) error {
-			_, err := c.GetStakePoolState(nil, false)
-			return err
-		}},
-		{"leios_committee_v23", 23, func(c *Client) error {
-			_, err := c.GetLeiosCommittee()
 			return err
 		}},
 		{"proposed_protocol_params_updates_v20", 20, func(c *Client) error {
@@ -485,50 +477,5 @@ func TestShelleyLeafQueryTypeSeesThroughGetCBOR(t *testing.T) {
 		require.True(t, ok, "depth %d", depth)
 		assert.Equal(t, QueryTypeShelleyDRepDelegations, queryType)
 		query = &ShelleyCborQuery{Query: query}
-	}
-}
-
-// TestServerPassesPrototypeQueriesFromVersion23 checks the server leaves
-// GetStakePoolState and GetLeiosCommittee at version 23 to the callback:
-// Leios prototype clients send them there, and only the application knows
-// whether it serves a network that answers them.
-func TestServerPassesPrototypeQueriesFromVersion23(t *testing.T) {
-	cases := []struct {
-		name  string
-		query any
-	}{
-		{
-			name: "stake pool state",
-			query: &ShelleyStakePoolStateQuery{
-				Type: QueryTypeShelleyStakePoolState,
-			},
-		},
-		{
-			name: "leios committee",
-			query: &ShelleyLeiosCommitteeQuery{
-				simpleQueryBase{Type: QueryTypeShelleyLeiosCommittee},
-			},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			called := false
-			s := newServerWithVersion(
-				ntc(23),
-				func(_ CallbackContext, _ QueryWrapper) (any, error) {
-					called = true
-					return nil, errors.New("stop after callback")
-				},
-			)
-			msg := NewMsgQuery(&BlockQuery{
-				Query: &ShelleyQuery{
-					Era:   ledger.EraIdConway,
-					Query: tc.query,
-				},
-			})
-			err := s.handleQuery(msg)
-			assert.NotErrorIs(t, err, ErrQueryUnsupportedVersion)
-			assert.True(t, called, "callback did not see the query")
-		})
 	}
 }

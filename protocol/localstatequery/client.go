@@ -1053,10 +1053,8 @@ func (c *Client) GetPoolState(poolIds []any) (*PoolStateResult, error) {
 }
 
 // GetStakePoolState returns the state of the registered stake pools, Shelley
-// sub-query 40. It needs node-to-client protocol version 24, which this
-// library does not negotiate yet, so it returns ErrQueryUnsupportedVersion
-// on every supported version rather than sending a query version 23 nodes
-// do not decode.
+// sub-query 40. The query is available at every node-to-client protocol
+// version on nodes that implement it.
 //
 // Passing no pool IDs asks about every pool. The delegators of each pool are
 // only included when includeDelegators is set, as they make up most of the
@@ -1089,7 +1087,19 @@ func (c *Client) GetStakePoolState(
 	if err != nil {
 		return nil, err
 	}
-	query := buildStakePoolStateQuery(currentEra, poolSet, includeDelegators)
+	// The pool filter is a StrictMaybe (Set PoolId), encoded as a list: an
+	// empty list selects all pools (SNothing), while a single-element list
+	// holding a tag-258 set restricts the reply to those pools (SJust).
+	poolFilter := []any{}
+	if poolSet != nil {
+		poolFilter = append(poolFilter, cbor.RawMessage(poolSet))
+	}
+	query := buildShelleyQuery(
+		currentEra,
+		QueryTypeShelleyStakePoolState,
+		poolFilter,
+		includeDelegators,
+	)
 	var result StakePoolStateResult
 	if err := c.runQuery(query, &result); err != nil {
 		return nil, err
@@ -1098,8 +1108,7 @@ func (c *Client) GetStakePoolState(
 }
 
 // GetLeiosCommittee returns the Leios voting committees of the current and
-// the next epoch. Like GetStakePoolState it needs node-to-client protocol
-// version 24 and returns ErrQueryUnsupportedVersion before it.
+// the next epoch. Only Leios prototype nodes answer it.
 func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 	c.Protocol.Logger().
 		Debug("calling GetLeiosCommittee()",
@@ -1108,9 +1117,6 @@ func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 			"role", "client",
 			"connection_id", c.callbackContext.ConnectionId.String(),
 		)
-	if !shelleyQuerySupported(QueryTypeShelleyLeiosCommittee, c.version) {
-		return nil, unsupportedQueryError("GetLeiosCommittee", c.version)
-	}
 	c.busyMutex.Lock()
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
