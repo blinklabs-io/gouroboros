@@ -123,7 +123,7 @@ func TestOnChainBlockBodyCborMatchesRealCertRbs(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, fixture.blockNumber, block.BlockNumber())
 			require.Equal(t, fixture.slot, block.SlotNumber())
-			require.Equal(t, fixture.hash, block.Hash().String())
+			require.Equal(t, fixture.hash, block.LegacyHash().String())
 			certified, present := block.BlockHeader.LeiosCertified()
 			require.True(t, present)
 			require.True(t, certified)
@@ -156,6 +156,7 @@ func TestOnChainBlockBodyCborMatchesRealCertRbs(t *testing.T) {
 			require.True(t, decoded.HasInlinedCertifiedTransactions())
 			require.Len(t, decoded.BlockBody.Transactions, 2)
 			require.Equal(t, block.Hash(), decoded.Hash())
+			require.Equal(t, block.LegacyHash(), decoded.LegacyHash())
 			require.Equal(
 				t,
 				block.BlockBody.LeiosCertificate.Cbor(),

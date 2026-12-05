@@ -16,6 +16,7 @@ package ledger_test
 
 import (
 	"encoding/hex"
+	"errors"
 	"math/big"
 	"testing"
 
@@ -152,6 +153,20 @@ func buildDijkstraLimitsTestBlockWithDeclaredSize(
 	txs []dijkstra.DijkstraTransaction,
 	declaredSize func(uint64) uint64,
 ) ledger.Block {
+	return buildDijkstraLimitsTestBlockWithOptions(
+		t,
+		txs,
+		declaredSize,
+		nil,
+	)
+}
+
+func buildDijkstraLimitsTestBlockWithOptions(
+	t *testing.T,
+	txs []dijkstra.DijkstraTransaction,
+	declaredSize func(uint64) uint64,
+	customizeHeader func(*dijkstra.DijkstraBlockHeader),
+) ledger.Block {
 	t.Helper()
 	body := dijkstra.DijkstraBlockBody{Transactions: txs}
 	bodyCbor, err := cbor.Encode(body)
@@ -161,6 +176,9 @@ func buildDijkstraLimitsTestBlockWithDeclaredSize(
 	) {
 		header.Body.BlockBodySize = declaredSize(uint64(len(bodyCbor)))
 		header.Body.BlockBodyHash = common.Blake2b256Hash(bodyCbor)
+		if customizeHeader != nil {
+			customizeHeader(header)
+		}
 	})
 
 	crafted := &dijkstra.DijkstraBlock{
@@ -292,4 +310,84 @@ func TestVerifyBlockDijkstraZeroExUnitsAtZeroLimit(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.True(t, valid)
+}
+
+func TestVerifyBlockDijkstraHeaderLimitExcludesOuterArray(t *testing.T) {
+	block := buildDijkstraLimitsTestBlockWithOptions(
+		t,
+		nil,
+		func(actual uint64) uint64 { return actual },
+		func(header *dijkstra.DijkstraBlockHeader) {
+			header.LeiosHeaderExtension = []cbor.RawMessage{{0xf4}, {0xf6}}
+		},
+	)
+	var blockTop []cbor.RawMessage
+	_, err := cbor.Decode(block.Cbor(), &blockTop)
+	require.NoError(t, err)
+	require.NotEmpty(t, blockTop)
+	var headerTop []cbor.RawMessage
+	_, err = cbor.Decode(blockTop[0], &headerTop)
+	require.NoError(t, err)
+	require.Len(t, headerTop, 2)
+
+	indefiniteHeader := []byte{0x9f}
+	indefiniteHeader = append(indefiniteHeader, headerTop[0]...)
+	indefiniteHeader = append(indefiniteHeader, headerTop[1]...)
+	indefiniteHeader = append(indefiniteHeader, 0xff)
+	blockTop[0] = indefiniteHeader
+	indefiniteBlockCbor, err := cbor.Encode(blockTop)
+	require.NoError(t, err)
+	indefiniteBlock, err := ledger.NewBlockFromCbor(
+		ledger.BlockTypeDijkstra,
+		indefiniteBlockCbor,
+		common.VerifyConfig{SkipBodyHashValidation: true},
+	)
+	require.NoError(t, err)
+	header := indefiniteBlock.Header().(*dijkstra.DijkstraBlockHeader)
+	signatureCbor, err := cbor.Encode(header.Signature)
+	require.NoError(t, err)
+	framingSize := uint64(len(signatureCbor) - len(header.Signature))
+	require.Equal(
+		t,
+		header.HeaderSize()+2+framingSize,
+		uint64(len(header.Cbor())),
+	)
+
+	for _, test := range []struct {
+		name      string
+		limit     uint64
+		wantError bool
+	}{
+		{name: "below", limit: header.HeaderSize() - 1, wantError: true},
+		{name: "at", limit: header.HeaderSize()},
+		{name: "above", limit: header.HeaderSize() + 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pp := &dijkstra.DijkstraProtocolParameters{
+				ConwayProtocolParameters: conway.ConwayProtocolParameters{
+					MaxBlockHeaderSize: uint(test.limit),
+				},
+			}
+			valid, _, _, _, err := ledger.VerifyBlock(
+				indefiniteBlock,
+				blockLimitsTestEta0Hex,
+				blockLimitsTestSlotsPerKesPeriod,
+				common.VerifyConfig{
+					MaxKesEvolutions:          62,
+					SkipBodyHashValidation:    true,
+					SkipTransactionValidation: true,
+					SkipStakePoolValidation:   true,
+					ProtocolParameters:        pp,
+				},
+			)
+			if !test.wantError {
+				require.NoError(t, err)
+				require.True(t, valid)
+				return
+			}
+			require.False(t, valid)
+			var sizeErr common.BlockHeaderSizeTooBigError
+			require.True(t, errors.As(err, &sizeErr))
+		})
+	}
 }

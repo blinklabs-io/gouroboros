@@ -371,6 +371,23 @@ func (e *BlsKeyInvalidProofOfPossessionError) Unwrap() error {
 	return e.Err
 }
 
+// BlsKeyWrongEncodingError reports a pool registration whose BLS key does not
+// use the encoding selected for the network.
+type BlsKeyWrongEncodingError struct {
+	PoolId   common.PoolKeyHash
+	Expected common.DijkstraBlsKeyEncoding
+	Actual   common.DijkstraBlsKeyEncoding
+}
+
+func (e *BlsKeyWrongEncodingError) Error() string {
+	return fmt.Sprintf(
+		"BlsKeyWrongEncoding (pool %s: expected %s, got %s)",
+		e.PoolId.String(),
+		e.Expected.String(),
+		e.Actual.String(),
+	)
+}
+
 // ValueNotConservedInLegacyModeError reports that the top-level body of a
 // Plutus legacy mode transaction does not balance once its sub-transactions
 // are removed.

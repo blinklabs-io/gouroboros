@@ -855,6 +855,16 @@ func TestLeiosKeyRejectsInvalidLengths(t *testing.T) {
 			key:   make([]byte, LeiosBlsPublicKeySize),
 			proof: make([]byte, LeiosBlsPossessionProofSize-1),
 		},
+		{
+			name:  "compressed key with uncompressed proof",
+			key:   make([]byte, LeiosBlsCompressedPublicKeySize),
+			proof: make([]byte, LeiosBlsPossessionProofSize),
+		},
+		{
+			name:  "uncompressed key with compressed proof",
+			key:   make([]byte, LeiosBlsPublicKeySize),
+			proof: make([]byte, LeiosBlsCompressedPossessionProofSize),
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -876,6 +886,39 @@ func TestLeiosKeyRejectsInvalidLengths(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestLeiosKeyAcceptsCurrentAndPrototypeLengths(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		key   []byte
+		proof []byte
+	}{
+		{
+			name:  "current uncompressed",
+			key:   make([]byte, 192),
+			proof: make([]byte, 96),
+		},
+		{
+			name:  "compressed prototype",
+			key:   make([]byte, 96),
+			proof: make([]byte, 48),
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			encoded, err := cbor.Encode([]any{test.key, test.proof})
+			require.NoError(t, err)
+			var decoded LeiosKey
+			_, err = cbor.Decode(encoded, &decoded)
+			require.NoError(t, err)
+			require.Equal(t, test.key, decoded.PublicKey)
+			require.Equal(t, test.proof, decoded.PossessionProof)
+		})
+	}
+	require.Equal(t, 192, LeiosBlsPublicKeySize)
+	require.Equal(t, 96, LeiosBlsPossessionProofSize)
+	require.Equal(t, 96, LeiosBlsCompressedPublicKeySize)
+	require.Equal(t, 48, LeiosBlsCompressedPossessionProofSize)
 }
 
 func TestDrepCBORRoundTrip(t *testing.T) {
