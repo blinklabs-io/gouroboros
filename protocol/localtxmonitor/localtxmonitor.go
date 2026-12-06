@@ -199,16 +199,38 @@ type LocalTxMonitor struct {
 
 // Config is used to configure the LocalTxMonitor protocol instance
 type Config struct {
-	GetMempoolFunc   GetMempoolFunc
-	AwaitMempoolFunc AwaitMempoolFunc
-	AcquireTimeout   time.Duration
-	QueryTimeout     time.Duration
+	GetMempoolFunc         GetMempoolFunc
+	GetMempoolCapacityFunc GetMempoolCapacityFunc
+	AwaitMempoolFunc       AwaitMempoolFunc
+	AcquireTimeout         time.Duration
+	QueryTimeout           time.Duration
 }
 
-// Helper types
+// TxAndEraId is a mempool transaction and the era it belongs to. The
+// remaining fields are the transaction's part of the measures GetMeasures
+// reports besides its size in bytes, and are zero unless the application
+// sets them.
 type TxAndEraId struct {
 	EraId uint
 	Tx    []byte
+	// ExUnitsMemory and ExUnitsSteps are the sums of the memory and step
+	// budgets of the transaction's redeemers.
+	ExUnitsMemory uint64
+	ExUnitsSteps  uint64
+	// ReferenceScriptsBytes is the total size of the scripts in the outputs
+	// the transaction spends or references, counting a script once per
+	// input, as the ledger's txNonDistinctRefScriptsSize does.
+	ReferenceScriptsBytes uint64
+}
+
+// MempoolCapacity is the mempool's capacity in the measures other than
+// transaction bytes, whose capacity GetMempoolFunc returns. The reference
+// node sets each to twice the block limit from the protocol parameters:
+// maxBlockExUnits memory and steps, and maxRefScriptSizePerBlock.
+type MempoolCapacity struct {
+	ExUnitsMemory         uint64
+	ExUnitsSteps          uint64
+	ReferenceScriptsBytes uint64
 }
 
 // MempoolMeasures is the answer to GetMeasures: the number of transactions
@@ -218,9 +240,18 @@ type MempoolMeasures struct {
 	Measures map[string]MeasureSizeAndCapacity
 }
 
-// MeasureTransactionBytes is the measure of transaction sizes in bytes, the
-// name the reference node uses.
-const MeasureTransactionBytes = "transaction_bytes"
+// Measure names in a GetMeasures reply, as the reference node names them.
+const (
+	// MeasureTransactionBytes is the measure of transaction sizes in bytes.
+	MeasureTransactionBytes = "transaction_bytes"
+	// MeasureExUnitsMemory is the measure of execution unit memory.
+	MeasureExUnitsMemory = "ex_units_memory"
+	// MeasureExUnitsSteps is the measure of execution unit steps.
+	MeasureExUnitsSteps = "ex_units_steps"
+	// MeasureReferenceScriptsBytes is the measure of reference script sizes
+	// in bytes.
+	MeasureReferenceScriptsBytes = "reference_scripts_bytes"
+)
 
 // getMeasuresMinVersion is the first node-to-client version that has
 // MsgGetMeasures and MsgReplyGetMeasures.
@@ -271,6 +302,13 @@ func (c CallbackContext) withOwner(p *protocol.Protocol) CallbackContext {
 // not modify them after returning.
 type GetMempoolFunc func(CallbackContext) (uint64, uint32, []TxAndEraId, error)
 
+// GetMempoolCapacityFunc returns the mempool's capacity in execution units
+// and reference script bytes. The server calls it once per snapshot, right
+// after GetMempoolFunc, and reports it in GetMeasures until the next
+// acquire. Without it those capacities are zero, as the reference node
+// reports them for eras that have no such limit.
+type GetMempoolCapacityFunc func(CallbackContext) (MempoolCapacity, error)
+
 // AwaitMempoolFunc is called by the server for MsgAwaitAcquire, an acquire
 // sent while the client holds a snapshot, with that snapshot's slot number
 // and transactions. It blocks until the mempool differs from them, then
@@ -320,6 +358,17 @@ func WithGetMempoolFunc(
 ) LocalTxMonitorOptionFunc {
 	return func(c *Config) {
 		c.GetMempoolFunc = getMempoolFunc
+	}
+}
+
+// WithGetMempoolCapacityFunc specifies the callback the server uses to
+// retrieve the mempool's capacity in execution units and reference script
+// bytes for GetMeasures
+func WithGetMempoolCapacityFunc(
+	getMempoolCapacityFunc GetMempoolCapacityFunc,
+) LocalTxMonitorOptionFunc {
+	return func(c *Config) {
+		c.GetMempoolCapacityFunc = getMempoolCapacityFunc
 	}
 }
 
