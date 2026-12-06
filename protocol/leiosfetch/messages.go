@@ -134,7 +134,7 @@ func NewMsgBlockRequest(point pcommon.Point) *MsgBlockRequest {
 // MsgBlock carries one endorser block. On the wire the reference node writes
 // it as [2, #6.24(bytes .cbor eb_references)] (ouroboros-consensus
 // Leios/Types.hs encodeSerialisedEndorserBlock, encodeNestedCborBytes), and
-// the endorser block hash is the Blake2b-256 of the wrapped bytes. BlockRaw
+// the endorser block hash is the Blake2b-256 of the inner block bytes. BlockRaw
 // always holds those inner endorser block bytes, never the wrapper.
 type MsgBlock struct {
 	protocol.MessageBase
