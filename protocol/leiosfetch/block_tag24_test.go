@@ -125,17 +125,15 @@ func TestMsgBlockEncodesReferenceWireForm(t *testing.T) {
 	)
 }
 
-// TestMsgBlockAcceptsBareEndorserBlock keeps the unwrapped form earlier
-// versions of this package sent decodable.
-func TestMsgBlockAcceptsBareEndorserBlock(t *testing.T) {
+// TestMsgBlockRejectsBareEndorserBlock checks that the unwrapped form, which
+// the reference decoder refuses, is not accepted either.
+func TestMsgBlockRejectsBareEndorserBlock(t *testing.T) {
 	eb := referenceEndorserBlock(t)
 	wire := append([]byte{0x82, MessageTypeBlock}, eb...)
 
 	msg, err := NewMsgFromCbor(MessageTypeBlock, wire)
-	require.NoError(t, err)
-	block := msg.(*MsgBlock)
-	require.Equal(t, cbor.RawMessage(eb), block.BlockRaw)
-	require.NoError(t, validateBlock(referenceBlockRequest(t), block))
+	require.ErrorContains(t, err, "not a tag 24 wrapped endorser block")
+	require.Nil(t, msg)
 }
 
 func TestMsgBlockRejectsMalformedWrapping(t *testing.T) {

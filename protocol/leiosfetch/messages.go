@@ -24,7 +24,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 	"github.com/blinklabs-io/gouroboros/protocol/internal/cborpreflight"
-	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // Message IDs 0 to 4 follow the LeiosFetch messages CDDL in Cardano Blueprint
@@ -171,9 +170,9 @@ func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
 	return cbor.Encode([]any{m.MessageType, wrapped})
 }
 
-// UnmarshalCBOR decodes [2, block], where block is the tag 24 wrapped endorser
-// block the reference node sends. A bare endorser block, which earlier
-// versions of this package sent, is still accepted. Any other tag is refused.
+// UnmarshalCBOR decodes [2, block], where block must be the tag 24 wrapped
+// endorser block the reference node requires. A bare endorser block and any
+// other tag are refused.
 func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
 	fields, err := cborpreflight.ArrayItems(data, 2, "block envelope")
 	if err != nil {
@@ -197,16 +196,9 @@ func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
 	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
 		return err
 	}
-	block := fields[1]
-	head, ok, err := cborwalk.ReadHead(block, 0)
-	if err != nil || !ok {
-		return fmt.Errorf("%s: block: malformed endorser block", ProtocolName)
-	}
-	if head.Major == 6 {
-		block, err = unwrapNestedCbor(block, "endorser block")
-		if err != nil {
-			return fmt.Errorf("%s: block: %w", ProtocolName, err)
-		}
+	block, err := unwrapNestedCbor(fields[1], "endorser block")
+	if err != nil {
+		return fmt.Errorf("%s: block: %w", ProtocolName, err)
 	}
 	m.MessageType = messageType
 	m.BlockRaw = append(cbor.RawMessage(nil), block...)
