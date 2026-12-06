@@ -119,6 +119,7 @@ limit.
 ```go
 localtxmonitor.NewConfig(
     localtxmonitor.WithGetMempoolFunc(getMempoolCallback),
+    localtxmonitor.WithGetMempoolCapacityFunc(getMempoolCapacityCallback),
     localtxmonitor.WithAwaitMempoolFunc(awaitMempoolCallback),
     localtxmonitor.WithAcquireTimeout(5 * time.Second),
     localtxmonitor.WithQueryTimeout(30 * time.Second),
@@ -165,9 +166,24 @@ client returns `ErrGetMeasuresUnsupported` without sending it, and the server
 refuses it, as the reference encoder does. It returns the number of
 transactions and, by measure name, their size against the mempool's capacity.
 As in the reference server, both cover the transactions `NextTx` has not yet
-returned. The gOuroboros server reports `transaction_bytes`; the reference
-node also reports `ex_units_memory`, `ex_units_steps` and
-`reference_scripts_bytes`.
+returned.
+
+| Measure | Size | Capacity |
+|---------|------|----------|
+| `transaction_bytes` | `len(TxAndEraId.Tx)` | capacity returned by `GetMempoolFunc` |
+| `ex_units_memory` | `TxAndEraId.ExUnitsMemory` | `MempoolCapacity.ExUnitsMemory` |
+| `ex_units_steps` | `TxAndEraId.ExUnitsSteps` | `MempoolCapacity.ExUnitsSteps` |
+| `reference_scripts_bytes` | `TxAndEraId.ReferenceScriptsBytes` | `MempoolCapacity.ReferenceScriptsBytes` |
+
+The server always reports all four measures, as the reference node does. The
+application sets the per-transaction fields in the transactions
+`GetMempoolFunc` returns, and returns the capacities from
+`GetMempoolCapacityFunc`, which the server calls once per snapshot, right
+after `GetMempoolFunc`. A measure the application does not supply is zero, as
+the reference node reports a measure an era does not limit. The reference
+node sets each capacity to twice the block limit in the protocol parameters:
+`maxBlockExUnits` memory and steps, and `maxRefScriptSizePerBlock`. An error
+from `GetMempoolCapacityFunc` fails the acquire.
 
 ## Notes
 
