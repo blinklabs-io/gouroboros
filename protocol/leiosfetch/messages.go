@@ -24,6 +24,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 	"github.com/blinklabs-io/gouroboros/protocol/internal/cborpreflight"
+	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // Message IDs 0 to 4 follow the LeiosFetch messages CDDL in Cardano Blueprint
@@ -130,11 +131,19 @@ func NewMsgBlockRequest(point pcommon.Point) *MsgBlockRequest {
 	return m
 }
 
+// MsgBlock carries one endorser block. On the wire the reference node writes
+// it as [2, #6.24(bytes .cbor eb_references)] (ouroboros-consensus
+// Leios/Types.hs encodeSerialisedEndorserBlock, encodeNestedCborBytes), and
+// the endorser block hash is the Blake2b-256 of the wrapped bytes. BlockRaw
+// always holds those inner endorser block bytes, never the wrapper.
 type MsgBlock struct {
 	protocol.MessageBase
 	BlockRaw cbor.RawMessage
 }
 
+// NewMsgBlock returns a MsgBlock for the endorser block CBOR block, the bytes
+// the endorser block hash is computed over. It is wrapped in tag 24 when the
+// message is encoded.
 func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 	m := &MsgBlock{
 		MessageBase: protocol.MessageBase{
@@ -143,6 +152,66 @@ func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 		BlockRaw: block,
 	}
 	return m
+}
+
+// MarshalCBOR encodes the message as [2, #6.24(bytes .cbor block)], the form
+// the reference node decodes (decodeNestedCborBytes) and refuses without.
+func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
+	if raw := m.Cbor(); len(raw) > 0 {
+		return raw, nil
+	}
+	if len(m.BlockRaw) == 0 {
+		return nil, fmt.Errorf("%s: block: endorser block is empty", ProtocolName)
+	}
+	inner, err := cbor.Encode([]byte(m.BlockRaw))
+	if err != nil {
+		return nil, err
+	}
+	wrapped := append(cbor.RawMessage{0xd8, cbor.CborTagCbor}, inner...)
+	return cbor.Encode([]any{m.MessageType, wrapped})
+}
+
+// UnmarshalCBOR decodes [2, block], where block is the tag 24 wrapped endorser
+// block the reference node sends. A bare endorser block, which earlier
+// versions of this package sent, is still accepted. Any other tag is refused.
+func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
+	fields, err := cborpreflight.ArrayItems(data, 2, "block envelope")
+	if err != nil {
+		return err
+	}
+	if len(fields) != 2 {
+		return fmt.Errorf(
+			"%s: block: unexpected element count %d",
+			ProtocolName,
+			len(fields),
+		)
+	}
+	if err := cborpreflight.ValidateItemDepth(
+		fields[0],
+		0,
+		"block message type",
+	); err != nil {
+		return err
+	}
+	var messageType uint8
+	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
+		return err
+	}
+	block := fields[1]
+	head, ok, err := cborwalk.ReadHead(block, 0)
+	if err != nil || !ok {
+		return fmt.Errorf("%s: block: malformed endorser block", ProtocolName)
+	}
+	if head.Major == 6 {
+		block, err = unwrapNestedCbor(block, "endorser block")
+		if err != nil {
+			return fmt.Errorf("%s: block: %w", ProtocolName, err)
+		}
+	}
+	m.MessageType = messageType
+	m.BlockRaw = append(cbor.RawMessage(nil), block...)
+	m.SetCbor(data)
+	return nil
 }
 
 type MsgBlockTxsRequest struct {

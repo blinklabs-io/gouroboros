@@ -127,10 +127,19 @@ func validateBlockTxsRequest(data []byte) error {
 // tag, an indefinite-length byte string, and bytes that are not exactly one
 // CBOR item are rejected.
 func unwrapBlockTx(data []byte) ([]byte, error) {
+	return unwrapNestedCbor(data, "transaction")
+}
+
+// unwrapNestedCbor returns the CBOR item inside one #6.24(bytes .cbor any)
+// item, the form cardano-binary's encodeNestedCborBytes writes. A plain byte
+// string, any other tag, an indefinite-length byte string, and bytes that are
+// not exactly one CBOR item are rejected. what names the wrapped item in the
+// error.
+func unwrapNestedCbor(data []byte, what string) ([]byte, error) {
 	tagHead, ok, err := cborwalk.ReadHead(data, 0)
 	if err != nil || !ok || tagHead.Major != 6 ||
 		tagHead.Argument != cbor.CborTagCbor {
-		return nil, errors.New("not a tag 24 wrapped transaction")
+		return nil, fmt.Errorf("not a tag 24 wrapped %s", what)
 	}
 	offset := tagHead.EncodedSize
 	bytesHead, ok, err := cborwalk.ReadHead(data, offset)
