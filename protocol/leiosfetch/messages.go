@@ -130,11 +130,19 @@ func NewMsgBlockRequest(point pcommon.Point) *MsgBlockRequest {
 	return m
 }
 
+// MsgBlock carries one endorser block. On the wire the reference node writes
+// it as [2, #6.24(bytes .cbor eb_references)] (ouroboros-consensus
+// Leios/Types.hs encodeSerialisedEndorserBlock, encodeNestedCborBytes), and
+// the endorser block hash is the Blake2b-256 of the inner block bytes. BlockRaw
+// always holds those inner endorser block bytes, never the wrapper.
 type MsgBlock struct {
 	protocol.MessageBase
 	BlockRaw cbor.RawMessage
 }
 
+// NewMsgBlock returns a MsgBlock for the endorser block CBOR block, the bytes
+// the endorser block hash is computed over. It is wrapped in tag 24 when the
+// message is encoded.
 func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 	m := &MsgBlock{
 		MessageBase: protocol.MessageBase{
@@ -143,6 +151,59 @@ func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 		BlockRaw: block,
 	}
 	return m
+}
+
+// MarshalCBOR encodes the message as [2, #6.24(bytes .cbor block)], the form
+// the reference node decodes (decodeNestedCborBytes) and refuses without.
+func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
+	if raw := m.Cbor(); len(raw) > 0 {
+		return raw, nil
+	}
+	if len(m.BlockRaw) == 0 {
+		return nil, fmt.Errorf("%s: block: endorser block is empty", ProtocolName)
+	}
+	inner, err := cbor.Encode([]byte(m.BlockRaw))
+	if err != nil {
+		return nil, err
+	}
+	wrapped := append(cbor.RawMessage{0xd8, cbor.CborTagCbor}, inner...)
+	return cbor.Encode([]any{m.MessageType, wrapped})
+}
+
+// UnmarshalCBOR decodes [2, block], where block must be the tag 24 wrapped
+// endorser block the reference node requires. A bare endorser block and any
+// other tag are refused.
+func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
+	fields, err := cborpreflight.ArrayItems(data, 2, "block envelope")
+	if err != nil {
+		return err
+	}
+	if len(fields) != 2 {
+		return fmt.Errorf(
+			"%s: block: unexpected element count %d",
+			ProtocolName,
+			len(fields),
+		)
+	}
+	if err := cborpreflight.ValidateItemDepth(
+		fields[0],
+		0,
+		"block message type",
+	); err != nil {
+		return err
+	}
+	var messageType uint8
+	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
+		return err
+	}
+	block, err := unwrapNestedCbor(fields[1], "endorser block")
+	if err != nil {
+		return fmt.Errorf("%s: block: %w", ProtocolName, err)
+	}
+	m.MessageType = messageType
+	m.BlockRaw = append(cbor.RawMessage(nil), block...)
+	m.SetCbor(data)
+	return nil
 }
 
 type MsgBlockTxsRequest struct {
