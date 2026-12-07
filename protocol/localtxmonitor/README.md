@@ -179,8 +179,10 @@ The server always reports all four measures, as the reference node does. The
 application sets the per-transaction fields in the transactions
 `GetMempoolFunc` returns, and returns the capacities from
 `GetMempoolCapacityFunc`, which the server calls once per snapshot, right
-after `GetMempoolFunc`. A measure the application does not supply is zero, as
-the reference node reports a measure an era does not limit. The reference
+after `GetMempoolFunc`. An unsupplied per-transaction field adds 0 to its
+measure's size, and an unsupplied `MempoolCapacity` field reports a capacity
+of 0, which is what the reference node reports for a measure an era does not
+limit. The reference
 node sets each capacity to twice the block limit in the protocol parameters:
 `maxBlockExUnits` memory and steps, and `maxRefScriptSizePerBlock`. An error
 from `GetMempoolCapacityFunc` fails the acquire.
