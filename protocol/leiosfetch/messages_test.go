@@ -345,9 +345,8 @@ func TestBlockTxsRequestBitmapRules(t *testing.T) {
 
 // The reference CDDL's examples: the first chunk naming transactions 0 to 2 is
 // 0xe000000000000000, and the last chunk naming its 54 valid transactions is
-// 0xffffffffffffffc000 shifted to 0xfffffffffffffc00. A request carries each
-// chunk as an 8-byte byte string, most significant bit first, in an
-// indefinite-length map.
+// 0xfffffffffffffc00. A request carries each chunk as an 8-byte byte string,
+// most significant bit first, in an indefinite-length map.
 func TestBlockTxsRequestWireMatchesReferenceCDDL(t *testing.T) {
 	point := pcommon.NewPoint(7, testPointHash(0x01))
 	request := NewMsgBlockTxsRequest(point, map[uint16]uint64{
@@ -1020,4 +1019,41 @@ func TestMsgBlockTxsMarshalRejectsEmptyTransaction(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+// A direct decode applies the same bitmap rules as NewMsgFromCbor and keeps
+// the received bytes.
+func TestMsgBlockTxsRequestUnmarshalCBORValidatesAndKeepsBytes(t *testing.T) {
+	point := []byte{0x80}
+	request := func(bitmaps ...byte) []byte {
+		return append(
+			append([]byte{0x83, MessageTypeBlockTxsRequest}, point...),
+			bitmaps...,
+		)
+	}
+	for name, wire := range map[string][]byte{
+		"indefinite-length chunk": request(
+			0xa1, 0x00, 0x5f, 0x48, 0x80, 0, 0, 0, 0, 0, 0, 0, 0xff,
+		),
+		"zero chunk": request(0xa1, 0x00, 0x48, 0, 0, 0, 0, 0, 0, 0, 0),
+		"index past the last chunk": request(
+			0xa1, 0x19, 0x01, 0x0c, 0x48, 0x80, 0, 0, 0, 0, 0, 0, 0,
+		),
+		"empty map": request(0xa0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var msg MsgBlockTxsRequest
+			_, err := cbor.Decode(wire, &msg)
+			require.Error(t, err)
+		})
+	}
+
+	wire := request(0xbf, 0x00, 0x48, 0x80, 0, 0, 0, 0, 0, 0, 0, 0xff)
+	var msg MsgBlockTxsRequest
+	_, err := cbor.Decode(wire, &msg)
+	require.NoError(t, err)
+	assert.Equal(t, wire, msg.Cbor())
+	encoded, err := cbor.Encode(&msg)
+	require.NoError(t, err)
+	assert.Equal(t, wire, encoded)
 }

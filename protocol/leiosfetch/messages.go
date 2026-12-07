@@ -82,9 +82,7 @@ func NewMsgFromCbor(msgType uint, data []byte) (protocol.Message, error) {
 	var decodeErr error
 	switch msg := ret.(type) {
 	case *MsgBlockTxsRequest:
-		if decodeErr = validateBlockTxsRequest(data); decodeErr == nil {
-			_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
-		}
+		_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
 	case *MsgVotesRequest:
 		_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
 	case *MsgBlockTxs:
@@ -273,8 +271,13 @@ func encodeBlockTxBitmaps(bitmaps map[uint16]uint64) ([]byte, error) {
 }
 
 // UnmarshalCBOR decodes [3, point, bitmaps], where each bitmap is an 8-byte
-// byte string. It does not accept the unsigned integer form older peers sent.
+// byte string, and applies the reference node's checks on the bitmaps. It does
+// not accept the unsigned integer form older peers sent. The original bytes
+// are kept, so a decoded request marshals to what was received.
 func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
+	if err := validateBlockTxsRequest(data); err != nil {
+		return err
+	}
 	fields, err := cborpreflight.ArrayItems(
 		data,
 		3,
@@ -318,6 +321,7 @@ func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
 	m.MessageType = messageType
 	m.Point = point
 	m.Bitmaps = bitmaps
+	m.SetCbor(data)
 	return nil
 }
 
