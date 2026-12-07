@@ -276,3 +276,54 @@ func TestPoolRegistrationOwnersUseIndefiniteSetAbove23(t *testing.T) {
 	}
 	require.Equal(t, wantOwners, ownerSet.Items())
 }
+
+func TestEncodeCostModelsLengthThreshold(t *testing.T) {
+	values := func(n int) []int64 {
+		ret := make([]int64, n)
+		for i := range ret {
+			ret[i] = 1
+		}
+		return ret
+	}
+	ones := func(n int) []byte {
+		ret := make([]byte, n)
+		for i := range ret {
+			ret[i] = 0x01
+		}
+		return ret
+	}
+
+	t.Run("23-item list is definite", func(t *testing.T) {
+		encoded, err := EncodeCostModels(map[uint][]int64{0: values(23)})
+		require.NoError(t, err)
+		require.Equal(t, append([]byte{0xa1, 0x00, 0x97}, ones(23)...), encoded)
+	})
+
+	t.Run("24-item list is indefinite", func(t *testing.T) {
+		encoded, err := EncodeCostModels(map[uint][]int64{0: values(24)})
+		require.NoError(t, err)
+		expected := append([]byte{0xa1, 0x00, 0x9f}, ones(24)...)
+		require.Equal(t, append(expected, 0xff), encoded)
+	})
+
+	t.Run("24-entry map is indefinite", func(t *testing.T) {
+		models := make(map[uint][]int64, 24)
+		expected := []byte{0xbf}
+		for i := range uint(24) {
+			models[i] = []int64{1}
+			key, err := cbor.Encode(i)
+			require.NoError(t, err)
+			expected = append(expected, key...)
+			expected = append(expected, 0x81, 0x01)
+		}
+		encoded, err := EncodeCostModels(models)
+		require.NoError(t, err)
+		require.Equal(t, append(expected, 0xff), encoded)
+	})
+
+	t.Run("nil map is null", func(t *testing.T) {
+		encoded, err := EncodeCostModels(nil)
+		require.NoError(t, err)
+		require.Equal(t, []byte{0xf6}, encoded)
+	})
+}

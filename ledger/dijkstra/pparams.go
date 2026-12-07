@@ -432,8 +432,20 @@ func (p DijkstraProtocolParameters) MarshalCBOR() ([]byte, error) {
 	); err != nil {
 		return nil, err
 	}
-	return cbor.Encode(p.toCbor())
+	encoded, err := cbor.Encode(p.toCbor())
+	if err != nil {
+		return nil, err
+	}
+	return common.ReplaceCostModelsArrayItem(
+		encoded,
+		dijkstraCostModelsIndex,
+		p.CostModels,
+	)
 }
+
+// dijkstraCostModelsIndex is the position of CostModels in the encoded
+// dijkstraProtocolParametersCbor array.
+const dijkstraCostModelsIndex = 15
 
 func defaultDijkstraPerasIntervals(
 	healingFactor *cbor.Rat,
@@ -902,7 +914,11 @@ func (u DijkstraProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 		fields[17] = *u.AdaPerUtxoByte
 	}
 	if u.CostModels != nil {
-		fields[18] = u.CostModels
+		costModels, err := common.EncodeCostModels(u.CostModels)
+		if err != nil {
+			return nil, err
+		}
+		fields[18] = cbor.RawMessage(costModels)
 	}
 	if u.ExecutionCosts != nil {
 		fields[19] = *u.ExecutionCosts

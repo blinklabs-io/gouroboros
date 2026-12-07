@@ -54,6 +54,25 @@ type BabbageProtocolParameters struct {
 	MaxCollateralInputs  uint
 }
 
+// babbageCostModelsIndex is the position of CostModels in the encoded
+// BabbageProtocolParameters array.
+const babbageCostModelsIndex = 16
+
+// MarshalCBOR encodes the parameters as an array, writing CostModels with the
+// cardano-ledger list and map length rules (see common.EncodeCostModels).
+func (p BabbageProtocolParameters) MarshalCBOR() ([]byte, error) {
+	type tBabbageProtocolParameters BabbageProtocolParameters
+	encoded, err := cbor.Encode(tBabbageProtocolParameters(p))
+	if err != nil {
+		return nil, err
+	}
+	return common.ReplaceCostModelsArrayItem(
+		encoded,
+		babbageCostModelsIndex,
+		p.CostModels,
+	)
+}
+
 // KeyDepositAmount returns the key deposit as a *big.Int
 func (p *BabbageProtocolParameters) KeyDepositAmount() *big.Int {
 	return new(big.Int).SetUint64(uint64(p.KeyDeposit))
@@ -198,6 +217,17 @@ func (u BabbageProtocolParameterUpdate) ValidateProtocolParameterUpdateVersion(
 			alonzo.PlutusV2Key: v2Count,
 		},
 	)
+}
+
+// MarshalCBOR encodes the update as a map, writing CostModels with the
+// cardano-ledger list and map length rules (see common.EncodeCostModels).
+func (u BabbageProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
+	type tBabbageProtocolParameterUpdate BabbageProtocolParameterUpdate
+	encoded, err := cbor.Encode(tBabbageProtocolParameterUpdate(u))
+	if err != nil || u.CostModels == nil {
+		return encoded, err
+	}
+	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
 }
 
 func (u *BabbageProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
