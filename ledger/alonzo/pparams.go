@@ -92,6 +92,25 @@ type AlonzoProtocolParameters struct {
 	MaxCollateralInputs  uint
 }
 
+// alonzoCostModelsIndex is the position of CostModels in the encoded
+// AlonzoProtocolParameters array.
+const alonzoCostModelsIndex = 19
+
+// MarshalCBOR encodes the parameters as an array, writing CostModels with the
+// cardano-ledger list and map length rules (see common.EncodeCostModels).
+func (p AlonzoProtocolParameters) MarshalCBOR() ([]byte, error) {
+	type tAlonzoProtocolParameters AlonzoProtocolParameters
+	encoded, err := cbor.Encode(tAlonzoProtocolParameters(p))
+	if err != nil {
+		return nil, err
+	}
+	return common.ReplaceCostModelsArrayItem(
+		encoded,
+		alonzoCostModelsIndex,
+		p.CostModels,
+	)
+}
+
 // KeyDepositAmount returns the key deposit as a *big.Int
 func (p *AlonzoProtocolParameters) KeyDepositAmount() *big.Int {
 	return new(big.Int).SetUint64(uint64(p.KeyDeposit))
@@ -401,6 +420,21 @@ func (u AlonzoProtocolParameterUpdate) ValidateProtocolParameterUpdateVersion(
 // eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs, whose final clause is
 // `updateField k = field (\_x up -> up) (Invalid k)`.
 const removedMinUtxoValueKey = 15
+
+// MarshalCBOR returns the stored CBOR of a decoded update verbatim. Otherwise
+// it encodes the update as a map, writing CostModels with the cardano-ledger
+// list and map length rules (see common.EncodeCostModels).
+func (u AlonzoProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
+	if raw := u.Cbor(); raw != nil {
+		return raw, nil
+	}
+	type tAlonzoProtocolParameterUpdate AlonzoProtocolParameterUpdate
+	encoded, err := cbor.Encode(tAlonzoProtocolParameterUpdate(u))
+	if err != nil || u.CostModels == nil {
+		return encoded, err
+	}
+	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
+}
 
 func (u *AlonzoProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	rawKeys, err := common.ValidateProtocolParameterUpdateDomains(

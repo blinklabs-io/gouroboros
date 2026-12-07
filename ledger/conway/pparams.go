@@ -64,6 +64,25 @@ type ConwayProtocolParameters struct {
 	MinFeeRefScriptCostPerByte *cbor.Rat
 }
 
+// conwayCostModelsIndex is the position of CostModels in the encoded
+// ConwayProtocolParameters array.
+const conwayCostModelsIndex = 15
+
+// MarshalCBOR encodes the parameters as an array, writing CostModels with the
+// cardano-ledger list and map length rules (see common.EncodeCostModels).
+func (p ConwayProtocolParameters) MarshalCBOR() ([]byte, error) {
+	type tConwayProtocolParameters ConwayProtocolParameters
+	encoded, err := cbor.Encode(tConwayProtocolParameters(p))
+	if err != nil {
+		return nil, err
+	}
+	return common.ReplaceCostModelsArrayItem(
+		encoded,
+		conwayCostModelsIndex,
+		p.CostModels,
+	)
+}
+
 var _ common.CommitteeMaxTermLengthProvider = (*ConwayProtocolParameters)(nil)
 
 // ProtocolMajorVersion returns the active major protocol version.
@@ -829,6 +848,21 @@ func (u ConwayProtocolParameterUpdate) SecurityGroupFields() []string {
 		fields = append(fields, "MinFeeRefScriptCostPerByte")
 	}
 	return fields
+}
+
+// MarshalCBOR returns the stored CBOR of a decoded update verbatim. Otherwise
+// it encodes the update as a map, writing CostModels with the cardano-ledger
+// list and map length rules (see common.EncodeCostModels).
+func (u ConwayProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
+	if raw := u.Cbor(); raw != nil {
+		return raw, nil
+	}
+	type tConwayProtocolParameterUpdate ConwayProtocolParameterUpdate
+	encoded, err := cbor.Encode(tConwayProtocolParameterUpdate(u))
+	if err != nil || u.CostModels == nil {
+		return encoded, err
+	}
+	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
 }
 
 func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
