@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/protocol/internal/cborpreflight"
@@ -42,18 +43,25 @@ func bitmapTxCount(bitmaps map[uint16]uint64) int {
 	return count
 }
 
+// blockTxChunkSize is the size of one bitmap chunk on the wire: 64 bits, as an
+// 8-byte byte string.
+const blockTxChunkSize = 8
+
 // validateBlockTxBitmaps applies the checks the reference node makes while
-// decoding bitmaps, in wire order: keys strictly ascend, each below
-// maxWireBlockBitmaps, and no bitmap is zero. Ascending keys also exclude a
-// duplicate.
+// decoding the bitmap, in wire order: at least one chunk, keys strictly
+// ascend, each below maxWireBlockBitmaps, and every chunk is a definite-length
+// byte string of exactly 8 bytes that names a transaction. Ascending keys also
+// exclude a duplicate.
 func validateBlockTxBitmaps(data []byte, maxCount int) error {
 	maxCount = min(maxCount, maxWireBlockBitmaps)
 	next := uint64(0)
-	return cborpreflight.ValidateMap(
+	entries := 0
+	err := cborpreflight.ValidateMap(
 		data,
 		maxCount,
 		"block transaction bitmaps",
 		func(idx int, key, value []byte) error {
+			entries++
 			keyHead, ok, err := cborwalk.ReadHead(key, 0)
 			if err != nil || !ok || keyHead.Major != 0 ||
 				keyHead.EncodedSize != len(key) ||
@@ -72,14 +80,19 @@ func validateBlockTxBitmaps(data []byte, maxCount int) error {
 			}
 			next = keyHead.Argument + 1
 			valueHead, ok, err := cborwalk.ReadHead(value, 0)
-			if err != nil || !ok || valueHead.Major != 0 ||
-				valueHead.EncodedSize != len(value) {
+			if err != nil || !ok || valueHead.Major != 2 ||
+				valueHead.Indefinite ||
+				valueHead.Argument != blockTxChunkSize ||
+				valueHead.EncodedSize+blockTxChunkSize != len(value) {
 				return fmt.Errorf(
-					"block transaction bitmap value %d must be uint64",
+					"block transaction bitmap value %d must be an 8-byte byte string",
 					idx,
 				)
 			}
-			if valueHead.Argument == 0 {
+			if !slices.ContainsFunc(
+				value[valueHead.EncodedSize:],
+				func(b byte) bool { return b != 0 },
+			) {
 				return fmt.Errorf(
 					"block transaction bitmap %d selects no transaction",
 					keyHead.Argument,
@@ -88,6 +101,13 @@ func validateBlockTxBitmaps(data []byte, maxCount int) error {
 			return nil
 		},
 	)
+	if err != nil {
+		return err
+	}
+	if entries == 0 {
+		return errors.New("block transaction bitmap selects no transaction")
+	}
+	return nil
 }
 
 func validateBlockTxsRequest(data []byte) error {

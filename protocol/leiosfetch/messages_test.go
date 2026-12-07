@@ -208,26 +208,45 @@ func TestBlockTxsPreservesDeepRawTransaction(t *testing.T) {
 	require.Equal(t, cbor.RawMessage(tx), msg.(*MsgBlockTxs).TxsRaw[0])
 }
 
-func TestBlockTxsRequestRejectsDuplicateBitmapBeforeTypedDecode(t *testing.T) {
-	// [3, origin, {_ 0: 1, 0: 2}]
-	wire := []byte{
-		0x83, MessageTypeBlockTxsRequest, 0x80,
-		0xbf, 0x00, 0x01, 0x00, 0x02, 0xff,
+// wireChunk is one bitmap chunk as the reference node writes it: an 8-byte
+// byte string whose first byte holds the chunk's first eight transactions.
+func wireChunk(last byte) []byte {
+	return []byte{0x48, 0, 0, 0, 0, 0, 0, 0, last}
+}
+
+func joinWire(parts ...[]byte) []byte {
+	var out []byte
+	for _, part := range parts {
+		out = append(out, part...)
 	}
+	return out
+}
+
+func TestBlockTxsRequestRejectsDuplicateBitmapBeforeTypedDecode(t *testing.T) {
+	// [3, origin, {_ 0: h'..01', 0: h'..02'}]
+	wire := joinWire(
+		[]byte{0x83, MessageTypeBlockTxsRequest, 0x80, 0xbf, 0x00},
+		wireChunk(0x01),
+		[]byte{0x00},
+		wireChunk(0x02),
+		[]byte{0xff},
+	)
 	msg, err := NewMsgFromCbor(MessageTypeBlockTxsRequest, wire)
 	require.ErrorContains(t, err, "not strictly ascending")
 	require.Nil(t, msg)
 }
 
-// The reference node reads bitmaps in wire order and rejects a key that does
-// not exceed its predecessor, a zero bitmap, and a key past the last bitmap an
-// endorser block can need. Both map encodings are accepted.
+// The reference node reads the bitmap in wire order and rejects a key that
+// does not exceed its predecessor, a chunk that is not exactly 8 bytes or
+// selects nothing, and a key past the last chunk an endorser block can need.
+// Both map encodings are accepted.
 func TestBlockTxsRequestBitmapRules(t *testing.T) {
 	point := []byte{0x80}
-	request := func(bitmaps ...byte) []byte {
-		return append(
-			append([]byte{0x83, MessageTypeBlockTxsRequest}, point...),
-			bitmaps...,
+	request := func(bitmaps ...[]byte) []byte {
+		return joinWire(
+			[]byte{0x83, MessageTypeBlockTxsRequest},
+			point,
+			joinWire(bitmaps...),
 		)
 	}
 	tests := []struct {
@@ -237,29 +256,76 @@ func TestBlockTxsRequestBitmapRules(t *testing.T) {
 	}{
 		{
 			name: "definite map",
-			wire: request(0xa2, 0x00, 0x01, 0x01, 0x02),
+			wire: request(
+				[]byte{0xa2, 0x00}, wireChunk(0x01),
+				[]byte{0x01}, wireChunk(0x02),
+			),
 		},
 		{
 			name: "indefinite map",
-			wire: request(0xbf, 0x00, 0x01, 0x01, 0x02, 0xff),
+			wire: request(
+				[]byte{0xbf, 0x00}, wireChunk(0x01),
+				[]byte{0x01}, wireChunk(0x02),
+				[]byte{0xff},
+			),
 		},
 		{
 			name: "last index",
-			wire: request(0xa1, 0x19, 0x01, 0x0b, 0x01),
+			wire: request(
+				[]byte{0xa1, 0x19, 0x01, 0x0b}, wireChunk(0x01),
+			),
 		},
 		{
-			name:    "index past the last bitmap",
-			wire:    request(0xa1, 0x19, 0x01, 0x0c, 0x01),
+			name: "index past the last chunk",
+			wire: request(
+				[]byte{0xa1, 0x19, 0x01, 0x0c}, wireChunk(0x01),
+			),
 			wantErr: "must be an index below 268",
 		},
 		{
-			name:    "descending keys",
-			wire:    request(0xa2, 0x01, 0x01, 0x00, 0x01),
+			name: "descending keys",
+			wire: request(
+				[]byte{0xa2, 0x01}, wireChunk(0x01),
+				[]byte{0x00}, wireChunk(0x01),
+			),
 			wantErr: "not strictly ascending",
 		},
 		{
-			name:    "zero bitmap",
-			wire:    request(0xa1, 0x00, 0x00),
+			name: "zero chunk",
+			wire: request(
+				[]byte{0xa1, 0x00}, wireChunk(0x00),
+			),
+			wantErr: "selects no transaction",
+		},
+		{
+			name:    "unsigned integer chunk",
+			wire:    request([]byte{0xa1, 0x00, 0x01}),
+			wantErr: "must be an 8-byte byte string",
+		},
+		{
+			name: "short chunk",
+			wire: request(
+				[]byte{0xa1, 0x00, 0x47, 0, 0, 0, 0, 0, 0, 1},
+			),
+			wantErr: "must be an 8-byte byte string",
+		},
+		{
+			name: "long chunk",
+			wire: request(
+				[]byte{0xa1, 0x00, 0x49, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+			),
+			wantErr: "must be an 8-byte byte string",
+		},
+		{
+			name: "indefinite-length byte string chunk",
+			wire: request(
+				[]byte{0xa1, 0x00, 0x5f, 0x48, 0, 0, 0, 0, 0, 0, 0, 1, 0xff},
+			),
+			wantErr: "must be an 8-byte byte string",
+		},
+		{
+			name:    "empty map",
+			wire:    request([]byte{0xa0}),
 			wantErr: "selects no transaction",
 		},
 	}
@@ -275,6 +341,60 @@ func TestBlockTxsRequestBitmapRules(t *testing.T) {
 			require.Nil(t, msg)
 		})
 	}
+}
+
+// The reference CDDL's examples: the first chunk naming transactions 0 to 2 is
+// 0xe000000000000000, and the last chunk naming its 54 valid transactions is
+// 0xffffffffffffffc000 shifted to 0xfffffffffffffc00. A request carries each
+// chunk as an 8-byte byte string, most significant bit first, in an
+// indefinite-length map.
+func TestBlockTxsRequestWireMatchesReferenceCDDL(t *testing.T) {
+	point := pcommon.NewPoint(7, testPointHash(0x01))
+	request := NewMsgBlockTxsRequest(point, map[uint16]uint64{
+		267: 0xfffffffffffffc00,
+		0:   0xe000000000000000,
+	})
+	encoded, err := cbor.Encode(request)
+	require.NoError(t, err)
+	wantBitmaps := []byte{
+		0xbf,
+		0x00, 0x48, 0xe0, 0, 0, 0, 0, 0, 0, 0,
+		0x19, 0x01, 0x0b, 0x48, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfc, 0x00,
+		0xff,
+	}
+	require.True(
+		t,
+		bytes.HasSuffix(encoded, wantBitmaps),
+		"encoded request %x does not end with %x",
+		encoded,
+		wantBitmaps,
+	)
+
+	decoded, err := NewMsgFromCbor(MessageTypeBlockTxsRequest, encoded)
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		request.Bitmaps,
+		decoded.(*MsgBlockTxsRequest).Bitmaps,
+	)
+}
+
+// Chunk bytes are big-endian: the first byte is the chunk's first eight
+// transactions, so transaction 0 is the top bit of the value.
+func TestBlockTxsRequestDecodesChunkBitOrder(t *testing.T) {
+	wire := joinWire(
+		[]byte{0x83, MessageTypeBlockTxsRequest, 0x80, 0xa2, 0x00},
+		[]byte{0x48, 0x80, 0, 0, 0, 0, 0, 0, 0x01},
+		[]byte{0x02},
+		wireChunk(0x01),
+	)
+	msg, err := NewMsgFromCbor(MessageTypeBlockTxsRequest, wire)
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		map[uint16]uint64{0: 1<<63 | 1, 2: 1},
+		msg.(*MsgBlockTxsRequest).Bitmaps,
+	)
 }
 
 func TestWireTagsMatchReferenceNode(t *testing.T) {
@@ -701,23 +821,19 @@ func TestNewMsgFromCborRejectsMismatchedType(t *testing.T) {
 	assert.ErrorContains(t, err, "message type mismatch")
 }
 
-func TestMsgBlockTxsRequestEmptyBitmaps(t *testing.T) {
-	slot := uint64(123)
-	hash := testPointHash(0x01)
-	bitmaps := map[uint16]uint64{}
-
-	msg := NewMsgBlockTxsRequest(pcommon.NewPoint(slot, hash), bitmaps)
+// The reference node rejects a request that names no transaction.
+func TestMsgBlockTxsRequestEmptyBitmapsRejected(t *testing.T) {
+	msg := NewMsgBlockTxsRequest(
+		pcommon.NewPoint(123, testPointHash(0x01)),
+		map[uint16]uint64{},
+	)
 
 	encoded, err := cbor.Encode(msg)
 	require.NoError(t, err)
 
 	decoded, err := NewMsgFromCbor(MessageTypeBlockTxsRequest, encoded)
-	require.NoError(t, err)
-
-	decodedMsg := decoded.(*MsgBlockTxsRequest)
-	assert.Equal(t, slot, decodedMsg.Point.Slot)
-	assert.Equal(t, hash, decodedMsg.Point.Hash)
-	assert.Equal(t, 0, len(decodedMsg.Bitmaps))
+	require.ErrorContains(t, err, "selects no transaction")
+	require.Nil(t, decoded)
 }
 
 func TestMsgVotesRequestEmpty(t *testing.T) {

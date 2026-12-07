@@ -136,7 +136,7 @@ func TestUnconfiguredDataRespondersFailConnection(t *testing.T) {
 			"block transactions",
 			NewMsgBlockTxsRequest(
 				pcommon.NewPoint(12345, testPointHash(0x01)),
-				nil,
+				map[uint16]uint64{0: 1},
 			),
 			"BlockTxsRequest",
 		},
