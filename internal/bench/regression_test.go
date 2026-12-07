@@ -140,8 +140,9 @@ func TestAllocationRegression(t *testing.T) {
 		{"VRFVerify", vrfVerifyOnce, 18},
 		// KESVerify: 12 allocs (measured 2026-02-10)
 		{"KESVerify", kesVerifyOnce, 14},
-		// Finite E34: 17 allocations normally, 19-20 with race instrumentation.
-		{"LeaderCheck", leaderCheckOnce, 22},
+		// Finite E34: 17 allocations on Go 1.26 and 22 on Go 1.27, plus up to
+		// 3 more with race instrumentation.
+		{"LeaderCheck", leaderCheckOnce, 26},
 		// Warm preparation returns one fresh wrapper.
 		{"EligibilityPrepareCached", eligibilityPrepareOnce, 2},
 		// CBORBlockDecode (Conway): 2652 allocs (measured 2026-02-10)
