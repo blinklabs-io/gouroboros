@@ -219,9 +219,13 @@ func (u BabbageProtocolParameterUpdate) ValidateProtocolParameterUpdateVersion(
 	)
 }
 
-// MarshalCBOR encodes the update as a map, writing CostModels with the
-// cardano-ledger list and map length rules (see common.EncodeCostModels).
+// MarshalCBOR returns the stored CBOR of a decoded update verbatim. Otherwise
+// it encodes the update as a map, writing CostModels with the cardano-ledger
+// list and map length rules (see common.EncodeCostModels).
 func (u BabbageProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
+	if raw := u.Cbor(); raw != nil {
+		return raw, nil
+	}
 	type tBabbageProtocolParameterUpdate BabbageProtocolParameterUpdate
 	encoded, err := cbor.Encode(tBabbageProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {

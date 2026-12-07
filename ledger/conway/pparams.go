@@ -850,9 +850,13 @@ func (u ConwayProtocolParameterUpdate) SecurityGroupFields() []string {
 	return fields
 }
 
-// MarshalCBOR encodes the update as a map, writing CostModels with the
-// cardano-ledger list and map length rules (see common.EncodeCostModels).
+// MarshalCBOR returns the stored CBOR of a decoded update verbatim. Otherwise
+// it encodes the update as a map, writing CostModels with the cardano-ledger
+// list and map length rules (see common.EncodeCostModels).
 func (u ConwayProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
+	if raw := u.Cbor(); raw != nil {
+		return raw, nil
+	}
 	type tConwayProtocolParameterUpdate ConwayProtocolParameterUpdate
 	encoded, err := cbor.Encode(tConwayProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {

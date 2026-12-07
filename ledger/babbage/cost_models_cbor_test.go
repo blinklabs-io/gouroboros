@@ -88,3 +88,17 @@ func TestBabbageProtocolParameterUpdateCostModelsUseLedgerListLengths(t *testing
 	require.NoError(t, err)
 	require.Equal(t, update.CostModels, decoded)
 }
+
+func TestBabbageProtocolParameterUpdateMarshalReturnsDecodedCbor(t *testing.T) {
+	// {18: {0: [0..165]}} with a definite-length list, which the ledger
+	// accepts on decode but would not write itself.
+	raw := []byte{0xa1, 0x12, 0xa1, 0x00, 0x98, 0xa6}
+	raw = append(raw, costModelItems(t, 166)...)
+	var update babbage.BabbageProtocolParameterUpdate
+	_, err := cbor.Decode(raw, &update)
+	require.NoError(t, err)
+
+	encoded, err := cbor.Encode(update)
+	require.NoError(t, err)
+	require.Equal(t, raw, encoded)
+}
