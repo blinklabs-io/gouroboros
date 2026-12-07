@@ -33,11 +33,14 @@ import (
 // array and integer headers, so the field is located by decoding.
 func indefiniteField(t *testing.T, raw []byte, index int) bool {
 	t.Helper()
-	var fields []cbor.RawMessage
+	fields := make([]cbor.RawMessage, 0, index+1)
 	_, err := cbor.Decode(raw, &fields)
 	require.NoError(t, err)
-	require.Greater(t, len(fields), index)
-	return len(fields[index]) > 0 && fields[index][0] == 0x5f
+	if len(fields) <= index {
+		t.Fatalf("CBOR array has %d fields, want index %d", len(fields), index)
+	}
+	field := fields[index]
+	return len(field) > 0 && field[0] == 0x5f
 }
 
 // countIndefiniteHashes counts the pubkey key hashes ([0, (_ ...)]) and the
