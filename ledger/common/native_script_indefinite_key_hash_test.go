@@ -356,3 +356,45 @@ func TestNativeScriptRequireGuardRejectsMalformedCredential(t *testing.T) {
 		})
 	}
 }
+
+// TestNativeScriptIndefiniteArrayExtraFieldsBounded checks that a
+// two-field native script or credential given as an indefinite-length array
+// with many extra fields is rejected without materializing those fields.
+// The declared-length precheck only covers definite arrays, so the
+// indefinite form must be bounded by walking exactly two elements.
+func TestNativeScriptIndefiniteArrayExtraFieldsBounded(t *testing.T) {
+	keyHash := nativeScriptTestKeyHash()
+	extra := make([]byte, 100_000) // 100,000 CBOR zeros
+	definiteHash := slices.Concat([]byte{0x58, 0x1c}, keyHash)
+	tests := map[string][]byte{
+		"pubkey": slices.Concat(
+			[]byte{0x9f, 0x00},
+			definiteHash,
+			extra,
+			[]byte{0xff},
+		),
+		"require guard": slices.Concat(
+			[]byte{0x9f, 0x06, 0x82, 0x00},
+			definiteHash,
+			extra,
+			[]byte{0xff},
+		),
+		"require guard credential": slices.Concat(
+			[]byte{0x82, 0x06, 0x9f, 0x00},
+			definiteHash,
+			extra,
+			[]byte{0xff},
+		),
+	}
+	for name, raw := range tests {
+		t.Run(name, func(t *testing.T) {
+			var script common.NativeScript
+			require.Error(t, script.UnmarshalCBOR(raw))
+			allocs := testing.AllocsPerRun(3, func() {
+				var script common.NativeScript
+				_ = script.UnmarshalCBOR(raw)
+			})
+			require.Less(t, allocs, float64(1000))
+		})
+	}
+}

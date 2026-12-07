@@ -66,6 +66,15 @@ func (c *Credential) unmarshalCBOR(
 	type tCredential Credential
 	var tmp tCredential
 	if allowIndefiniteHash {
+		// An indefinite array passes the count check above; bound it to
+		// two elements before decoding into a slice.
+		if err := ValidateCBORArrayLength(
+			cborData,
+			2,
+			"credential",
+		); err != nil {
+			return err
+		}
 		var fields []cbor.RawMessage
 		if _, err := cbor.Decode(cborData, &fields); err != nil {
 			return err

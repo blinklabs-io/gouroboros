@@ -81,9 +81,10 @@ func countIndefiniteHashes(
 // e88834bfd0402ae928ff948d3bbfc6e9047a9d63f0dca6bed0b1e267738e1566 (slot
 // 378312), certified on the Musashi Leios devnet and accepted by the reference
 // nodes. Its auxiliary data holds 42 native scripts in which 18 key hashes
-// and 13 require-guard credential hashes are indefinite-length byte strings. The reference ledger reads byte strings
-// with decodeBytesDefOrIndef from protocol version 12, so the Dijkstra decoder
-// must accept them; the same auxiliary data stays invalid in Conway.
+// and 13 require-guard credential hashes are indefinite-length byte strings.
+// The reference ledger reads byte strings with decodeBytesDefOrIndef from
+// protocol version 12, so the Dijkstra decoder must accept them; the same
+// auxiliary data stays invalid in Conway.
 func TestDijkstraDecodeMusashiTxWithIndefiniteNativeScriptKeyHashes(
 	t *testing.T,
 ) {

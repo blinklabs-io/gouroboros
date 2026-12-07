@@ -333,11 +333,11 @@ func TestNativeScriptDecodeRejectsExtraFields(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestNativeScriptDecodeRejectsIndefiniteKeyHash checks that an
+// TestNativeScriptValidationRejectsIndefiniteKeyHash checks that an
 // indefinite-length key hash is outside the native-script domain of every era
 // before Dijkstra. The reference ledger accepts it from protocol version 12;
 // the era validation, not the era-agnostic decoder, enforces the split.
-func TestNativeScriptDecodeRejectsIndefiniteKeyHash(t *testing.T) {
+func TestNativeScriptValidationRejectsIndefiniteKeyHash(t *testing.T) {
 	indefiniteHash := append(
 		[]byte{0x5f, 0x58, 0x1c},
 		make([]byte, common.Blake2b224Size)...)

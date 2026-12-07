@@ -1228,7 +1228,8 @@ func validateNativeScriptConstructor(
 		pubkey.hashIndefinite &&
 		maxConstructor < nativeScriptRequireGuardConstructor {
 		return errors.New(
-			"decode native script key hash: expected a definite-length byte string",
+			"decode native script key hash: " +
+				"expected a definite-length byte string",
 		)
 	}
 	switch item := script.Item().(type) {
@@ -1349,14 +1350,15 @@ type NativeScriptPubkey struct {
 // the indefinite form is allowed depends on the era and is checked by
 // ValidateNativeScriptConstructors.
 func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
-	// Check the declared length before decoding into a slice, which
-	// allocates in proportion to the declared item count.
-	if n, _, indefinite := cbor.ArrayInfo(data); !indefinite && n >= 0 &&
-		n != 2 {
-		return fmt.Errorf(
-			"native script pubkey must contain 2 fields, got %d",
-			n,
-		)
+	// Check the element count before decoding into a slice, which
+	// allocates in proportion to the item count. For an indefinite array
+	// this walks exactly two elements and rejects any more.
+	if err := ValidateCBORArrayLength(
+		data,
+		2,
+		"native script pubkey",
+	); err != nil {
+		return err
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(data, &fields); err != nil {
@@ -1486,12 +1488,14 @@ type NativeScriptRequireGuard struct {
 // credential hash may be a definite- or indefinite-length byte string.
 // Earlier eras reject the constructor in ValidateNativeScriptConstructors.
 func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
-	if n, _, indefinite := cbor.ArrayInfo(data); !indefinite && n >= 0 &&
-		n != 2 {
-		return fmt.Errorf(
-			"native script require guard must contain 2 fields, got %d",
-			n,
-		)
+	// Bound the element count, definite or indefinite, before decoding
+	// into a slice (see NativeScriptPubkey.UnmarshalCBOR).
+	if err := ValidateCBORArrayLength(
+		data,
+		2,
+		"native script require guard",
+	); err != nil {
+		return err
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(data, &fields); err != nil {
