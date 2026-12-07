@@ -16,7 +16,10 @@ package localtxmonitor
 
 import (
 	"context"
+	"errors"
+	"math"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +34,7 @@ func startMeasuresPair(
 	t *testing.T,
 	version uint16,
 	txs []TxAndEraId,
+	options ...LocalTxMonitorOptionFunc,
 ) (*Client, chan error) {
 	t.Helper()
 	connA, connB := net.Pipe()
@@ -49,11 +53,11 @@ func startMeasuresPair(
 			Version:   version,
 		}
 	}
-	cfg := NewConfig(WithGetMempoolFunc(
+	cfg := NewConfig(append([]LocalTxMonitorOptionFunc{WithGetMempoolFunc(
 		func(CallbackContext) (uint64, uint32, []TxAndEraId, error) {
 			return 7, 1000, txs, nil
 		},
-	))
+	)}, options...)...)
 	client := NewClient(opts(clientMuxer), &cfg)
 	server := NewServer(opts(serverMuxer), &cfg)
 	client.Start()
@@ -89,7 +93,10 @@ func TestGetMeasuresCountsRemainingTransactions(t *testing.T) {
 	require.Equal(t, MempoolMeasures{
 		TxCount: 2,
 		Measures: map[string]MeasureSizeAndCapacity{
-			MeasureTransactionBytes: {Size: 35, Capacity: 1000},
+			MeasureTransactionBytes:      {Size: 35, Capacity: 1000},
+			MeasureExUnitsMemory:         {},
+			MeasureExUnitsSteps:          {},
+			MeasureReferenceScriptsBytes: {},
 		},
 	}, measures)
 	_, err = client.NextTx()
@@ -102,6 +109,76 @@ func TestGetMeasuresCountsRemainingTransactions(t *testing.T) {
 		MeasureSizeAndCapacity{Size: 25, Capacity: 1000},
 		measures.Measures[MeasureTransactionBytes],
 	)
+	select {
+	case err := <-errorChan:
+		t.Fatalf("protocol failed: %v", err)
+	default:
+	}
+}
+
+// TestGetMeasuresReportsApplicationMeasures checks that the server reports
+// the execution units and reference script bytes of the remaining
+// transactions against the capacity GetMempoolCapacityFunc returns, as the
+// reference node does for a Conway mempool.
+func TestGetMeasuresReportsApplicationMeasures(t *testing.T) {
+	txs := []TxAndEraId{
+		{
+			EraId:                 6,
+			Tx:                    make([]byte, 10),
+			ExUnitsMemory:         452015,
+			ExUnitsSteps:          142565456,
+			ReferenceScriptsBytes: 0,
+		},
+		{
+			EraId:                 6,
+			Tx:                    make([]byte, 25),
+			ExUnitsMemory:         1000,
+			ExUnitsSteps:          2000,
+			ReferenceScriptsBytes: 3000,
+		},
+	}
+	var capacityCalls atomic.Int32
+	client, errorChan := startMeasuresPair(
+		t,
+		protocol.ProtocolVersionNtCOffset+getMeasuresMinVersion,
+		txs,
+		WithGetMempoolCapacityFunc(
+			func(CallbackContext) (MempoolCapacity, error) {
+				capacityCalls.Add(1)
+				return MempoolCapacity{
+					ExUnitsMemory:         144000000,
+					ExUnitsSteps:          40000000000,
+					ReferenceScriptsBytes: 2097152,
+				}, nil
+			},
+		),
+	)
+	require.NoError(t, client.Acquire())
+	measures, err := client.GetMeasures()
+	require.NoError(t, err)
+	require.Equal(t, MempoolMeasures{
+		TxCount: 2,
+		Measures: map[string]MeasureSizeAndCapacity{
+			MeasureTransactionBytes: {Size: 35, Capacity: 1000},
+			MeasureExUnitsMemory:    {Size: 453015, Capacity: 144000000},
+			MeasureExUnitsSteps: {
+				Size:     142567456,
+				Capacity: 40000000000,
+			},
+			MeasureReferenceScriptsBytes: {Size: 3000, Capacity: 2097152},
+		},
+	}, measures)
+	_, err = client.NextTx()
+	require.NoError(t, err)
+	measures, err = client.GetMeasures()
+	require.NoError(t, err)
+	require.Equal(t, map[string]MeasureSizeAndCapacity{
+		MeasureTransactionBytes:      {Size: 25, Capacity: 1000},
+		MeasureExUnitsMemory:         {Size: 1000, Capacity: 144000000},
+		MeasureExUnitsSteps:          {Size: 2000, Capacity: 40000000000},
+		MeasureReferenceScriptsBytes: {Size: 3000, Capacity: 2097152},
+	}, measures.Measures)
+	require.Equal(t, int32(1), capacityCalls.Load())
 	select {
 	case err := <-errorChan:
 		t.Fatalf("protocol failed: %v", err)
@@ -145,4 +222,39 @@ func TestServerRefusesGetMeasuresBeforeVersion20(t *testing.T) {
 	})
 	require.ErrorContains(t, s.handleGetMeasures(), "version 20")
 	require.True(t, supportsGetMeasures(protocol.ProtocolVersionNtCOffset+20))
+}
+
+// TestServerAcquireFailsOnCapacityError checks that an error from
+// GetMempoolCapacityFunc fails the acquire rather than reporting a zero
+// capacity.
+func TestServerAcquireFailsOnCapacityError(t *testing.T) {
+	txs := []TxAndEraId{{EraId: 6, Tx: make([]byte, 10)}}
+	s := newTestMempoolServer(t, &txs)
+	s.config.GetMempoolCapacityFunc = func(
+		CallbackContext,
+	) (MempoolCapacity, error) {
+		return MempoolCapacity{}, errors.New("no protocol parameters")
+	}
+	_, err := s.acquireMempool()
+	require.ErrorContains(t, err, "no protocol parameters")
+}
+
+// TestServerGetMeasuresRefusesOverflow checks that a measure summing past
+// uint64 fails instead of reporting a wrapped size.
+func TestServerGetMeasuresRefusesOverflow(t *testing.T) {
+	s := &Server{
+		config:            &Config{},
+		enableGetMeasures: true,
+		mempoolTxs: []TxAndEraId{
+			{EraId: 6, ExUnitsSteps: math.MaxUint64},
+			{EraId: 6, ExUnitsSteps: 1},
+		},
+	}
+	s.proto = protocol.New(protocol.ProtocolConfig{
+		Name:         ProtocolName,
+		Role:         protocol.ProtocolRoleServer,
+		StateMap:     StateMap,
+		InitialState: stateIdle,
+	})
+	require.ErrorContains(t, s.handleGetMeasures(), "overflow")
 }

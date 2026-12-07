@@ -35,10 +35,13 @@ type Server struct {
 	protoOptions protocol.ProtocolOptions
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
-	stopped          bool
-	config           *Config
-	callbackContext  CallbackContext
-	mempoolCapacity  uint32
+	stopped         bool
+	config          *Config
+	callbackContext CallbackContext
+	mempoolCapacity uint32
+	// measuresCapacity is the snapshot's capacity from
+	// GetMempoolCapacityFunc, zero when that callback is not set.
+	measuresCapacity MempoolCapacity
 	mempoolTxs       []TxAndEraId
 	mempoolNextTxIdx int
 	// txHashes holds the IDs computed by HasTx, by era and the maphash of the
@@ -251,7 +254,21 @@ func (s *Server) acquireMempool() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	var measuresCapacity MempoolCapacity
+	if s.config.GetMempoolCapacityFunc != nil {
+		measuresCapacity, err = s.config.GetMempoolCapacityFunc(
+			s.callbackContext.withOwner(s.ProtocolInstance()),
+		)
+		if err != nil {
+			return 0, fmt.Errorf(
+				"%s: get mempool capacity: %w",
+				ProtocolName,
+				err,
+			)
+		}
+	}
 	s.mempoolCapacity = mempoolCapacity
+	s.measuresCapacity = measuresCapacity
 	s.mempoolNextTxIdx = 0
 	s.mempoolTxs = make([]TxAndEraId, len(mempoolTxs))
 	copy(s.mempoolTxs, mempoolTxs)
@@ -320,6 +337,7 @@ func (s *Server) handleRelease() {
 // releases may stay idle and should not hold a copy of the mempool.
 func (s *Server) releaseMempool() {
 	s.mempoolCapacity = 0
+	s.measuresCapacity = MempoolCapacity{}
 	s.mempoolTxs = nil
 	s.txHashes = nil
 }
@@ -460,9 +478,11 @@ func (s *Server) handleGetSizes() error {
 
 // handleGetMeasures answers with the transactions NextTx has not yet
 // returned from the snapshot, as the reference server does: its count and
-// MeasureTransactionBytes are taken over the remaining transactions, while
-// GetSizes covers the whole snapshot. The reference encoder refuses
-// MsgReplyGetMeasures before node-to-client version 20, so this does too.
+// measures are taken over the remaining transactions, while GetSizes covers
+// the whole snapshot. Like the reference, it always reports all four
+// measures, zero where the application supplied none. The reference encoder
+// refuses MsgReplyGetMeasures before node-to-client version 20, so this
+// does too.
 func (s *Server) handleGetMeasures() error {
 	s.ProtocolInstance().Logger().
 		Debug("get measures",
@@ -483,18 +503,47 @@ func (s *Server) handleGetMeasures() error {
 	if numTxs > math.MaxUint32 {
 		return errors.New("integer overflow in tx count")
 	}
-	var totalTxSize uint64
+	var txBytes, exMem, exSteps, refScripts uint64
+	var overflow bool
 	for _, tx := range remaining {
-		totalTxSize += uint64(len(tx.Tx))
+		txBytes, overflow = addMeasure(txBytes, uint64(len(tx.Tx)), overflow)
+		exMem, overflow = addMeasure(exMem, tx.ExUnitsMemory, overflow)
+		exSteps, overflow = addMeasure(exSteps, tx.ExUnitsSteps, overflow)
+		refScripts, overflow = addMeasure(
+			refScripts,
+			tx.ReferenceScriptsBytes,
+			overflow,
+		)
+	}
+	if overflow {
+		return fmt.Errorf("%s: integer overflow in measures", ProtocolName)
 	}
 	newMsg := NewMsgReplyGetMeasures(
 		uint32(numTxs),
 		map[string]MeasureSizeAndCapacity{
 			MeasureTransactionBytes: {
-				Size:     totalTxSize,
+				Size:     txBytes,
 				Capacity: uint64(s.mempoolCapacity),
+			},
+			MeasureExUnitsMemory: {
+				Size:     exMem,
+				Capacity: s.measuresCapacity.ExUnitsMemory,
+			},
+			MeasureExUnitsSteps: {
+				Size:     exSteps,
+				Capacity: s.measuresCapacity.ExUnitsSteps,
+			},
+			MeasureReferenceScriptsBytes: {
+				Size:     refScripts,
+				Capacity: s.measuresCapacity.ReferenceScriptsBytes,
 			},
 		},
 	)
 	return s.ProtocolInstance().SendMessage(newMsg)
+}
+
+// addMeasure adds b to a, reporting overflow if it wraps or already had.
+func addMeasure(a, b uint64, overflow bool) (uint64, bool) {
+	sum := a + b
+	return sum, overflow || sum < a
 }
