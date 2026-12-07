@@ -42,6 +42,17 @@ type Credential struct {
 }
 
 func (c *Credential) UnmarshalCBOR(cborData []byte) error {
+	return c.unmarshalCBOR(cborData, false)
+}
+
+// unmarshalCBOR decodes a credential. allowIndefiniteHash accepts the hash as
+// an indefinite-length byte string, as the reference ledger does from
+// protocol version 12 (decodeBytesDefOrIndef); callers pass true only for
+// structures that exist solely in those protocol versions.
+func (c *Credential) unmarshalCBOR(
+	cborData []byte,
+	allowIndefiniteHash bool,
+) error {
 	if len(cborData) == 1 && (cborData[0] == 0xf6 || cborData[0] == 0xf7) {
 		return errors.New("credential cannot be CBOR null or undefined")
 	}
@@ -54,7 +65,25 @@ func (c *Credential) UnmarshalCBOR(cborData []byte) error {
 	}
 	type tCredential Credential
 	var tmp tCredential
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	if allowIndefiniteHash {
+		var fields []cbor.RawMessage
+		if _, err := cbor.Decode(cborData, &fields); err != nil {
+			return err
+		}
+		if len(fields) != 2 {
+			return errors.New("credential must be a two-element CBOR array")
+		}
+		if _, err := cbor.Decode(fields[0], &tmp.CredType); err != nil {
+			return err
+		}
+		if err := unmarshalByteStringDefOrIndef(
+			fields[1],
+			tmp.Credential[:],
+			"blake2b-224 hash",
+		); err != nil {
+			return err
+		}
+	} else if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return err
 	}
 	if tmp.CredType > CredentialTypeScriptHash {

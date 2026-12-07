@@ -311,6 +311,39 @@ func unmarshalFixedLengthByteString(
 	return nil
 }
 
+// unmarshalByteStringDefOrIndef decodes a fixed-length byte string given in
+// either the definite- or the indefinite-length form, matching the reference
+// ledger's decodeBytesDefOrIndef (protocol version 12 onwards). Chunks of an
+// indefinite string must themselves be definite byte strings.
+func unmarshalByteStringDefOrIndef(
+	cborData []byte,
+	destination []byte,
+	name string,
+) error {
+	_, _, indefinite, err := byteStringHeader(cborData)
+	if err != nil {
+		return fmt.Errorf("decode %s: %w", name, err)
+	}
+	if !indefinite {
+		return unmarshalFixedLengthByteString(cborData, destination, name)
+	}
+	decoded, length, err := decodeByteString(cborData)
+	if err != nil {
+		return fmt.Errorf("decode %s: %w", name, err)
+	}
+	//nolint:gosec // len(destination) is non-negative.
+	if length != uint64(len(destination)) {
+		return fmt.Errorf(
+			"invalid %s length: expected %d bytes, got %d",
+			name,
+			len(destination),
+			length,
+		)
+	}
+	copy(destination, decoded[:length])
+	return nil
+}
+
 func validateFixedLengthByteString(
 	cborData []byte,
 	expected int,
