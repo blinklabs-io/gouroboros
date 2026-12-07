@@ -766,13 +766,20 @@ func (c *Client) BlockRequest(
 // context cancellation/deadline returns the context error without tearing down
 // the shared connection.
 //
-// A bitmap key at or above the number of bitmaps an endorser block can need,
-// or a zero bitmap, returns ErrInvalidBlockTxsBitmaps without sending.
+// No bitmaps, a bitmap key at or above the number of bitmaps an endorser block
+// can need, or a zero bitmap, returns ErrInvalidBlockTxsBitmaps without
+// sending.
 func (c *Client) BlockTxsRequest(
 	ctx context.Context,
 	point pcommon.Point,
 	bitmaps map[uint16]uint64,
 ) (protocol.Message, error) {
+	if len(bitmaps) == 0 {
+		return nil, fmt.Errorf(
+			"%w: no bitmaps; a request must select a transaction",
+			ErrInvalidBlockTxsBitmaps,
+		)
+	}
 	for key, bitmap := range bitmaps {
 		if int(key) >= maxWireBlockBitmaps || bitmap == 0 {
 			return nil, fmt.Errorf(
