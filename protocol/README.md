@@ -115,8 +115,8 @@ Init → Idle → (request/reply cycle)
   A server with no vote for a blocking request sends `MsgAwaitReply`, then
   IDs or `MsgServerIdle`; the client's `Sync` asks again after
   `MsgServerIdle`.
-  `WithPerasVotesConfig` advertises the Peras flag in node-to-node version 16,
-  and protocol 17 starts only when the remote peer advertises the same
+  `WithPerasVotesConfig` advertises the Peras flag in node-to-node versions 16
+  and 17, and protocol 17 starts only when the remote peer advertises the same
   capability. The existing `Vote` helper preserves CIP-0140 revision
   `eb6796a`'s separate eight-field draft record.
 

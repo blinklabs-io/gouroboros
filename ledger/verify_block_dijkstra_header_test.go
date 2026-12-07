@@ -28,14 +28,19 @@ import (
 
 type dijkstraLeiosHeaderTestState struct {
 	common.LedgerState
-	context common.DijkstraLeiosHeaderContext
-	err     error
+	context      common.DijkstraLeiosHeaderContext
+	hashEncoding common.DijkstraHeaderHashEncoding
+	err          error
 }
 
 func (s dijkstraLeiosHeaderTestState) DijkstraLeiosHeaderContext(
 	common.BlockHeader,
 ) (common.DijkstraLeiosHeaderContext, error) {
 	return s.context, s.err
+}
+
+func (s dijkstraLeiosHeaderTestState) DijkstraHeaderHashEncoding() common.DijkstraHeaderHashEncoding {
+	return s.hashEncoding
 }
 
 func dijkstraLeiosTestHeader(
@@ -273,6 +278,20 @@ func TestValidateDijkstraLeiosHeader(t *testing.T) {
 			common.ValidationErrorTypeConfiguration,
 			validationErr.Type,
 		)
+	})
+	t.Run("prototype predecessor uses full header identity", func(t *testing.T) {
+		block := certifyingAfter(announcing.LegacyHash(), 110)
+		require.NoError(t, validateDijkstraLeiosHeader(
+			block,
+			params,
+			dijkstraLeiosHeaderTestState{
+				context: common.DijkstraLeiosHeaderContext{
+					Predecessor: announcing,
+					SlotLength:  time.Second,
+				},
+				hashEncoding: common.DijkstraHeaderHashFullCbor,
+			},
+		))
 	})
 	t.Run("non-Dijkstra protocol parameters", func(t *testing.T) {
 		err := validateDijkstraLeiosHeader(

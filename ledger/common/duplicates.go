@@ -350,7 +350,7 @@ func ValidatePoolRegistrationOwners(certificates []CertificateWrapper) error {
 				for _, earlier := range pool.PoolOwners[:i] {
 					if owner == earlier {
 						return fmt.Errorf(
-							"pool registration certificate %d contains duplicate owner %x",
+							"pool registration certificate %d contains duplicate owner %s",
 							index,
 							owner,
 						)
@@ -363,7 +363,7 @@ func ValidatePoolRegistrationOwners(certificates []CertificateWrapper) error {
 		for _, owner := range pool.PoolOwners {
 			if _, exists := seen[owner]; exists {
 				return fmt.Errorf(
-					"pool registration certificate %d contains duplicate owner %x",
+					"pool registration certificate %d contains duplicate owner %s",
 					index,
 					owner,
 				)

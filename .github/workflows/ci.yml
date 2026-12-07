@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   go-test:
-    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@97950cff2d80bf9bb35bb7911ea68eebb547bb2a
+    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-ci.yml@7ebd68e55a53f960089bb1f648a023cec8b523bf
     permissions:
       contents: read
     with:

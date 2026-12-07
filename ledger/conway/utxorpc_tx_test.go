@@ -544,7 +544,7 @@ func TestConwayTransactionUtxorpcProjectsWideGovernanceRationals(
 }
 
 // Metadata integers outside int64 are valid on the wire and must not fail the
-// transaction conversion.
+// transaction conversion; they saturate at the int64 bound.
 func TestConwayTransactionUtxorpcWideMetadataInteger(t *testing.T) {
 	t.Parallel()
 	enterprise := append([]byte{0x61}, filled(28, 0x0a)...)
@@ -563,7 +563,11 @@ func TestConwayTransactionUtxorpcWideMetadataInteger(t *testing.T) {
 	got, err := tx.Utxorpc()
 	require.NoError(t, err)
 	require.Len(t, got.Auxiliary.Metadata, 1)
-	require.Equal(t, int64(-1), got.Auxiliary.Metadata[0].Value.GetInt())
+	require.Equal(
+		t,
+		int64(math.MaxInt64),
+		got.Auxiliary.Metadata[0].Value.GetInt(),
+	)
 }
 
 // A redeemer index past every item attaches to nothing, including indexes

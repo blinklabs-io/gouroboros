@@ -742,7 +742,11 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	if hasRemovedField {
 		return ConwayTransactionBodyFieldError{FieldKey: 6}
 	}
-	if err := validateConwayTransactionBodyFields(cborData); err != nil {
+	fields, _, err := cbor.DecodeRawMap[uint64](cborData)
+	if err != nil {
+		return err
+	}
+	if err := validateConwayTransactionBodyFields(fields); err != nil {
 		return err
 	}
 	type tConwayTransactionBody ConwayTransactionBody
@@ -750,10 +754,10 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
 		return err
 	}
-	if err := common.ValidateMapFields(
-		cborData,
-		[]uint{0, 1, 2},
-		[]uint{4, 5, 9, 13, 14, 18, 20},
+	if err := common.ValidateDecodedMapFields(
+		fields,
+		[]uint64{0, 1, 2},
+		[]uint64{4, 5, 9, 13, 14, 18, 20},
 		nil,
 		22,
 	); err != nil {
@@ -831,13 +835,7 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		}
 	}
 	*b = ConwayTransactionBody(tmp)
-	if err := b.DecodeTransactionBodyFieldPresence(
-		cborData,
-		b.Ttl,
-		b.TxCurrentTreasuryValue != 0,
-	); err != nil {
-		return err
-	}
+	b.RecordTransactionBodyFieldPresence(fields)
 	b.SetCborReference(cborData)
 	return nil
 }
@@ -880,11 +878,9 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 	return false, nil
 }
 
-func validateConwayTransactionBodyFields(cborData []byte) error {
-	fields, _, err := cbor.DecodeRawMap[uint64](cborData)
-	if err != nil {
-		return err
-	}
+func validateConwayTransactionBodyFields(
+	fields map[uint64]cbor.RawMessage,
+) error {
 	// CBOR major type 1 encodes negative integers; coins must be nonnegative.
 	if value, ok := fields[21]; ok && len(value) > 0 && value[0]>>5 == 1 {
 		return errors.New("current treasury value must not be negative")

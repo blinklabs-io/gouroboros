@@ -15,6 +15,7 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -195,8 +196,12 @@ func (v VersionDataNtN13andUp) Query() bool {
 	return v.VersionDataNtN11to12.Query()
 }
 
-// VersionDataNtN16andUp adds the Peras capability flag introduced by
-// node-to-node version 16.
+// VersionDataNtN16andUp is the five-field node-to-node data with the Peras
+// capability flag. It is proposed for versions 16 and 17: a peer on the
+// current reference (ouroboros-network 7732e7ec, cardano-diffusion
+// NodeToNode/Version.hs) decodes only the data of the highest version both
+// sides offer, which is 17 and carries the flag, while a peer on an earlier
+// release that stops at 16 decodes the flag from version 16.
 type VersionDataNtN16andUp struct {
 	cbor.StructAsArray
 	CborNetworkMagic                       uint32
@@ -206,13 +211,50 @@ type VersionDataNtN16andUp struct {
 	CborPerasSupport                       bool
 }
 
-// NewVersionDataNtN16andUpFromCbor decodes node-to-node version 16 data.
+// NewVersionDataNtN16andUpFromCbor decodes the five-field node-to-node data
+// of version 17, and of version 16 from a peer that sends the flag there.
 func NewVersionDataNtN16andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN16andUp
 	if _, err := cbor.Decode(cborData, &v); err != nil {
 		return v, err
 	}
 	return v, checkPeerSharingMode(v.CborPeerSharing)
+}
+
+// NewVersionDataNtN16FromCbor decodes node-to-node version 16 data of
+// either shape. The reference changed version 16 from five fields to four
+// when it moved perasSupport to version 17 (Version.hs: minPerasVersion =
+// NodeToNodeV_17, the field is encoded only from that version), so both
+// forms exist on the network. A four-field list is returned as
+// VersionDataNtN13andUp, without the flag.
+func NewVersionDataNtN16FromCbor(cborData []byte) (VersionData, error) {
+	count, _, indefinite := cbor.ArrayInfo(cborData)
+	if count < 0 {
+		return nil, errors.New("node-to-node version 16 data is not an array")
+	}
+	if indefinite {
+		// The field count is not in the header. The typed decoders check it
+		// without materializing the fields.
+		if v, err := NewVersionDataNtN16andUpFromCbor(cborData); err == nil {
+			return v, nil
+		}
+		if v, err := NewVersionDataNtN13andUpFromCbor(cborData); err == nil {
+			return v, nil
+		}
+		return nil, errors.New(
+			"node-to-node version 16 data does not have 4 or 5 fields",
+		)
+	}
+	switch count {
+	case 4:
+		return NewVersionDataNtN13andUpFromCbor(cborData)
+	case 5:
+		return NewVersionDataNtN16andUpFromCbor(cborData)
+	}
+	return nil, fmt.Errorf(
+		"node-to-node version 16 data has %d fields, want 4 or 5",
+		count,
+	)
 }
 
 func (v VersionDataNtN16andUp) NetworkMagic() uint32 {

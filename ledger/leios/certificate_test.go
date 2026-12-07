@@ -107,12 +107,32 @@ func makeLeiosTestKey(t *testing.T, secret *big.Int) *common.LeiosKey {
 	t.Helper()
 	var public bls12381.G2Affine
 	public.ScalarMultiplicationBase(secret)
-	encodedPublic := public.Bytes()
-	proof := signLeiosTestMessage(t, secret, encodedPublic[:], leiosProofDST)
+	compressedPublic := public.Bytes()
+	encodedPublic := public.RawBytes()
 	return &common.LeiosKey{
-		PublicKey:       encodedPublic[:],
-		PossessionProof: proof,
+		PublicKey: encodedPublic[:],
+		PossessionProof: signLeiosTestProof(
+			t,
+			secret,
+			compressedPublic[:],
+			leiosProofDST,
+		),
 	}
+}
+
+func signLeiosTestProof(
+	t *testing.T,
+	secret *big.Int,
+	message []byte,
+	dst string,
+) []byte {
+	t.Helper()
+	hash, err := bls12381.HashToG1(message, []byte(dst))
+	require.NoError(t, err)
+	var proof bls12381.G1Affine
+	proof.ScalarMultiplication(&hash, secret)
+	encoded := proof.RawBytes()
+	return encoded[:]
 }
 
 func signLeiosTestMessage(

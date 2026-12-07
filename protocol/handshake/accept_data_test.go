@@ -44,9 +44,9 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 		want   protocol.VersionData
 	}{
 		{
-			name: "node-to-node v16 every field",
+			name: "node-to-node v17 every field",
 			mode: protocol.ProtocolModeNodeToNode,
-			ver:  16,
+			ver:  17,
 			server: protocol.VersionDataNtN16andUp{
 				CborNetworkMagic: magic,
 				CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
@@ -62,9 +62,9 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 			},
 		},
 		{
-			name: "node-to-node v16 both offer peer sharing and Peras",
+			name: "node-to-node v17 both offer peer sharing and Peras",
 			mode: protocol.ProtocolModeNodeToNode,
-			ver:  16,
+			ver:  17,
 			server: protocol.VersionDataNtN16andUp{
 				CborNetworkMagic:                       magic,
 				CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
@@ -81,6 +81,80 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 				CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
 				CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
 				CborPerasSupport:                       true,
+			},
+		},
+		{
+			// A peer on the release that stops at version 16 sends five
+			// fields and gets five back.
+			name: "node-to-node v16 five-field peer",
+			mode: protocol.ProtocolModeNodeToNode,
+			ver:  16,
+			server: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic: magic,
+				CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
+				CborPerasSupport: true,
+			},
+			client: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic: magic,
+				CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
+				CborPerasSupport: true,
+			},
+			want: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic: magic,
+				CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
+				CborPerasSupport: true,
+			},
+		},
+		{
+			// A peer on the later release sends four fields for version 16
+			// (the reference encodes the flag only from version 17) and gets
+			// four back, without the flag.
+			name: "node-to-node v16 four-field peer",
+			mode: protocol.ProtocolModeNodeToNode,
+			ver:  16,
+			server: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic: magic,
+				CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
+				CborPerasSupport: true,
+			},
+			client: protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       magic,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+					CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
+				},
+			},
+			want: protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       magic,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+					CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
+				},
+			},
+		},
+		{
+			// A caller's own table can hold four fields for version 16; a
+			// five-field peer is agreed down to four, as in the pair above.
+			name: "node-to-node v16 four-field table, five-field peer",
+			mode: protocol.ProtocolModeNodeToNode,
+			ver:  16,
+			server: protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic: magic,
+					CborPeerSharing:  protocol.PeerSharingModePeerSharingPublic,
+				},
+			},
+			client: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic:                       magic,
+				CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+				CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
+			},
+			want: protocol.VersionDataNtN13andUp{
+				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       magic,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+					CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
+				},
 			},
 		},
 		{
@@ -180,6 +254,54 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 				require.Equal(t, test.server, serverPtr.Elem().Interface())
 			})
 		}
+	}
+}
+
+// The reference decodes only the data of the highest version both sides
+// offer (Handshake/Client.hs acceptOrRefuse, lookupGreatestCommonKey). This
+// node proposes versions 14 to 17 with version 16 in its five-field form, so
+// a server that supports 17 selects 17 and never decodes the version 16
+// entry, and a server that stops at 16 selects 16 and gets the five fields
+// it needs.
+func TestFullProposalSelectsHighestCommonVersion(t *testing.T) {
+	const magic = 764824073
+	proposal := protocol.GetProtocolVersionMap(
+		protocol.ProtocolModeNodeToNode, magic,
+		protocol.DiffusionModeInitiatorAndResponder, true, false,
+	)
+	four := func(uint16) protocol.VersionData {
+		return protocol.GetProtocolVersionMap(
+			protocol.ProtocolModeNodeToNode, magic,
+			protocol.DiffusionModeInitiatorAndResponder, true, false,
+		)[14]
+	}
+	for _, test := range []struct {
+		name  string
+		local protocol.ProtocolVersionMap
+		want  uint16
+	}{
+		{
+			name: "server supports 14 to 17",
+			local: protocol.ProtocolVersionMap{
+				14: four(14), 15: four(15), 16: four(16),
+				17: proposal[17],
+			},
+			want: 17,
+		},
+		{
+			name: "server supports 14 to 16",
+			local: protocol.ProtocolVersionMap{
+				14: four(14), 15: four(15), 16: proposal[16],
+			},
+			want: 16,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			accept := runServerHandshake(
+				t, protocol.ProtocolModeNodeToNode, test.local, proposal,
+			)
+			require.Equal(t, test.want, accept.Version)
+		})
 	}
 }
 

@@ -545,8 +545,15 @@ func (h *PoolMetadataHash) UnmarshalCBOR(cborData []byte) error {
 }
 
 const (
-	LeiosBlsPublicKeySize       = 96
-	LeiosBlsPossessionProofSize = 48
+	LeiosBlsUncompressedPublicKeySize       = 192
+	LeiosBlsUncompressedPossessionProofSize = 96
+	LeiosBlsCompressedPublicKeySize         = 96
+	LeiosBlsCompressedPossessionProofSize   = 48
+	// LeiosBlsPublicKeySize and LeiosBlsPossessionProofSize name the current
+	// uncompressed Dijkstra encoding. The explicit names above are preferred
+	// when code handles more than one network encoding.
+	LeiosBlsPublicKeySize       = LeiosBlsUncompressedPublicKeySize
+	LeiosBlsPossessionProofSize = LeiosBlsUncompressedPossessionProofSize
 )
 
 // LeiosKey is the BLS12-381 verification key and proof of possession
@@ -559,21 +566,31 @@ type LeiosKey struct {
 }
 
 func (k LeiosKey) validate() error {
-	if len(k.PublicKey) != LeiosBlsPublicKeySize {
-		return fmt.Errorf(
-			"invalid Leios BLS public key length: expected %d, got %d",
+	_, err := DijkstraBlsKeyEncodingOf(k)
+	return err
+}
+
+// DijkstraBlsKeyEncodingOf identifies either the current uncompressed key
+// pair or the compressed pair retained for decoding prototype history.
+func DijkstraBlsKeyEncodingOf(k LeiosKey) (DijkstraBlsKeyEncoding, error) {
+	switch {
+	case len(k.PublicKey) == LeiosBlsPublicKeySize &&
+		len(k.PossessionProof) == LeiosBlsPossessionProofSize:
+		return DijkstraBlsKeyEncodingUncompressed, nil
+	case len(k.PublicKey) == LeiosBlsCompressedPublicKeySize &&
+		len(k.PossessionProof) == LeiosBlsCompressedPossessionProofSize:
+		return DijkstraBlsKeyEncodingCompressed, nil
+	default:
+		return 0, fmt.Errorf(
+			"invalid Leios BLS key lengths: expected %d/%d or %d/%d, got %d/%d",
 			LeiosBlsPublicKeySize,
-			len(k.PublicKey),
-		)
-	}
-	if len(k.PossessionProof) != LeiosBlsPossessionProofSize {
-		return fmt.Errorf(
-			"invalid Leios BLS possession proof length: expected %d, got %d",
 			LeiosBlsPossessionProofSize,
+			LeiosBlsCompressedPublicKeySize,
+			LeiosBlsCompressedPossessionProofSize,
+			len(k.PublicKey),
 			len(k.PossessionProof),
 		)
 	}
-	return nil
 }
 
 func (k *LeiosKey) UnmarshalCBOR(data []byte) error {

@@ -327,13 +327,6 @@ func decodeExtraPoolBlsKey(raw json.RawMessage) (*common.LeiosKey, error) {
 			err,
 		)
 	}
-	if len(publicKey) != common.LeiosBlsPublicKeySize {
-		return nil, fmt.Errorf(
-			"invalid Leios BLS public key length: expected %d, got %d",
-			common.LeiosBlsPublicKeySize,
-			len(publicKey),
-		)
-	}
 	possessionProof, err := hex.DecodeString(key.PossessionProof)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -341,17 +334,14 @@ func decodeExtraPoolBlsKey(raw json.RawMessage) (*common.LeiosKey, error) {
 			err,
 		)
 	}
-	if len(possessionProof) != common.LeiosBlsPossessionProofSize {
-		return nil, fmt.Errorf(
-			"invalid Leios BLS possession proof length: expected %d, got %d",
-			common.LeiosBlsPossessionProofSize,
-			len(possessionProof),
-		)
-	}
-	return &common.LeiosKey{
+	leiosKey := &common.LeiosKey{
 		PublicKey:       publicKey,
 		PossessionProof: possessionProof,
-	}, nil
+	}
+	if _, err := common.DijkstraBlsKeyEncodingOf(*leiosKey); err != nil {
+		return nil, err
+	}
+	return leiosKey, nil
 }
 
 func decodeExtraPoolField(

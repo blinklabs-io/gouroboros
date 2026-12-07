@@ -383,6 +383,23 @@ func ValidateMapFields(
 	if err != nil {
 		return err
 	}
+	return ValidateDecodedMapFields(
+		fields,
+		requiredFields,
+		nonEmptyFields,
+		unsupportedFields,
+		positiveFields...,
+	)
+}
+
+// ValidateDecodedMapFields applies the ledger field checks to an existing map.
+func ValidateDecodedMapFields[K uint | uint64](
+	fields map[K]cbor.RawMessage,
+	requiredFields []K,
+	nonEmptyFields []K,
+	unsupportedFields []K,
+	positiveFields ...K,
+) error {
 	for _, field := range requiredFields {
 		value, ok := fields[field]
 		if !ok {
@@ -463,6 +480,12 @@ func decodeTransactionBodyFieldPresence(
 	if err != nil {
 		return transactionBodyFieldPresence{}, err
 	}
+	return fieldPresenceFromMap(bodyFields), nil
+}
+
+func fieldPresenceFromMap[K uint | uint64](
+	bodyFields map[K]cbor.RawMessage,
+) transactionBodyFieldPresence {
 	_, upperBoundPresent := bodyFields[3]
 	_, lowerBoundPresent := bodyFields[8]
 	_, currentTreasuryValuePresent := bodyFields[21]
@@ -474,7 +497,7 @@ func decodeTransactionBodyFieldPresence(
 		currentTreasuryValue:       currentTreasuryValuePresent,
 		networkId:                  networkIdPresent,
 		totalCollateral:            totalCollateralPresent,
-	}, nil
+	}
 }
 
 // SetValidityIntervalLowerBoundPresence records whether transaction-body key
@@ -584,17 +607,32 @@ func (b *TransactionBodyBase) DecodeTransactionBodyFieldPresence(
 	if err != nil {
 		return err
 	}
-	if !b.validityIntervalUpperBoundPresent {
-		b.validityIntervalUpperBoundPresent = presence.validityIntervalUpperBound
-	}
+	presence.validityIntervalUpperBound = upperBound != 0 ||
+		presence.validityIntervalUpperBound
+	presence.currentTreasuryValue = currentTreasuryValueNonzero ||
+		presence.currentTreasuryValue
+	b.recordFieldPresence(presence)
+	return nil
+}
+
+// RecordTransactionBodyFieldPresence sets optional-field presence solely from
+// the keys in fields. Callers must pass the complete field map decoded from
+// the same CBOR bytes as the typed transaction body.
+func (b *TransactionBodyBase) RecordTransactionBodyFieldPresence(
+	fields map[uint64]cbor.RawMessage,
+) {
+	b.recordFieldPresence(fieldPresenceFromMap(fields))
+}
+
+func (b *TransactionBodyBase) recordFieldPresence(
+	presence transactionBodyFieldPresence,
+) {
+	b.validityIntervalUpperBoundPresent = presence.validityIntervalUpperBound
 	b.validityIntervalLowerBoundPresent = presence.validityIntervalLowerBound
 	b.validityIntervalLowerBoundRecorded = true
-	if !b.currentTreasuryValuePresent {
-		b.currentTreasuryValuePresent = presence.currentTreasuryValue
-	}
+	b.currentTreasuryValuePresent = presence.currentTreasuryValue
 	b.networkIdPresent = presence.networkId
 	b.totalCollateralPresent = presence.totalCollateral
-	return nil
 }
 
 // EncodeTransactionBodyWithValidityIntervalUpperBound encodes a constructed

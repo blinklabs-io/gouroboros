@@ -1868,6 +1868,22 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) (retErr error) {
 		r.BlockBytes, r.Pipeline = len(wrappedBlock.RawBlock), pipelineDelivery
 		r.WrapperCompletedAt = time.Now()
 	})
+	if c.config.BlockPreDecodeFunc != nil {
+		cbCtx := c.callbackContextFor(req)
+		if observation != nil {
+			cbCtx.ReceiveObservationID, cbCtx.ReceivedAt = observation.id, observation.received
+		}
+		if err := c.config.BlockPreDecodeFunc(
+			cbCtx,
+			wrappedBlock.Type,
+			wrappedBlock.RawBlock,
+		); err != nil {
+			observation.update(
+				func(r *ReceiveRecord) { r.Failure = ReceiveFailureConsumer },
+			)
+			return c.failRequest(req, err)
+		}
+	}
 	var block ledger.Block
 	var decodeErr error
 	if !pipelineDelivery {

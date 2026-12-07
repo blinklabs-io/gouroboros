@@ -34,9 +34,9 @@ import (
 // that form.
 func TestPoolSetQueriesSendCanonicalSets(t *testing.T) {
 	const (
-		poolCount = 30
-		conwayEra = 6
-		version   = 23
+		poolCount      = 30
+		conwayEra      = 6
+		defaultVersion = 23
 	)
 	descending := make([]ledger.PoolId, 0, poolCount)
 	ascending := make([]ledger.PoolId, 0, poolCount)
@@ -65,10 +65,11 @@ func TestPoolSetQueriesSendCanonicalSets(t *testing.T) {
 	filter := []any{cbor.RawMessage(canonical)}
 	set := cbor.RawMessage(canonical)
 	cases := []struct {
-		name   string
-		typeID int
-		arg    any
-		call   func(*localstatequery.Client) error
+		name    string
+		typeID  int
+		arg     any
+		version uint16
+		call    func(*localstatequery.Client) error
 	}{
 		{
 			name:   "GetPoolState",
@@ -83,6 +84,8 @@ func TestPoolSetQueriesSendCanonicalSets(t *testing.T) {
 			name:   "GetPoolDistr",
 			typeID: localstatequery.QueryTypeShelleyPoolDistr,
 			arg:    filter,
+			// The last version that carries GetPoolDistr.
+			version: 20,
 			call: func(c *localstatequery.Client) error {
 				_, err := c.GetPoolDistr(anyPools)
 				return err
@@ -148,6 +151,10 @@ func TestPoolSetQueriesSendCanonicalSets(t *testing.T) {
 			// Everything up to the final query is the shared handshake,
 			// acquire and era query; the last query is replaced by one that
 			// must match the expected bytes exactly.
+			version := tc.version
+			if version == 0 {
+				version = defaultVersion
+			}
 			setup := conversationEraQueryAt(version, conwayEra, nil)
 			conversation := append(
 				append([]ouroboros_mock.ConversationEntry{},

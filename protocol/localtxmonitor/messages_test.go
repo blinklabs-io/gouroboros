@@ -224,3 +224,41 @@ func TestNewMsgFromCborUnknownType(t *testing.T) {
 		t.Fatalf("expected error to contain unknown message type, got: %v", err)
 	}
 }
+
+// TestMsgReplyGetMeasuresDecodesNodeMeasures decodes a reply laid out as
+// the reference node encodes it: four measures, keys in Haskell Text order.
+func TestMsgReplyGetMeasuresDecodesNodeMeasures(t *testing.T) {
+	cborData, err := hex.DecodeString(
+		"830c01a4" +
+			"6f65785f756e6974735f6d656d6f7279821a0006e5af1a08954400" +
+			"6e65785f756e6974735f7374657073821a087f60501b00000009502f9000" +
+			"777265666572656e63655f736372697074735f6279746573" +
+			"82001a00200000" +
+			"717472616e73616374696f6e5f6279746573821910e11a0002c000",
+	)
+	if err != nil {
+		t.Fatalf("failed to decode CBOR hex: %s", err)
+	}
+	msg, err := NewMsgFromCbor(MessageTypeReplyGetMeasures, cborData)
+	if err != nil {
+		t.Fatalf("failed to decode CBOR: %s", err)
+	}
+	reply, ok := msg.(*MsgReplyGetMeasures)
+	if !ok {
+		t.Fatalf("decoded %T, wanted *MsgReplyGetMeasures", msg)
+	}
+	want := map[string]MeasureSizeAndCapacity{
+		MeasureTransactionBytes:      {Size: 4321, Capacity: 180224},
+		MeasureExUnitsMemory:         {Size: 452015, Capacity: 144000000},
+		MeasureExUnitsSteps:          {Size: 142565456, Capacity: 40000000000},
+		MeasureReferenceScriptsBytes: {Size: 0, Capacity: 2097152},
+	}
+	if reply.TxCount != 1 || !reflect.DeepEqual(reply.Measures, want) {
+		t.Fatalf(
+			"got %d %#v, wanted 1 %#v",
+			reply.TxCount,
+			reply.Measures,
+			want,
+		)
+	}
+}

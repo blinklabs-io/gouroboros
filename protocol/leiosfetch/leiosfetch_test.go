@@ -1160,6 +1160,7 @@ func TestBlockTxsRequestRejectsBitmapsThePeerRefuses(t *testing.T) {
 		name    string
 		bitmaps map[uint16]uint64
 	}{
+		{name: "no bitmaps", bitmaps: map[uint16]uint64{}},
 		{name: "key beyond an endorser block", bitmaps: map[uint16]uint64{268: 1}},
 		{name: "bitmap selecting nothing", bitmaps: map[uint16]uint64{0: 1, 1: 0}},
 	} {

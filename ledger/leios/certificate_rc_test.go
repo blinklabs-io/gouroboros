@@ -78,7 +78,7 @@ func TestVerifyDijkstraCertificateRcPrototypeCertificate(t *testing.T) {
 
 	announcing := rcBlock(t, "rc-2026w41-announcing-block.hex")
 	certifying := rcBlock(t, "rc-2026w41-certifying-block.hex")
-	require.Equal(t, announcing.Hash(), certifying.PrevHash())
+	require.Equal(t, announcing.LegacyHash(), certifying.PrevHash())
 	certified, _ := certifying.BlockHeader.LeiosCertified()
 	require.True(t, certified)
 	cert := certifying.BlockBody.LeiosCertificate
@@ -91,7 +91,7 @@ func TestVerifyDijkstraCertificateRcPrototypeCertificate(t *testing.T) {
 			MarkEpochLength:   432000,
 			MaxKESEvolutions:  62,
 			SlotsPerKESPeriod: 129600,
-		}, AnnouncingBlockHash: announcing.Hash(),
+		}, AnnouncingBlockHash: announcing.LegacyHash(),
 		TotalActiveStake: 2 * rcSeatStake,
 		Committee: []common.DijkstraLeiosCommitteeMember{
 			{Stake: rcSeatStake, Key: rcKey(t, rcSeat0PublicKey, rcSeat0Proof)},

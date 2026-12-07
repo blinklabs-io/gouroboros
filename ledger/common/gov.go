@@ -1222,7 +1222,7 @@ func (a *UpdateCommitteeGovAction) Validate() error {
 		}
 		if _, exists := seen[key]; exists {
 			return fmt.Errorf(
-				"update committee contains duplicate removal credential %x",
+				"update committee contains duplicate removal credential %s",
 				credential.Credential,
 			)
 		}

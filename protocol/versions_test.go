@@ -181,38 +181,39 @@ func TestNtCVersion21Supported(t *testing.T) {
 	)
 }
 
-func TestNtNVersion16NegotiatesPerasSupport(t *testing.T) {
-	const version uint16 = 16
-	require.Contains(t, GetProtocolVersionsNtN(), version)
-	versionInfo := GetProtocolVersion(version)
-	require.NotNil(t, versionInfo.NewVersionDataFromCborFunc)
-	previous := GetProtocolVersion(version - 1)
-	assert.Equal(t, previous.EnableDijkstraEra, versionInfo.EnableDijkstraEra)
-	assert.Equal(t, previous.EnableFullDuplex, versionInfo.EnableFullDuplex)
-	assert.Equal(
-		t,
-		previous.EnablePeerSharingProtocol,
-		versionInfo.EnablePeerSharingProtocol,
-	)
+func TestNtNVersions16And17NegotiatePerasSupport(t *testing.T) {
+	for _, version := range []uint16{16, 17} {
+		require.Contains(t, GetProtocolVersionsNtN(), version)
+		versionInfo := GetProtocolVersion(version)
+		require.NotNil(t, versionInfo.NewVersionDataFromCborFunc)
+		previous := GetProtocolVersion(version - 1)
+		assert.Equal(t, previous.EnableDijkstraEra, versionInfo.EnableDijkstraEra)
+		assert.Equal(t, previous.EnableFullDuplex, versionInfo.EnableFullDuplex)
+		assert.Equal(
+			t,
+			previous.EnablePeerSharingProtocol,
+			versionInfo.EnablePeerSharingProtocol,
+		)
 
-	versionMap := GetProtocolVersionMapWithPerasSupport(
-		ProtocolModeNodeToNode,
-		42,
-		DiffusionModeInitiatorOnly,
-		false,
-		false,
-		true,
-	)
-	versionData, ok := versionMap[version].(VersionDataNtN16andUp)
-	require.True(t, ok)
-	assert.True(t, versionData.PerasSupported())
+		versionMap := GetProtocolVersionMapWithPerasSupport(
+			ProtocolModeNodeToNode,
+			42,
+			DiffusionModeInitiatorOnly,
+			false,
+			false,
+			true,
+		)
+		versionData, ok := versionMap[version].(VersionDataNtN16andUp)
+		require.True(t, ok, "version %d", version)
+		assert.True(t, versionData.PerasSupported(), "version %d", version)
 
-	versionMap = GetProtocolVersionMap(
-		ProtocolModeNodeToNode, 42, DiffusionModeInitiatorOnly, false, false,
-	)
-	versionData, ok = versionMap[version].(VersionDataNtN16andUp)
-	require.True(t, ok)
-	assert.False(t, versionData.PerasSupported())
+		versionMap = GetProtocolVersionMap(
+			ProtocolModeNodeToNode, 42, DiffusionModeInitiatorOnly, false, false,
+		)
+		versionData, ok = versionMap[version].(VersionDataNtN16andUp)
+		require.True(t, ok, "version %d", version)
+		assert.False(t, versionData.PerasSupported(), "version %d", version)
+	}
 }
 
 // TestNtCVersions22And23Supported pins the two node-to-client versions after
