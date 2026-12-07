@@ -327,3 +327,18 @@ func TestEncodeCostModelsLengthThreshold(t *testing.T) {
 		require.Equal(t, []byte{0xf6}, encoded)
 	})
 }
+
+func TestEncodeCostModelsRejectsLanguageAboveWord8(t *testing.T) {
+	_, err := EncodeCostModels(map[uint][]int64{256: {1}})
+	require.Error(t, err)
+
+	encoded, err := EncodeCostModels(map[uint][]int64{255: {1}})
+	require.NoError(t, err)
+	require.Equal(t, []byte{0xa1, 0x18, 0xff, 0x81, 0x01}, encoded)
+}
+
+func TestEncodeCostModelsEncodesNilListAsEmptyList(t *testing.T) {
+	encoded, err := EncodeCostModels(map[uint][]int64{0: nil})
+	require.NoError(t, err)
+	require.Equal(t, []byte{0xa1, 0x00, 0x80}, encoded)
+}

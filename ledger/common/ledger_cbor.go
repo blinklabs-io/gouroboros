@@ -17,6 +17,7 @@ package common
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -45,6 +46,11 @@ func appendLedgerMapBreak(dst []byte, length uint64) []byte {
 // appendLedgerInt64List appends values as cardano-ledger-binary encodeList
 // writes them.
 func appendLedgerInt64List(dst []byte, values []int64) ([]byte, error) {
+	// A nil slice would encode as CBOR null, which the ledger's list decoder
+	// rejects.
+	if values == nil {
+		values = []int64{}
+	}
 	encoded, err := cbor.Encode(values)
 	if err != nil {
 		return nil, err
@@ -63,12 +69,19 @@ func appendLedgerInt64List(dst []byte, values []int64) ([]byte, error) {
 // map goes through encodeMap and each parameter list through encodeList. The
 // map and each list are definite-length up to 23 entries and indefinite-length
 // above, which makes every real cost model's list indefinite-length. A nil map
-// encodes as CBOR null.
+// encodes as CBOR null, a nil parameter list as an empty list, and a language
+// key above 255 is an error because the ledger decodes keys as Word8.
 func EncodeCostModels(models map[uint][]int64) ([]byte, error) {
 	if models == nil {
 		return cbor.Encode(models)
 	}
 	keys := slices.Sorted(maps.Keys(models))
+	if len(keys) > 0 && keys[len(keys)-1] > math.MaxUint8 {
+		return nil, fmt.Errorf(
+			"cost model language %d exceeds the ledger's Word8 range",
+			keys[len(keys)-1],
+		)
+	}
 	ret := appendLedgerMapHeader(nil, uint64(len(keys)))
 	for _, key := range keys {
 		encodedKey, err := cbor.Encode(key)
