@@ -18,8 +18,10 @@ package bench
 
 import (
 	"fmt"
+	"go/version"
 	"math/big"
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -119,6 +121,40 @@ func getThresholdMultiplier() float64 {
 	return 1.0
 }
 
+// leaderCheckAllocLimit returns the LeaderCheck allocation limit for the
+// toolchain that built the test. Finite E34 allocates 17 times on Go 1.26
+// (19-20 with race instrumentation) and 22 on Go 1.27 (22-23 with race), so a
+// single limit large enough for Go 1.27 would hide a regression on Go 1.26.
+// An unparseable version is a development toolchain and takes the newest limit.
+func leaderCheckAllocLimit(goVersion string) int64 {
+	if version.IsValid(goVersion) && version.Compare(goVersion, "go1.27") < 0 {
+		return 22
+	}
+	return 26
+}
+
+func TestLeaderCheckAllocLimitByToolchain(t *testing.T) {
+	cases := []struct {
+		goVersion string
+		want      int64
+	}{
+		{"go1.26.11", 22},
+		{"go1.26", 22},
+		{"go1.27.4", 26},
+		{"go1.28rc1", 26},
+		{"devel go1.28-abcdef", 26},
+	}
+	for _, tc := range cases {
+		require.Equal(
+			t,
+			tc.want,
+			leaderCheckAllocLimit(tc.goVersion),
+			"Go version %q",
+			tc.goVersion,
+		)
+	}
+}
+
 // TestAllocationRegression tests that key paths don't exceed allocation limits.
 // This helps catch allocation regressions before they are merged.
 //
@@ -140,9 +176,7 @@ func TestAllocationRegression(t *testing.T) {
 		{"VRFVerify", vrfVerifyOnce, 18},
 		// KESVerify: 12 allocs (measured 2026-02-10)
 		{"KESVerify", kesVerifyOnce, 14},
-		// Finite E34: 17 allocations on Go 1.26 and 22 on Go 1.27, plus up to
-		// 3 more with race instrumentation.
-		{"LeaderCheck", leaderCheckOnce, 26},
+		{"LeaderCheck", leaderCheckOnce, leaderCheckAllocLimit(runtime.Version())},
 		// Warm preparation returns one fresh wrapper.
 		{"EligibilityPrepareCached", eligibilityPrepareOnce, 2},
 		// CBORBlockDecode (Conway): 2652 allocs (measured 2026-02-10)
