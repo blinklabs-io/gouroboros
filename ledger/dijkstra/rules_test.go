@@ -645,17 +645,27 @@ func TestDijkstraBootstrapVotingRestrictionsAreRegistered(t *testing.T) {
 		},
 	}
 
+	// The rule skips the votes of voters that do not exist.
+	ls := mockledger.NewLedgerStateBuilder().
+		WithDRepRegistrations([]common.DRepRegistration{{
+			Credential: common.Credential{
+				CredType:   common.CredentialTypeAddrKeyHash,
+				Credential: common.Blake2b224{0x04},
+			},
+		}}).
+		Build()
+
 	rule, _ := dijkstraValidationRule(
 		t,
 		"ledger/dijkstra.UtxoValidateBootstrapVotingRestrictions",
 	)
-	err := rule(newTx(&DijkstraParameterChangeGovAction{}), 0, nil, pp)
+	err := rule(newTx(&DijkstraParameterChangeGovAction{}), 0, ls, pp)
 	var bootstrapErr conway.BootstrapVotingRestrictionError
 	require.ErrorAs(t, err, &bootstrapErr)
 	invalidTx := newTx(&DijkstraParameterChangeGovAction{})
 	invalidTx.TxIsValid = false
-	require.NoError(t, rule(invalidTx, 0, nil, pp))
-	require.NoError(t, rule(newTx(&common.InfoGovAction{}), 0, nil, pp))
+	require.NoError(t, rule(invalidTx, 0, ls, pp))
+	require.NoError(t, rule(newTx(&common.InfoGovAction{}), 0, ls, pp))
 }
 
 func TestDijkstraParameterChangeSecurityGroupFields(t *testing.T) {
@@ -744,6 +754,9 @@ func TestDijkstraParameterChangeSPOVotingRestrictions(t *testing.T) {
 	maxPledgeLeverage := &cbor.Rat{Rat: big.NewRat(1, 1)}
 	minPoolMargin := &cbor.Rat{Rat: big.NewRat(1, 10)}
 	leiosPeriod := uint32(1000)
+	spoPools := []*common.PoolRegistrationCertificate{
+		{Operator: common.PoolKeyHash(spo.Hash)},
+	}
 
 	govActionKey := fmt.Sprintf(
 		"%x#%d",
@@ -763,6 +776,7 @@ func TestDijkstraParameterChangeSPOVotingRestrictions(t *testing.T) {
 	}
 	state := mockledger.NewLedgerStateBuilder().
 		WithGovActions(govActions).
+		WithPools(spoPools).
 		Build()
 
 	validateVote := func(id common.GovActionId) error {
@@ -805,6 +819,7 @@ func TestDijkstraParameterChangeSPOVotingRestrictions(t *testing.T) {
 			}
 			state := mockledger.NewLedgerStateBuilder().
 				WithGovActions(govActions).
+				WithPools(spoPools).
 				Build()
 			voter := spo
 			actionId := id
@@ -909,7 +924,11 @@ func TestDijkstraGovernanceValidationRulesRejectInvalidProposalsAndVotes(
 				&actionId: {Vote: common.GovVoteYes},
 			},
 		}
-		ls := mockledger.NewLedgerStateBuilder().Build()
+		ls := mockledger.NewLedgerStateBuilder().
+			WithPools([]*common.PoolRegistrationCertificate{
+				{Operator: common.PoolKeyHash(voter.Hash)},
+			}).
+			Build()
 		rule, _ := dijkstraValidationRule(
 			t,
 			"ledger/dijkstra.UtxoValidateStakePoolVotingRestrictions",
@@ -948,7 +967,11 @@ func TestDijkstraGovernanceValidationRulesRejectInvalidProposalsAndVotes(
 				&actionId: {Vote: common.GovVoteYes},
 			},
 		}
-		ls := mockledger.NewLedgerStateBuilder().Build()
+		ls := mockledger.NewLedgerStateBuilder().
+			WithPools([]*common.PoolRegistrationCertificate{
+				{Operator: common.PoolKeyHash(voter.Hash)},
+			}).
+			Build()
 		rule, _ := dijkstraValidationRule(
 			t,
 			"ledger/dijkstra.UtxoValidateStakePoolVotingRestrictions",

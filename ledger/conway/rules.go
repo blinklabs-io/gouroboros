@@ -838,6 +838,27 @@ func (r *govActionResolver) resolveRequired(
 	return actionState.ActionType, actionState.Action, nil
 }
 
+// resolveVoted resolves the action a vote names for the vote restriction
+// rules. found is false for an action neither the transaction nor the ledger
+// state records: like checkBootstrapVotes and checkVotersAreValid
+// (Rules/Gov.hs), which see only votes on existing actions, those rules leave
+// it to UtxoValidateUnknownGovActionIds.
+func (r *govActionResolver) resolveVoted(
+	actionId common.GovActionId,
+) (
+	actionType common.GovActionType,
+	action common.GovAction,
+	found bool,
+	err error,
+) {
+	actionType, action, err = r.resolveRequired(actionId)
+	var unknown UnknownGovActionIdError
+	if errors.As(err, &unknown) {
+		return 0, nil, false, nil
+	}
+	return actionType, action, err == nil, err
+}
+
 // govActionValidationType classifies an action for shared governance rules.
 // Unlike the Conway wire constructor, validation accepts the era-independent
 // parameter-change action contract implemented by later eras.
@@ -4503,6 +4524,10 @@ func UtxoValidateVotingOnExpiredGovAction(
 // The action type is resolved from the transaction's own proposals when the
 // vote names an action that transaction proposes, so a same-transaction
 // propose-and-vote does not escape the restriction.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateBootstrapVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4528,8 +4553,9 @@ func UtxoValidateBootstrapVotingRestrictions(
 		}
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls, pp)
 	for voter, actionVotes := range tx.VotingProcedures() {
-		if voter == nil {
+		if voter == nil || !voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 		for actionId := range actionVotes {
@@ -4540,9 +4566,12 @@ func UtxoValidateBootstrapVotingRestrictions(
 					Restriction: "nil action ID in voting procedures",
 				}
 			}
-			actionType, _, err := resolver.resolveRequired(*actionId)
+			actionType, _, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 			var allowed bool
 			switch voter.Type {
@@ -4584,6 +4613,10 @@ func UtxoValidateBootstrapVotingRestrictions(
 // same transaction, otherwise from common.GovActionState.Action. A ledger
 // state that does not record the action contents leaves the parameter-group
 // restriction unenforced rather than guessed at.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateStakePoolVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4595,8 +4628,10 @@ func UtxoValidateStakePoolVotingRestrictions(
 		return nil
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls, pp)
 	for voter, actionVotes := range votes {
-		if voter == nil || voter.Type != common.VoterTypeStakingPoolKeyHash {
+		if voter == nil || voter.Type != common.VoterTypeStakingPoolKeyHash ||
+			!voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 		for actionId := range actionVotes {
@@ -4607,9 +4642,12 @@ func UtxoValidateStakePoolVotingRestrictions(
 					Restriction: "nil action ID in voting procedures",
 				}
 			}
-			actionType, action, err := resolver.resolveRequired(*actionId)
+			actionType, action, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 			var restriction string
 			switch actionType {
@@ -4656,6 +4694,10 @@ func UtxoValidateStakePoolVotingRestrictions(
 // The action type is resolved from the transaction's own proposals when the
 // vote names an action that transaction proposes, so a same-transaction
 // propose-and-vote does not escape the restriction.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateCCVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4671,11 +4713,13 @@ func UtxoValidateCCVotingRestrictions(
 	}
 
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls, pp)
 	for voter, actionVotes := range votes {
 		// Only check CC voters
 		if voter == nil ||
 			(voter.Type != common.VoterTypeConstitutionalCommitteeHotKeyHash &&
-				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) {
+				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) ||
+			!voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 
@@ -4692,9 +4736,12 @@ func UtxoValidateCCVotingRestrictions(
 			// Resolve the action type from the transaction's own proposals
 			// or, failing that, from governance state. An action neither
 			// names is reported by UtxoValidateUnknownGovActionIds.
-			actionType, _, err := resolver.resolveRequired(*actionId)
+			actionType, _, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 
 			// CC members cannot vote on NoConfidence or UpdateCommittee

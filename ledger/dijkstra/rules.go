@@ -1186,18 +1186,36 @@ func UtxoValidateStakePoolVotingRestrictions(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateStakePoolVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateStakePoolVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateCCVotingRestrictions(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateCCVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateCCVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateDelegation(
@@ -1406,10 +1424,18 @@ func UtxoValidateBootstrapVotingRestrictions(
 	ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp,
-		conway.UtxoValidateBootstrapVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateBootstrapVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateBootstrapAllowedGovActions(

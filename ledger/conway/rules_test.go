@@ -3397,9 +3397,14 @@ func TestUtxoValidateCCVotingRestrictions(t *testing.T) {
 		},
 	}
 
-	testLedgerState := mockledger.NewLedgerStateBuilder().
-		WithGovActions(govActions).
-		Build()
+	testLedgerState := knownVotersState(
+		mockledger.NewLedgerStateBuilder().WithGovActions(govActions),
+		common.Blake2b224{0x10}, common.Blake2b224{0x20},
+		common.Blake2b224{0x30}, common.Blake2b224{0x31},
+		common.Blake2b224{0x40}, common.Blake2b224{0x50},
+		common.Blake2b224{0x51}, common.Blake2b224{0x52},
+		common.Blake2b224{0x60},
+	)
 
 	// PV11+ protocol params (enforces CC voting restrictions)
 	pv11Params := &conway.ConwayProtocolParameters{
