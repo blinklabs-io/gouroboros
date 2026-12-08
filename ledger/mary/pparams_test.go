@@ -16,16 +16,20 @@ package mary_test
 
 import (
 	"encoding/hex"
+	"math"
 	"math/big"
 	"reflect"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestMaryProtocolParamsUpdate(t *testing.T) {
@@ -190,6 +194,66 @@ func TestMaryTransactionOutput_Utxorpc(t *testing.T) {
 			want,
 		)
 	}
+}
+
+// An array-encoded output with no datum hash decodes as a Mary output in any
+// era, so its UTxO RPC form must carry the output's multi-assets.
+func TestMaryTransactionOutputUtxorpcAssets(t *testing.T) {
+	var policyA, policyB common.Blake2b224
+	policyA[0] = 0xa1
+	policyB[0] = 0xb2
+	assets := common.NewMultiAsset(
+		map[common.Blake2b224]map[cbor.ByteString]common.MultiAssetTypeOutput{
+			policyA: {
+				cbor.NewByteString([]byte("one")): big.NewInt(1),
+				cbor.NewByteString([]byte("two")): big.NewInt(2),
+			},
+			policyB: {
+				cbor.NewByteString(nil): new(big.Int).SetUint64(math.MaxUint64),
+			},
+		},
+	)
+	// Enterprise testnet address: header 0x60, then a payment key hash.
+	address, err := common.NewAddressFromBytes(
+		append([]byte{0x60}, make([]byte, common.AddressHashSize)...),
+	)
+	require.NoError(t, err)
+	encoded, err := cbor.Encode(mary.MaryTransactionOutput{
+		OutputAddress: address,
+		OutputAmount: mary.MaryTransactionOutputValue{
+			Amount: 2_000_000,
+			Assets: &assets,
+		},
+	})
+	require.NoError(t, err)
+	decoded, err := ledger.NewTransactionOutputFromCbor(encoded)
+	require.NoError(t, err)
+	require.IsType(t, &mary.MaryTransactionOutput{}, decoded)
+
+	got, err := decoded.Utxorpc()
+	require.NoError(t, err)
+	require.Equal(t, common.ToUtxorpcBigInt(2_000_000), got.GetCoin())
+	want := map[string]*big.Int{
+		hex.EncodeToString(policyA.Bytes()) + ".one": big.NewInt(1),
+		hex.EncodeToString(policyA.Bytes()) + ".two": big.NewInt(2),
+		hex.EncodeToString(policyB.Bytes()) + ".": new(big.Int).SetUint64(
+			math.MaxUint64,
+		),
+	}
+	seen := 0
+	for _, ma := range got.GetAssets() {
+		for _, a := range ma.GetAssets() {
+			key := hex.EncodeToString(ma.GetPolicyId()) + "." + string(a.GetName())
+			quantity, ok := want[key]
+			require.True(t, ok, "unexpected asset %s", key)
+			require.True(t, proto.Equal(
+				common.BigIntToUtxorpcBigInt(quantity),
+				a.GetOutputCoin(),
+			), "asset %s quantity", key)
+			seen++
+		}
+	}
+	require.Equal(t, len(want), seen)
 }
 
 // Unit test for MaryTransactionBody.Utxorpc()

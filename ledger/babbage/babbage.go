@@ -876,7 +876,7 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 			n,
 		)
 	}
-	dec, err := cbor.NewStreamDecoder(cborData)
+	dec, err := cbor.NewImmutableCursor(cborData)
 	if err != nil {
 		return err
 	}
@@ -1237,24 +1237,19 @@ func (o BabbageTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 		}
 	}
 
-	var datumHash []byte
+	var datum *utxorpc.Datum
 	if o.DatumOption != nil && o.DatumOption.hash != nil {
-		datumHash = o.DatumOption.hash.Bytes()
+		datum = &utxorpc.Datum{Hash: o.DatumOption.hash.Bytes()}
 	} else if o.DatumOption != nil && o.DatumOption.data != nil {
-		datumHash = o.DatumHash().Bytes()
-	} else if o.DatumOption != nil {
-		// DatumOption present but empty
-		datumHash = []byte{}
-	}
-
-	datum := &utxorpc.Datum{Hash: datumHash}
-	if o.DatumOption != nil && o.DatumOption.data != nil {
 		payload, err := common.PlutusDataToUtxorpc(o.DatumOption.data.Data)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert inline datum: %w", err)
 		}
-		datum.Payload = payload
-		datum.OriginalCbor = o.DatumOption.data.Cbor()
+		datum = &utxorpc.Datum{
+			Hash:         o.DatumHash().Bytes(),
+			Payload:      payload,
+			OriginalCbor: o.DatumOption.data.Cbor(),
+		}
 	}
 
 	var script *utxorpc.Script

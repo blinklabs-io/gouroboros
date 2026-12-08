@@ -545,8 +545,15 @@ func (h *PoolMetadataHash) UnmarshalCBOR(cborData []byte) error {
 }
 
 const (
-	LeiosBlsPublicKeySize       = 96
-	LeiosBlsPossessionProofSize = 48
+	LeiosBlsUncompressedPublicKeySize       = 192
+	LeiosBlsUncompressedPossessionProofSize = 96
+	LeiosBlsCompressedPublicKeySize         = 96
+	LeiosBlsCompressedPossessionProofSize   = 48
+	// LeiosBlsPublicKeySize and LeiosBlsPossessionProofSize name the current
+	// uncompressed Dijkstra encoding. The explicit names above are preferred
+	// when code handles more than one network encoding.
+	LeiosBlsPublicKeySize       = LeiosBlsUncompressedPublicKeySize
+	LeiosBlsPossessionProofSize = LeiosBlsUncompressedPossessionProofSize
 )
 
 // LeiosKey is the BLS12-381 verification key and proof of possession
@@ -559,21 +566,31 @@ type LeiosKey struct {
 }
 
 func (k LeiosKey) validate() error {
-	if len(k.PublicKey) != LeiosBlsPublicKeySize {
-		return fmt.Errorf(
-			"invalid Leios BLS public key length: expected %d, got %d",
+	_, err := DijkstraBlsKeyEncodingOf(k)
+	return err
+}
+
+// DijkstraBlsKeyEncodingOf identifies either the current uncompressed key
+// pair or the compressed pair retained for decoding prototype history.
+func DijkstraBlsKeyEncodingOf(k LeiosKey) (DijkstraBlsKeyEncoding, error) {
+	switch {
+	case len(k.PublicKey) == LeiosBlsPublicKeySize &&
+		len(k.PossessionProof) == LeiosBlsPossessionProofSize:
+		return DijkstraBlsKeyEncodingUncompressed, nil
+	case len(k.PublicKey) == LeiosBlsCompressedPublicKeySize &&
+		len(k.PossessionProof) == LeiosBlsCompressedPossessionProofSize:
+		return DijkstraBlsKeyEncodingCompressed, nil
+	default:
+		return 0, fmt.Errorf(
+			"invalid Leios BLS key lengths: expected %d/%d or %d/%d, got %d/%d",
 			LeiosBlsPublicKeySize,
-			len(k.PublicKey),
-		)
-	}
-	if len(k.PossessionProof) != LeiosBlsPossessionProofSize {
-		return fmt.Errorf(
-			"invalid Leios BLS possession proof length: expected %d, got %d",
 			LeiosBlsPossessionProofSize,
+			LeiosBlsCompressedPublicKeySize,
+			LeiosBlsCompressedPossessionProofSize,
+			len(k.PublicKey),
 			len(k.PossessionProof),
 		)
 	}
-	return nil
 }
 
 func (k *LeiosKey) UnmarshalCBOR(data []byte) error {
@@ -1112,10 +1129,25 @@ func (p PoolRelay) MarshalCBOR() ([]byte, error) {
 	}
 }
 
+// Utxorpc converts the relay to its UTxO RPC form. Each field comes only from
+// the relay types that carry it: UnmarshalCBOR leaves the fields of another
+// relay type in place when a PoolRelay is decoded into more than once.
 func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
 	ret := &utxorpc.Relay{}
-	if p.Port != nil {
-		ret.Port = *p.Port
+	switch p.Type {
+	case PoolRelayTypeSingleHostAddress, PoolRelayTypeSingleHostName:
+		if p.Port != nil {
+			ret.Port = *p.Port
+		}
+	}
+	switch p.Type {
+	case PoolRelayTypeSingleHostName, PoolRelayTypeMultiHostName:
+		if p.Hostname != nil {
+			ret.DnsName = *p.Hostname
+		}
+	}
+	if p.Type != PoolRelayTypeSingleHostAddress {
+		return ret, nil
 	}
 	if p.Ipv4 != nil {
 		ret.IpV4 = []byte(*p.Ipv4)
@@ -1939,6 +1971,10 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
+	rewardAccount, err := c.rewardAccountBytes()
+	if err != nil {
+		return nil, err
+	}
 	tmpPoolOwners := make([][]byte, len(c.PoolOwners))
 	for i, owner := range c.PoolOwners {
 		tmpPoolOwners[i] = owner.Bytes()
@@ -1965,7 +2001,7 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 				Pledge:        ToUtxorpcBigInt(c.Pledge),
 				Cost:          ToUtxorpcBigInt(c.Cost),
 				Margin:        margin,
-				RewardAccount: c.RewardAccount.Bytes(),
+				RewardAccount: rewardAccount,
 				PoolOwners:    tmpPoolOwners,
 				Relays:        tmpRelays,
 				PoolMetadata:  poolMetadata,

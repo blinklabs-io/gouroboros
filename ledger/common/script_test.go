@@ -333,7 +333,11 @@ func TestNativeScriptDecodeRejectsExtraFields(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestNativeScriptDecodeRejectsIndefiniteKeyHash(t *testing.T) {
+// TestNativeScriptValidationRejectsIndefiniteKeyHash checks that an
+// indefinite-length key hash is outside the native-script domain of every era
+// before Dijkstra. The reference ledger accepts it from protocol version 12;
+// the era validation, not the era-agnostic decoder, enforces the split.
+func TestNativeScriptValidationRejectsIndefiniteKeyHash(t *testing.T) {
 	indefiniteHash := append(
 		[]byte{0x5f, 0x58, 0x1c},
 		make([]byte, common.Blake2b224Size)...)
@@ -345,7 +349,11 @@ func TestNativeScriptDecodeRejectsIndefiniteKeyHash(t *testing.T) {
 	require.NoError(t, err)
 	var script common.NativeScript
 	_, err = cbor.Decode(raw, &script)
-	require.Error(t, err)
+	require.NoError(t, err)
+	scripts := []common.NativeScript{script}
+	require.Error(t, common.ValidatePreAllegraNativeScripts(scripts))
+	require.Error(t, common.ValidateNativeScriptConstructors(scripts, 5))
+	require.NoError(t, common.ValidateNativeScriptConstructors(scripts, 6))
 }
 
 func TestNativeScriptRequireGuardEvaluation(t *testing.T) {

@@ -106,12 +106,16 @@ order, and the client rejects a reply whose count differs from its request.
 `MsgBlockTxs.TxsRaw` holds the `block_transaction` CBOR of each transaction;
 the tag 24 wrapping is added on encode and removed on decode, which accepts a
 definite or indefinite list and rejects a plain byte string, another tag, or
-bytes that are not exactly one CBOR item. Bitmaps are a map
-of ascending indices below 268 to non-zero 64-bit bitmaps, in definite or
-indefinite form; requests are encoded in indefinite form. An endorser block
-references at most 17,142 transactions. The client refuses a bitmap key at or
-above 268, or a zero bitmap, with `ErrInvalidBlockTxsBitmaps` before sending,
-because the reference node fails the connection on either.
+bytes that are not exactly one CBOR item. The bitmap of a request is a
+non-empty map of ascending chunk indices below 268 to non-zero chunks, in
+definite or indefinite form; requests are encoded in indefinite form. Each
+chunk is an 8-byte byte string naming 64 transactions, the most significant bit
+the chunk's first transaction, and the Go value holds those 8 bytes as a
+big-endian `uint64`. The unsigned integer form of older peers is rejected, as
+the reference node rejects it. An endorser block references at most 17,142
+transactions. The client refuses an empty bitmap, a key at or above 268, or a
+zero chunk with `ErrInvalidBlockTxsBitmaps` before sending, because the
+reference node fails the connection on each.
 
 A `Votes` reply carries one vote per requested ID and at most 1,000 votes. The
 client refuses a `VotesRequest` for more than 1,000 IDs with

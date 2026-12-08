@@ -52,7 +52,7 @@ type BlockOutputOffsets struct {
 // StreamingBlockDecoder extracts CBOR offsets using the shared block walker.
 type StreamingBlockDecoder struct {
 	data   []byte
-	stream *cbor.StreamDecoder
+	stream *cbor.ImmutableCursor
 }
 
 const (
@@ -65,7 +65,7 @@ const (
 // array length. Supported blocks have two through five components.
 func decodeBlockArray(
 	data []byte,
-	stream *cbor.StreamDecoder,
+	stream *cbor.ImmutableCursor,
 ) ([]cbor.RawMessage, uint32, error) {
 	componentCount, headerSize, indefinite := cbor.ArrayInfo(data)
 	if componentCount < 0 {
@@ -129,7 +129,7 @@ func decodeBlockArray(
 func decodeBlockArrayBytes(
 	data []byte,
 ) ([]cbor.RawMessage, uint32, error) {
-	stream, err := cbor.NewStreamDecoder(data)
+	stream, err := cbor.NewImmutableCursor(data)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -138,7 +138,7 @@ func decodeBlockArrayBytes(
 
 // NewStreamingBlockDecoder creates a decoder for the given block CBOR.
 func NewStreamingBlockDecoder(data []byte) (*StreamingBlockDecoder, error) {
-	stream, err := cbor.NewStreamDecoder(data)
+	stream, err := cbor.NewImmutableCursor(data)
 	if err != nil {
 		return nil, fmt.Errorf("create stream decoder: %w", err)
 	}

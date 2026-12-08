@@ -157,7 +157,7 @@ client.Release()
 - **GetRewardProvenance**: Reward calculation details
 - **GetStakePools**: Registered stake pools
 - **GetStakePoolParams**: Stake pool parameters
-- **GetStakePoolState**: State of the registered stake pools, with the delegators of each pool on request. Only Leios prototype nodes answer it, from node-to-client version 23; released nodes do not know the query and fail it
+- **GetStakePoolState**: State of the registered stake pools, with the delegators of each pool on request. Nodes that implement the query answer it at every node-to-client version; other nodes return an unsupported-query error
 - **GetOpCertCounters**: On-chain operational-certificate counters (pool cold-key hash → highest accepted opcert issue number), the counter a synced node enforces
 - **DebugChainDepState**: Full consensus chain-dependent state (opcert counters, last slot, and the evolving, candidate, epoch, previous epoch and lab nonces); supports the Praos (Babbage+), TPraos (Shelley–Alonzo) and Praos2 (Leios) serialisations
 

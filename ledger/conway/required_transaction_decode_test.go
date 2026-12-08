@@ -92,8 +92,10 @@ func TestConwayTransactionOptionalFieldTypes(t *testing.T) {
 		{8, []any{uint64(0), ^uint64(0)}},
 		{11, []any{bytes.Repeat([]byte{0x11}, 32)}},
 		{15, []any{uint64(0), uint64(1)}},
-		{16, []any{[]any{address, uint64(0)},
-			map[uint]any{0: address, 1: uint64(0)}}},
+		{16, []any{
+			[]any{address, uint64(0)},
+			map[uint]any{0: address, 1: uint64(0)},
+		}},
 		{17, []any{uint64(0), ^uint64(0)}},
 		{21, []any{uint64(0), ^uint64(0)}},
 	} {

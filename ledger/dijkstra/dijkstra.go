@@ -115,6 +115,12 @@ func (b *DijkstraBlock) Hash() common.Blake2b256 {
 	return b.BlockHeader.Hash()
 }
 
+// LegacyHash returns the full-header-CBOR identity used by earlier Leios
+// prototype networks.
+func (b *DijkstraBlock) LegacyHash() common.Blake2b256 {
+	return b.BlockHeader.LegacyHash()
+}
+
 func (b *DijkstraBlock) Header() common.BlockHeader {
 	return b.BlockHeader
 }
@@ -514,15 +520,83 @@ const maxLeiosAnnouncedEbSize = 1<<32 - 1
 
 type DijkstraBlockHeader struct {
 	babbage.BabbageBlockHeader
+	hash common.Blake2b256Cache
 	// LeiosHeaderExtension holds the two Dijkstra/Leios block-header fields
 	// that follow Babbage's protocol_version field: leios_certified (bool) and
 	// leios_announcement ([announced_eb : hash32, announced_eb_size : uint
 	// .size 4] / nil). Both are validated at decode time. The elements are
-	// retained verbatim so the header round-trips and hashes identically to the
-	// bytes received on the wire; use LeiosCertified and LeiosAnnouncement for
-	// typed access. It is nil for the 10-field header body (DijkstraNet), and
+	// retained verbatim so the signed header body round-trips; use
+	// LeiosCertified and LeiosAnnouncement for typed access. It is nil for the
+	// 10-field header body (DijkstraNet), and
 	// MarshalCBOR encodes a nil extension as that 10-field body.
 	LeiosHeaderExtension []cbor.RawMessage
+}
+
+func (h *DijkstraBlockHeader) SetCbor(cborData []byte) {
+	h.BabbageBlockHeader.SetCbor(cborData)
+	h.hash.Reset()
+}
+
+func (h *DijkstraBlockHeader) SetCborReference(cborData []byte) {
+	h.BabbageBlockHeader.SetCborReference(cborData)
+	h.hash.Reset()
+}
+
+// Hash returns the Leios/Dijkstra header identity: the original signed
+// header-body bytes followed by the raw KES signature. The enclosing
+// two-element array and signature byte-string framing are not signed and are
+// excluded so alternate encodings of that array cannot give one signed header
+// two hashes. Ten-field Praos headers retain the earlier full-header identity.
+func (h *DijkstraBlockHeader) Hash() common.Blake2b256 {
+	if len(h.LeiosHeaderExtension) == 0 {
+		return h.BabbageBlockHeader.Hash()
+	}
+	return h.hash.Get(func() common.Blake2b256 {
+		return common.Blake2b256Hash(h.hashInput())
+	})
+}
+
+// LegacyHash returns the identity used by earlier Leios prototype networks,
+// which covered the received outer header array as well as its two fields.
+func (h *DijkstraBlockHeader) LegacyHash() common.Blake2b256 {
+	return common.Blake2b256Hash(h.Cbor())
+}
+
+// HeaderSize returns the number of bytes covered by Hash. Leios/Dijkstra's
+// protocol limit uses that size rather than the received outer-array encoding;
+// ten-field Praos headers retain their serialized size.
+func (h *DijkstraBlockHeader) HeaderSize() uint64 {
+	if len(h.LeiosHeaderExtension) == 0 {
+		return uint64(len(h.Cbor()))
+	}
+	return uint64(len(h.hashInput()))
+}
+
+func (h *DijkstraBlockHeader) hashInput() []byte {
+	bodyCbor := h.Body.Cbor()
+	// A retained body belongs to this header only when the outer header was
+	// retained with it. Constructed headers can embed a decoded Babbage body and
+	// then add the Leios extension; in that case the body must be re-derived.
+	if h.Cbor() == nil || bodyCbor == nil {
+		headerCbor, err := h.MarshalCBOR()
+		if err != nil {
+			panic(fmt.Sprintf("encode Dijkstra header for hashing: %v", err))
+		}
+		var top []cbor.RawMessage
+		if _, err := cbor.Decode(headerCbor, &top); err != nil {
+			panic(fmt.Sprintf("decode Dijkstra header for hashing: %v", err))
+		}
+		if len(top) != 2 {
+			panic(fmt.Sprintf(
+				"decode Dijkstra header for hashing: expected 2 elements, got %d",
+				len(top),
+			))
+		}
+		bodyCbor = top[0]
+	}
+	ret := make([]byte, 0, len(bodyCbor)+len(h.Signature))
+	ret = append(ret, bodyCbor...)
+	return append(ret, h.Signature...)
 }
 
 // UnmarshalCBOR decodes a Dijkstra block header. The header body has either
@@ -650,8 +724,7 @@ func validateLeiosHeaderExtension(ext []cbor.RawMessage) error {
 
 func (h *DijkstraBlockHeader) MarshalCBOR() ([]byte, error) {
 	// Decoded headers retain their original wire bytes (including any Leios
-	// extension), which must be reproduced verbatim so the header hash is
-	// stable.
+	// extension), which must be reproduced verbatim for wire round-trips.
 	if cborData := h.Cbor(); cborData != nil {
 		return cborData, nil
 	}

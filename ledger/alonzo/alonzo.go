@@ -756,21 +756,17 @@ func (o AlonzoTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 		return nil, fmt.Errorf("failed to get address bytes: %w", err)
 	}
 
-	// Datum hash handling
-	var datumHash []byte
+	var datum *utxorpc.Datum
 	if o.OutputDatumHash != nil {
-		datumHash = o.OutputDatumHash.Bytes()
+		datum = &utxorpc.Datum{Hash: o.OutputDatumHash.Bytes()}
 	}
 
 	return &utxorpc.TxOutput{
-			Address: addressBytes,
-			Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
-			Assets:  assets,
-			Datum: &utxorpc.Datum{
-				Hash: datumHash,
-			},
-		},
-		nil
+		Address: addressBytes,
+		Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
+		Assets:  assets,
+		Datum:   datum,
+	}, nil
 }
 
 func (o AlonzoTransactionOutput) String() string {

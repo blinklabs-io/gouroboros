@@ -107,3 +107,56 @@ func TestDijkstraBlockHeaderReencodesDijkstraNetTenFieldBody(t *testing.T) {
 	require.Nil(t, back.LeiosHeaderExtension)
 	require.Equal(t, common.Blake2b256Hash(raw), back.Hash())
 }
+
+func TestDijkstraBlockHeaderIdentityIgnoresOuterArrayEncoding(t *testing.T) {
+	definiteRaw := dijkstraHeaderWithBodyFields(t, true, nil)
+	var top []cbor.RawMessage
+	_, err := cbor.Decode(definiteRaw, &top)
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+
+	indefiniteRaw := make([]byte, 0, len(definiteRaw)+1)
+	indefiniteRaw = append(indefiniteRaw, 0x9f)
+	indefiniteRaw = append(indefiniteRaw, top[0]...)
+	indefiniteRaw = append(indefiniteRaw, top[1]...)
+	indefiniteRaw = append(indefiniteRaw, 0xff)
+	require.NotEqual(t, definiteRaw, indefiniteRaw)
+
+	var definite, indefinite DijkstraBlockHeader
+	_, err = cbor.Decode(definiteRaw, &definite)
+	require.NoError(t, err)
+	_, err = cbor.Decode(indefiniteRaw, &indefinite)
+	require.NoError(t, err)
+
+	hashInput := append(append([]byte(nil), top[0]...), definite.Signature...)
+	wantHash := common.Blake2b256Hash(hashInput)
+	require.Equal(t, wantHash, definite.Hash())
+	require.Equal(t, wantHash, indefinite.Hash())
+	require.Equal(t, uint64(len(hashInput)), definite.HeaderSize())
+	require.Equal(t, definite.HeaderSize(), indefinite.HeaderSize())
+	signatureFraming := len(top[1]) - len(definite.Signature)
+	require.Equal(t, len(hashInput)+1+signatureFraming, len(definiteRaw))
+	require.Equal(t, len(hashInput)+2+signatureFraming, len(indefiniteRaw))
+}
+
+func TestDijkstraBlockHeaderConstructedExtensionReplacesStoredBody(t *testing.T) {
+	plainRaw := dijkstraHeaderWithBodyFields(t)
+	var header DijkstraBlockHeader
+	_, err := cbor.Decode(plainRaw, &header)
+	require.NoError(t, err)
+	staleBody := append([]byte(nil), header.Body.Cbor()...)
+
+	header.SetCbor(nil)
+	header.LeiosHeaderExtension = []cbor.RawMessage{{0xf4}, {0xf6}}
+	encoded, err := header.MarshalCBOR()
+	require.NoError(t, err)
+	var top []cbor.RawMessage
+	_, err = cbor.Decode(encoded, &top)
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+	require.NotEqual(t, staleBody, []byte(top[0]))
+
+	wantInput := append(append([]byte(nil), top[0]...), header.Signature...)
+	require.Equal(t, common.Blake2b256Hash(wantInput), header.Hash())
+	require.Equal(t, uint64(len(wantInput)), header.HeaderSize())
+}

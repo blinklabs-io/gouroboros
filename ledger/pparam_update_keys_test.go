@@ -172,7 +172,8 @@ func TestProtocolParameterUpdateApplyPerEra(t *testing.T) {
 		keys  []uint64
 		apply func(*testing.T, []byte) (any, any)
 	}{
-		{"shelley", keysOf(pparamUpdateKeyRange(0, 16)),
+		{
+			"shelley", keysOf(pparamUpdateKeyRange(0, 16)),
 			func(t *testing.T, b []byte) (any, any) {
 				var u shelley.ShelleyProtocolParameterUpdate
 				_, err := cbor.Decode(b, &u)
@@ -180,8 +181,10 @@ func TestProtocolParameterUpdateApplyPerEra(t *testing.T) {
 				p := shelley.ShelleyProtocolParameters{}
 				p.Update(&u)
 				return p, shelley.ShelleyProtocolParameters{}
-			}},
-		{"mary", keysOf(pparamUpdateKeyRange(0, 16)),
+			},
+		},
+		{
+			"mary", keysOf(pparamUpdateKeyRange(0, 16)),
 			func(t *testing.T, b []byte) (any, any) {
 				var u mary.MaryProtocolParameterUpdate
 				_, err := cbor.Decode(b, &u)
@@ -189,7 +192,8 @@ func TestProtocolParameterUpdateApplyPerEra(t *testing.T) {
 				p := mary.MaryProtocolParameters{}
 				p.Update(&u)
 				return p, mary.MaryProtocolParameters{}
-			}},
+			},
+		},
 		{"alonzo", []uint64{
 			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18,
 			19, 20, 21, 22, 23, 24,

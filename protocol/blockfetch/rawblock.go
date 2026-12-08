@@ -65,6 +65,12 @@ func blockLayoutRepresentable(blockType uint, raw []byte) bool {
 // follow.
 const blockHeaderBodyMinFields = 3
 
+// dijkstraBlockHeaderBodyFields is the current Dijkstra/Leios header-body
+// shape: the ten Babbage fields followed by leios_certified and
+// leios_announcement. Its identity covers the body CBOR followed by the raw
+// KES signature rather than the enclosing header array.
+const dijkstraBlockHeaderBodyFields = 12
+
 // rawBlockHeaderInfo holds the header facts BlockFetch needs to correlate a
 // received block with the requested range.
 type rawBlockHeaderInfo struct {
@@ -104,7 +110,9 @@ func nextRawArrayItem(
 // Every supported block is a [header, ...] array. Shelley-family headers are
 // [header_body, signature], with block_number, slot, prev_hash leading the
 // body. Byron headers have five fields and carry epoch/slot in consensus data.
-// Hashes use the original header CBOR bytes, matching the typed headers.
+// Hashes use the original header CBOR bytes, matching the typed headers,
+// except current 12-field Dijkstra headers, whose identity is the original
+// body CBOR followed by the raw KES signature.
 //
 // This exists so range correlation survives a payload whose full wire layout
 // the generic type decoder cannot represent. It reads only the three fields
@@ -198,6 +206,26 @@ func rawBlockHeaderInfoFromCbor(
 		return rawBlockHeaderInfo{}, err
 	}
 	blockHash := lcommon.Blake2b256Hash(headerCbor)
+	if bodyFields == dijkstraBlockHeaderBodyFields {
+		signatureCbor, err := nextRawArrayItem(
+			headerDecoder,
+			"raw block header signature",
+		)
+		if err != nil {
+			return rawBlockHeaderInfo{}, err
+		}
+		var signature []byte
+		if _, err := cbor.Decode(signatureCbor, &signature); err != nil {
+			return rawBlockHeaderInfo{}, fmt.Errorf(
+				"decode raw block header signature: %w",
+				err,
+			)
+		}
+		hashInput := make([]byte, 0, len(bodyCbor)+len(signature))
+		hashInput = append(hashInput, bodyCbor...)
+		hashInput = append(hashInput, signature...)
+		blockHash = lcommon.Blake2b256Hash(hashInput)
+	}
 	return rawBlockHeaderInfo{
 		point:    pcommon.NewPoint(slot, blockHash.Bytes()),
 		prevHash: prevHash,

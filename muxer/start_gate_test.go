@@ -58,14 +58,22 @@ func TestStartGateTransitions(t *testing.T) {
 	}{
 		{"no call reads nothing", nil, 0},
 		{"StartOnce reads one", []gateStep{gateStartOnce}, 1},
-		{"StartOnce after the first is taken reads two",
-			[]gateStep{gateStartOnce, gatePassed, gateStartOnce}, 2},
+		{
+			"StartOnce after the first is taken reads two",
+			[]gateStep{gateStartOnce, gatePassed, gateStartOnce},
+			2,
+		},
 		{"Start reads all", []gateStep{gateStart}, sent},
-		{"Start then StartOnce reads all",
-			[]gateStep{gateStart, gateStartOnce}, sent},
-		{"Start while a StartOnce is pending reads all",
+		{
+			"Start then StartOnce reads all",
+			[]gateStep{gateStart, gateStartOnce},
+			sent,
+		},
+		{
+			"Start while a StartOnce is pending reads all",
 			[]gateStep{gateStartOnce, gatePassed, gateStartOnce, gateStart},
-			sent},
+			sent,
+		},
 		{"Start twice reads all", []gateStep{gateStart, gateStart}, sent},
 	}
 	for _, tc := range tests {

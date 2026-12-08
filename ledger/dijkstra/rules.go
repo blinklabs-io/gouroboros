@@ -950,6 +950,16 @@ func validateDijkstraGovernanceLevels(
 	if !ok {
 		return validate(tx, ls)
 	}
+	levels := dijkstraTransactionLevels(dijkstraTx)
+	if len(levels) == 1 && len(dijkstraTx.Body.TxProposalProcedures) == 0 &&
+		len(dijkstraTx.Body.TxCertificates) == 0 {
+		// Keep the level projection and governance capabilities. With no
+		// proposals or certificates to stage, the view can use nil maps.
+		return validate(
+			levels[0],
+			&dijkstraGovernanceStateView{LedgerState: ls},
+		)
+	}
 	state := &dijkstraGovernanceStateView{
 		LedgerState:      ls,
 		actions:          make(map[common.GovActionId]common.GovActionState),
@@ -961,7 +971,7 @@ func validateDijkstraGovernanceLevels(
 		committeeCold:    make(map[dijkstraAccountKey]*common.CommitteeMember),
 		committeeColdHot: make(map[dijkstraAccountKey]*dijkstraAccountKey),
 	}
-	for _, level := range dijkstraTransactionLevels(dijkstraTx) {
+	for _, level := range levels {
 		if err := validate(level, state); err != nil {
 			return err
 		}
@@ -1247,6 +1257,31 @@ func validateDijkstraPoolBlsKeys(
 		registration, ok := certificate.(*common.PoolRegistrationCertificate)
 		if !ok || registration.LeiosKey == nil {
 			continue
+		}
+		encoding, err := common.DijkstraBlsKeyEncodingOf(*registration.LeiosKey)
+		if err != nil {
+			return &BlsKeyInvalidProofOfPossessionError{
+				PoolId: registration.Operator,
+				Key:    *registration.LeiosKey,
+				Err:    fmt.Errorf("%w: %w", leios.ErrInvalidProof, err),
+			}
+		}
+		expectedEncoding := common.DijkstraBlsKeyEncodingFor(ls)
+		if expectedEncoding != common.DijkstraBlsKeyEncodingUncompressed &&
+			expectedEncoding != common.DijkstraBlsKeyEncodingCompressed {
+			return common.NewValidationError(
+				common.ValidationErrorTypeConfiguration,
+				"unsupported Dijkstra BLS key encoding",
+				map[string]any{"encoding": expectedEncoding},
+				nil,
+			)
+		}
+		if encoding != expectedEncoding {
+			return &BlsKeyWrongEncodingError{
+				PoolId:   registration.Operator,
+				Expected: expectedEncoding,
+				Actual:   encoding,
+			}
 		}
 		if err := leios.VerifyPossessionProofForDomain(
 			*registration.LeiosKey,

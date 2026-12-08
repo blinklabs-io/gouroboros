@@ -25,12 +25,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const shelleyGenesisConfig = `
@@ -399,6 +398,55 @@ func TestGenesisExtraConfigPoolFields(t *testing.T) {
 	assert.Equal(t, pool.PoolMetadata, poolByID.PoolMetadata)
 }
 
+func TestGenesisExtraConfigPoolBlsKeyEncodings(t *testing.T) {
+	const (
+		poolID = "0aedc455785463235311c990f68742c9043cd79af09ab31c2ba5e195"
+		vrf    = "eb53a17fbad9b7ea0bcf1e1ea89355305600d593b426dfc3084a924d8877d47e"
+		reward = "6079cde665c2035b8d9ac8929307bdd7f20a51e678e9d4a5e39ace3a"
+	)
+	for _, test := range []struct {
+		name      string
+		keySize   int
+		proofSize int
+	}{
+		{
+			name:      "current uncompressed",
+			keySize:   common.LeiosBlsPublicKeySize,
+			proofSize: common.LeiosBlsPossessionProofSize,
+		},
+		{
+			name:      "prototype compressed",
+			keySize:   common.LeiosBlsCompressedPublicKeySize,
+			proofSize: common.LeiosBlsCompressedPossessionProofSize,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			publicKey := bytes.Repeat([]byte{0x41}, test.keySize)
+			proof := bytes.Repeat([]byte{0x42}, test.proofSize)
+			genesis, err := genesisWithExtraPool(poolID, map[string]any{
+				"vrf": vrf,
+				"accountAddress": map[string]any{
+					"credential": map[string]any{"keyHash": reward},
+					"network":    "Mainnet",
+				},
+				"blsKey": map[string]any{
+					"blsPubKey":          hex.EncodeToString(publicKey),
+					"blsPossessionProof": hex.EncodeToString(proof),
+				},
+			})
+			require.NoError(t, err)
+			pools, _, err := genesis.InitialPools()
+			require.NoError(t, err)
+			require.Equal(t, publicKey, pools[poolID].LeiosKey.PublicKey)
+			require.Equal(
+				t,
+				proof,
+				pools[poolID].LeiosKey.PossessionProof,
+			)
+		})
+	}
+}
+
 func TestGenesisExtraConfigPoolFieldValidation(t *testing.T) {
 	const (
 		poolID = "0aedc455785463235311c990f68742c9043cd79af09ab31c2ba5e195"
@@ -461,7 +509,7 @@ func TestGenesisExtraConfigPoolFieldValidation(t *testing.T) {
 					),
 				}
 			},
-			errString: "invalid Leios BLS public key length",
+			errString: "invalid Leios BLS key lengths",
 		},
 		{
 			name: "invalid BLS public key hex",
@@ -491,7 +539,7 @@ func TestGenesisExtraConfigPoolFieldValidation(t *testing.T) {
 					"blsPossessionProof": "01",
 				}
 			},
-			errString: "invalid Leios BLS possession proof length",
+			errString: "invalid Leios BLS key lengths",
 		},
 		{
 			// pool_metadata_hash is an unbounded byte string, so only a

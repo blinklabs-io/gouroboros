@@ -128,17 +128,22 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	var dijkstraCandidate bool
 	var dijkstraTxArray []cbor.RawMessage
 	var dijkstraTxBody map[uint]cbor.RawMessage
-	tryDijkstra := func() bool {
-		if !dijkstraDecoded {
-			candidate, txArray, txBody, err := looksLikeDijkstraTransaction(data)
-			dijkstraCandidate = candidate
-			dijkstraTxArray = txArray
-			dijkstraTxBody = txBody
-			dijkstraDecoded = true
-			if err != nil {
-				dijkstraCandidate = false
-			}
+	var componentsErr error
+	// decodeComponents scans the transaction array once; the indefinite-length
+	// check and Dijkstra detection share the result.
+	decodeComponents := func() {
+		if dijkstraDecoded {
+			return
 		}
+		candidate, txArray, txBody, err := looksLikeDijkstraTransaction(data)
+		dijkstraCandidate = candidate && err == nil
+		dijkstraTxArray = txArray
+		dijkstraTxBody = txBody
+		componentsErr = err
+		dijkstraDecoded = true
+	}
+	tryDijkstra := func() bool {
+		decodeComponents()
 		if !dijkstraCandidate {
 			return false
 		}
@@ -150,6 +155,19 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	}
 	// Fast path: check first byte to distinguish Byron from post-Shelley eras
 	firstByte := data[0]
+	if firstByte == 0x9f {
+		// An indefinite-length outer array is a valid encoding of the same
+		// 3- or 4-element transaction, so classify it by component count.
+		decodeComponents()
+		if componentsErr == nil {
+			// decodeTxComponents only accepts 3 or 4 components.
+			if len(dijkstraTxArray) == 3 {
+				firstByte = 0x83
+			} else {
+				firstByte = 0x84
+			}
+		}
+	}
 	switch firstByte {
 	case 0x82: // Byron signed transactions (TxAux) are 2-element arrays (body, witnesses)
 		if _, err := NewByronTransactionFromCbor(data); err == nil {

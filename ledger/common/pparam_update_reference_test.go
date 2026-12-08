@@ -120,8 +120,14 @@ func TestProtocolParameterUpdateDomainsAsReference(t *testing.T) {
 		key  uint64
 		bits int
 	}{
-		{2, 32}, {3, 32}, {4, 16}, {7, 32}, {8, 16},
-		{22, 32}, {23, 16}, {24, 16},
+		{2, 32},
+		{3, 32},
+		{4, 16},
+		{7, 32},
+		{8, 16},
+		{22, 32},
+		{23, 16},
+		{24, 16},
 	}
 	var cases []field
 	for _, w := range widths {

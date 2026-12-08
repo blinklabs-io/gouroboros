@@ -23,9 +23,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/stretchr/testify/require"
 )
 
 // shelleyDecodeWith decodes the mainnet fixture after setting the dotted path

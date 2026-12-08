@@ -243,7 +243,10 @@ func TestDRepDelegationsResult(t *testing.T) {
 }
 
 // TestShelleyQueryVersionGates pins the node-to-client versions that carry
-// queries whose negotiated availability changes.
+// queries whose negotiated availability changes, against
+// blockQueryIsSupportedOnVersion in ouroboros-consensus. A node does not
+// decode a query outside its range and drops the connection instead of
+// replying.
 func TestShelleyQueryVersionGates(t *testing.T) {
 	cases := []struct {
 		queryType int
@@ -252,11 +255,11 @@ func TestShelleyQueryVersionGates(t *testing.T) {
 	}{
 		{
 			QueryTypeShelleyProposedProtocolParamsUpdates,
-			[]uint16{19, 20, 23},
-			nil,
+			[]uint16{9, 19},
+			[]uint16{20, 23},
 		},
 		{QueryTypeShelleyStakeDistribution, []uint16{20}, []uint16{21, 23}},
-		{QueryTypeShelleyPoolDistr, []uint16{20, 21, 23}, nil},
+		{QueryTypeShelleyPoolDistr, []uint16{9, 20}, []uint16{21, 23}},
 		{QueryTypeShelleyStakePoolDefaultVote, []uint16{20, 23}, []uint16{19}},
 		{QueryTypeShelleyStakeDistribution2, []uint16{21, 23}, []uint16{20}},
 		{QueryTypeShelleyPoolDistr2, []uint16{21, 23}, []uint16{19, 20}},
@@ -266,7 +269,8 @@ func TestShelleyQueryVersionGates(t *testing.T) {
 			[]uint16{20},
 		},
 		{QueryTypeShelleyDRepDelegations, []uint16{23}, []uint16{21, 22}},
-		{QueryTypeShelleyStakePoolState, []uint16{23}, []uint16{21, 22}},
+		{QueryTypeShelleyStakePoolState, []uint16{9, 21, 22, 23}, nil},
+		{QueryTypeShelleyLeiosCommittee, []uint16{9, 21, 22, 23}, nil},
 		{QueryTypeShelleyEpochNo, []uint16{9, 23}, nil},
 	}
 	for _, tc := range cases {
@@ -313,8 +317,20 @@ func TestClientRefusesQueriesOutsideVersion(t *testing.T) {
 			_, err := c.GetDRepDelegations(nil)
 			return err
 		}},
-		{"stake_pool_state_v22", 22, func(c *Client) error {
-			_, err := c.GetStakePoolState(nil, false)
+		{"proposed_protocol_params_updates_v20", 20, func(c *Client) error {
+			_, err := c.GetProposedProtocolParamsUpdates()
+			return err
+		}},
+		{"proposed_protocol_params_updates_v23", 23, func(c *Client) error {
+			_, err := c.GetProposedProtocolParamsUpdates()
+			return err
+		}},
+		{"pool_distr_v21", 21, func(c *Client) error {
+			_, err := c.GetPoolDistr(nil)
+			return err
+		}},
+		{"pool_distr_v23", 23, func(c *Client) error {
+			_, err := c.GetPoolDistr(nil)
 			return err
 		}},
 	}
@@ -335,10 +351,9 @@ func TestClientRefusesQueriesOutsideVersion(t *testing.T) {
 	}
 }
 
-// TestServerAcceptsDeprecatedQueriesAfterVersionBoundary checks queries whose
-// wire forms remain accepted after their replacements were introduced.
-func TestServerAcceptsDeprecatedQueriesAfterVersionBoundary(t *testing.T) {
-	callbackReached := errors.New("callback reached")
+// TestServerRefusesWithdrawnQueries checks the server refuses a withdrawn
+// query after its last version before the callback sees it.
+func TestServerRefusesWithdrawnQueries(t *testing.T) {
 	cases := []struct {
 		name    string
 		version uint16
@@ -363,10 +378,12 @@ func TestServerAcceptsDeprecatedQueriesAfterVersionBoundary(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			called := false
 			s := newServerWithVersion(
 				ntc(tc.version),
 				func(_ CallbackContext, _ QueryWrapper) (any, error) {
-					return nil, callbackReached
+					called = true
+					return nil, nil
 				},
 			)
 			msg := NewMsgQuery(&BlockQuery{
@@ -375,7 +392,12 @@ func TestServerAcceptsDeprecatedQueriesAfterVersionBoundary(t *testing.T) {
 					Query: tc.query,
 				},
 			})
-			require.ErrorIs(t, s.handleQuery(msg), callbackReached)
+			require.ErrorIs(
+				t,
+				s.handleQuery(msg),
+				ErrQueryUnsupportedVersion,
+			)
+			assert.False(t, called)
 		})
 	}
 }

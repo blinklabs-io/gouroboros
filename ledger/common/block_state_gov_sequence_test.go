@@ -104,8 +104,12 @@ var (
 
 func govSeqKinds() []govSeqKind {
 	kinds := []govSeqKind{
-		{op: "regDRep"}, {op: "unregDRep"}, {op: "delegVote"},
-		{op: "proposeUC"}, {op: "proposeInfo"}, {op: "voteCC"},
+		{op: "regDRep"},
+		{op: "unregDRep"},
+		{op: "delegVote"},
+		{op: "proposeUC"},
+		{op: "proposeInfo"},
+		{op: "voteCC"},
 		{op: "voteDRep"},
 	}
 	for i := range govSeqColds {

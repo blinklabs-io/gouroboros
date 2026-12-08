@@ -1053,9 +1053,8 @@ func (c *Client) GetPoolState(poolIds []any) (*PoolStateResult, error) {
 }
 
 // GetStakePoolState returns the state of the registered stake pools, Shelley
-// sub-query 40. Only Leios prototype nodes answer it today, from
-// node-to-client protocol version 23: released nodes have no such query, so
-// calling it against one fails.
+// sub-query 40. The query is available at every node-to-client protocol
+// version on nodes that implement it.
 //
 // Passing no pool IDs asks about every pool. The delegators of each pool are
 // only included when includeDelegators is set, as they make up most of the

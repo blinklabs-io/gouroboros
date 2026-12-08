@@ -15,6 +15,7 @@
 package leiosfetch
 
 import (
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"slices"
@@ -81,9 +82,7 @@ func NewMsgFromCbor(msgType uint, data []byte) (protocol.Message, error) {
 	var decodeErr error
 	switch msg := ret.(type) {
 	case *MsgBlockTxsRequest:
-		if decodeErr = validateBlockTxsRequest(data); decodeErr == nil {
-			_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
-		}
+		_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
 	case *MsgVotesRequest:
 		_, decodeErr = cbor.DecodeUntrustedExact(data, msg)
 	case *MsgBlockTxs:
@@ -130,11 +129,19 @@ func NewMsgBlockRequest(point pcommon.Point) *MsgBlockRequest {
 	return m
 }
 
+// MsgBlock carries one endorser block. On the wire the reference node writes
+// it as [2, #6.24(bytes .cbor eb_references)] (ouroboros-consensus
+// Leios/Types.hs encodeSerialisedEndorserBlock, encodeNestedCborBytes), and
+// the endorser block hash is the Blake2b-256 of the inner block bytes. BlockRaw
+// always holds those inner endorser block bytes, never the wrapper.
 type MsgBlock struct {
 	protocol.MessageBase
 	BlockRaw cbor.RawMessage
 }
 
+// NewMsgBlock returns a MsgBlock for the endorser block CBOR block, the bytes
+// the endorser block hash is computed over. It is wrapped in tag 24 when the
+// message is encoded.
 func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 	m := &MsgBlock{
 		MessageBase: protocol.MessageBase{
@@ -145,12 +152,67 @@ func NewMsgBlock(block cbor.RawMessage) *MsgBlock {
 	return m
 }
 
+// MarshalCBOR encodes the message as [2, #6.24(bytes .cbor block)], the form
+// the reference node decodes (decodeNestedCborBytes) and refuses without.
+func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
+	if raw := m.Cbor(); len(raw) > 0 {
+		return raw, nil
+	}
+	if len(m.BlockRaw) == 0 {
+		return nil, fmt.Errorf("%s: block: endorser block is empty", ProtocolName)
+	}
+	inner, err := cbor.Encode([]byte(m.BlockRaw))
+	if err != nil {
+		return nil, err
+	}
+	wrapped := append(cbor.RawMessage{0xd8, cbor.CborTagCbor}, inner...)
+	return cbor.Encode([]any{m.MessageType, wrapped})
+}
+
+// UnmarshalCBOR decodes [2, block], where block must be the tag 24 wrapped
+// endorser block the reference node requires. A bare endorser block and any
+// other tag are refused.
+func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
+	fields, err := cborpreflight.ArrayItems(data, 2, "block envelope")
+	if err != nil {
+		return err
+	}
+	if len(fields) != 2 {
+		return fmt.Errorf(
+			"%s: block: unexpected element count %d",
+			ProtocolName,
+			len(fields),
+		)
+	}
+	if err := cborpreflight.ValidateItemDepth(
+		fields[0],
+		0,
+		"block message type",
+	); err != nil {
+		return err
+	}
+	var messageType uint8
+	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
+		return err
+	}
+	block, err := unwrapNestedCbor(fields[1], "endorser block")
+	if err != nil {
+		return fmt.Errorf("%s: block: %w", ProtocolName, err)
+	}
+	m.MessageType = messageType
+	m.BlockRaw = append(cbor.RawMessage(nil), block...)
+	m.SetCbor(data)
+	return nil
+}
+
 type MsgBlockTxsRequest struct {
 	protocol.MessageBase
 	Point pcommon.Point
-	// Bitmaps identifies which transactions to fetch using a map
-	// from 16-bit index to a 64-bit bitmap (8 bytes) per CIP-0164.
-	// The offset of the first transaction bit is 64*index.
+	// Bitmaps identifies which transactions to fetch using a map from chunk
+	// index to a 64-bit bitmap per CIP-0164. Chunk index i covers transactions
+	// 64*i to 64*i+63, and the most significant bit of a bitmap names the
+	// chunk's first transaction. On the wire each bitmap is its 8 bytes in
+	// big-endian order.
 	Bitmaps map[uint16]uint64
 }
 
@@ -168,11 +230,9 @@ func NewMsgBlockTxsRequest(
 	return m
 }
 
-// MarshalCBOR encodes the request as [msgType, point, bitmaps], where bitmaps
-// is an indefinite-length CBOR map (0xbf ... 0xff). The IOG Leios prototype
-// emits and expects the bitmaps map in indefinite-length form; encoding it as
-// a definite-length map causes the prototype relay to reject the request and
-// reset the connection.
+// MarshalCBOR encodes the request as [msgType, point, bitmaps]. The bitmaps
+// are an indefinite-length map from chunk index to an 8-byte byte string, the
+// form the reference node writes and requires (leiosFetch.cddl, txs_bitmap).
 func (m *MsgBlockTxsRequest) MarshalCBOR() ([]byte, error) {
 	if raw := m.Cbor(); len(raw) > 0 {
 		return raw, nil
@@ -198,7 +258,8 @@ func encodeBlockTxBitmaps(bitmaps map[uint16]uint64) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		vc, err := cbor.Encode(bitmaps[k])
+		chunk := binary.BigEndian.AppendUint64(nil, bitmaps[k])
+		vc, err := cbor.Encode(chunk)
 		if err != nil {
 			return nil, err
 		}
@@ -207,6 +268,61 @@ func encodeBlockTxBitmaps(bitmaps map[uint16]uint64) ([]byte, error) {
 	}
 	ret = append(ret, 0xff) // break
 	return ret, nil
+}
+
+// UnmarshalCBOR decodes [3, point, bitmaps], where each bitmap is an 8-byte
+// byte string, and applies the reference node's checks on the bitmaps. It does
+// not accept the unsigned integer form older peers sent. The original bytes
+// are kept, so a decoded request marshals to what was received.
+func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
+	if err := validateBlockTxsRequest(data); err != nil {
+		return err
+	}
+	fields, err := cborpreflight.ArrayItems(
+		data,
+		3,
+		"block transactions request",
+	)
+	if err != nil {
+		return err
+	}
+	if len(fields) != 3 {
+		return fmt.Errorf(
+			"%s: block txs request: unexpected element count %d",
+			ProtocolName,
+			len(fields),
+		)
+	}
+	var messageType uint8
+	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
+		return err
+	}
+	var point pcommon.Point
+	if _, err := cbor.Decode(fields[1], &point); err != nil {
+		return err
+	}
+	var chunks map[uint16][]byte
+	if _, err := cbor.Decode(fields[2], &chunks); err != nil {
+		return err
+	}
+	bitmaps := make(map[uint16]uint64, len(chunks))
+	for key, chunk := range chunks {
+		if len(chunk) != blockTxChunkSize {
+			return fmt.Errorf(
+				"%s: block txs request: bitmap %d is %d bytes, expected %d",
+				ProtocolName,
+				key,
+				len(chunk),
+				blockTxChunkSize,
+			)
+		}
+		bitmaps[key] = binary.BigEndian.Uint64(chunk)
+	}
+	m.MessageType = messageType
+	m.Point = point
+	m.Bitmaps = bitmaps
+	m.SetCbor(data)
+	return nil
 }
 
 // MsgBlockTxs carries the requested transactions of an endorser block and

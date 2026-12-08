@@ -19,9 +19,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	gj "github.com/blinklabs-io/gouroboros/internal/genesisjson"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNormalizeRewritesCheckedNumbersToPlainForm(t *testing.T) {

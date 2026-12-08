@@ -54,7 +54,7 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 	raw, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
 	require.NoError(t, err)
 	// The captured block uses the pre-respin Dijkstra body. Current consensus
-	// decoding rejects it, but raw callbacks retain the header point so
+	// decoding rejects it, but raw callbacks retain the current header point so
 	// archive tooling can still inspect the original bytes.
 	var blockParts []cbor.RawMessage
 	_, err = cbor.Decode(raw, &blockParts)
@@ -83,7 +83,10 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 		err,
 		"fixture decodes as Conway; it no longer covers the raw-callback gap",
 	)
-	return raw, pcommon.NewPoint(header.SlotNumber(), header.Hash().Bytes())
+	return raw, pcommon.NewPoint(
+		header.SlotNumber(),
+		header.Hash().Bytes(),
+	)
 }
 
 // conwayTaggedWrappedBlock wraps raw block bytes the way a Musashi peer does:
@@ -307,11 +310,12 @@ func TestGetBlockUndecodableBlockStillFails(t *testing.T) {
 	require.ErrorContains(t, connErr, "decode Conway block error")
 }
 
-// TestGetBlockRangePipelineStillFailsUndecodableBlock covers the remaining
-// consumer. The block pipeline takes precedence over BlockRawFunc and runs its
-// own typed decode, so configuring a raw callback alongside it must not make
-// the client accept a block the pipeline cannot decode either.
-func TestGetBlockRangePipelineStillFailsUndecodableBlock(t *testing.T) {
+// TestGetBlockRangePipelineCorrelatesDijkstraHashBeforeDecode requests a real
+// 12-field Dijkstra block by its current body-plus-signature identity. Range
+// correlation must accept that point before the pipeline reaches its expected
+// typed-decode failure. The pipeline takes precedence over BlockRawFunc, so
+// configuring a raw callback alongside it must not deliver the block there.
+func TestGetBlockRangePipelineCorrelatesDijkstraHashBeforeDecode(t *testing.T) {
 	raw, point := musashiBlockFixture(t)
 	conversation := append(
 		conversationHandshakeRequestRange,
@@ -572,8 +576,11 @@ func chainedMusashiBlock(
 	blockElems[0] = newHeader
 	newBlock, err := cbor.Encode(blockElems)
 	require.NoError(t, err)
-	hash := lcommon.Blake2b256Hash(newHeader)
-	return newBlock, pcommon.NewPoint(slot, hash.Bytes())
+	var header *dijkstra.DijkstraBlockHeader
+	_, err = cbor.Decode(newHeader, &header)
+	require.NoError(t, err)
+	require.NotNil(t, header)
+	return newBlock, pcommon.NewPoint(slot, header.Hash().Bytes())
 }
 
 // TestGetBlockRangeRawFuncMultiBlockContinuity covers the path the raw
@@ -583,6 +590,15 @@ func chainedMusashiBlock(
 func TestGetBlockRangeRawFuncMultiBlockContinuity(t *testing.T) {
 	raw, first := musashiBlockFixture(t)
 	second, secondPoint := chainedMusashiBlock(t, raw, first, first.Slot+1)
+	var secondElems []cbor.RawMessage
+	_, err := cbor.Decode(second, &secondElems)
+	require.NoError(t, err)
+	require.NotEmpty(t, secondElems)
+	var secondHeader *dijkstra.DijkstraBlockHeader
+	_, err = cbor.Decode(secondElems[0], &secondHeader)
+	require.NoError(t, err)
+	require.NotNil(t, secondHeader)
+	require.Equal(t, secondHeader.Hash().Bytes(), secondPoint.Hash)
 	conversation := append(
 		conversationHandshakeRequestRange,
 		ouroboros_mock.ConversationEntryOutput{

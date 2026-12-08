@@ -104,67 +104,101 @@ func TestVerifyBlockStateTPraosOverlay(t *testing.T) {
 		wantType common.ValidationErrorType
 	}{
 		// d = 1: offset 0 is position 0, active, genesis key index 0.
-		{name: "active slot, scheduled delegate", overlay: schedule(full),
-			slot: 1000, issuer: delegateA, vrfKey: delegateAVrf},
+		{
+			name: "active slot, scheduled delegate", overlay: schedule(full),
+			slot: 1000, issuer: delegateA, vrfKey: delegateAVrf,
+		},
 		// Offset 20 is position 20 = 1*20, genesis key index 1.
-		{name: "active slot, second genesis key", overlay: schedule(full),
-			slot: 1020, issuer: delegateB, vrfKey: delegateBVrf},
-		{name: "active slot, other genesis key's delegate",
+		{
+			name: "active slot, second genesis key", overlay: schedule(full),
+			slot: 1020, issuer: delegateB, vrfKey: delegateBVrf,
+		},
+		{
+			name:    "active slot, other genesis key's delegate",
 			overlay: schedule(full), slot: 1020, issuer: delegateA,
-			vrfKey: delegateAVrf, wantType: common.ValidationErrorTypeStakePool},
-		{name: "active slot, pool issuer", overlay: schedule(full),
+			vrfKey: delegateAVrf, wantType: common.ValidationErrorTypeStakePool,
+		},
+		{
+			name: "active slot, pool issuer", overlay: schedule(full),
 			slot: 1000, issuer: poolKey, vrfKey: poolVrf,
-			wantType: common.ValidationErrorTypeStakePool},
-		{name: "active slot, wrong VRF key", overlay: schedule(full),
+			wantType: common.ValidationErrorTypeStakePool,
+		},
+		{
+			name: "active slot, wrong VRF key", overlay: schedule(full),
 			slot: 1000, issuer: delegateA, vrfKey: delegateBVrf,
-			wantType: common.ValidationErrorTypeVRF},
+			wantType: common.ValidationErrorTypeVRF,
+		},
 		// Offset 1 is position 1, not a multiple of 20.
-		{name: "non-active slot, pool issuer", overlay: schedule(full),
+		{
+			name: "non-active slot, pool issuer", overlay: schedule(full),
 			slot: 1001, issuer: poolKey, vrfKey: poolVrf,
-			wantType: common.ValidationErrorTypeStakePool},
-		{name: "non-active slot, delegate issuer", overlay: schedule(full),
+			wantType: common.ValidationErrorTypeStakePool,
+		},
+		{
+			name: "non-active slot, delegate issuer", overlay: schedule(full),
 			slot: 1001, issuer: delegateA, vrfKey: delegateAVrf,
-			wantType: common.ValidationErrorTypeStakePool},
+			wantType: common.ValidationErrorTypeStakePool,
+		},
 		// d = 1/2: offset 1 has ceiling(1/2) = ceiling(1) = 1, not overlay.
-		{name: "pool slot, pool issuer", overlay: schedule(half),
-			slot: 1001, issuer: poolKey, vrfKey: poolVrf},
-		{name: "pool slot, delegate issuer", overlay: schedule(half),
+		{
+			name: "pool slot, pool issuer", overlay: schedule(half),
+			slot: 1001, issuer: poolKey, vrfKey: poolVrf,
+		},
+		{
+			name: "pool slot, delegate issuer", overlay: schedule(half),
 			slot: 1001, issuer: delegateA, vrfKey: delegateAVrf,
-			wantType: common.ValidationErrorTypeStakePool},
+			wantType: common.ValidationErrorTypeStakePool,
+		},
 		// d = 1/2: offset 0 has ceiling(0) = 0 < ceiling(1/2) = 1, active.
-		{name: "half, active slot, delegate", overlay: schedule(half),
-			slot: 1000, issuer: delegateA, vrfKey: delegateAVrf},
-		{name: "d = 0, pool issuer", overlay: schedule(none),
-			slot: 1000, issuer: poolKey, vrfKey: poolVrf},
-		{name: "d = 0, no delegations, pool issuer",
+		{
+			name: "half, active slot, delegate", overlay: schedule(half),
+			slot: 1000, issuer: delegateA, vrfKey: delegateAVrf,
+		},
+		{
+			name: "d = 0, pool issuer", overlay: schedule(none),
+			slot: 1000, issuer: poolKey, vrfKey: poolVrf,
+		},
+		{
+			name: "d = 0, no delegations, pool issuer",
 			overlay: &common.TPraosOverlaySchedule{
 				Decentralization: none, EpochFirstSlot: 1000,
 				GenesisDelegations: []common.GenesisDelegation{},
-			}, slot: 1000, issuer: poolKey, vrfKey: poolVrf},
-		{name: "missing schedule", slot: 1000, issuer: poolKey,
-			vrfKey: poolVrf, wantType: common.ValidationErrorTypeConfiguration},
-		{name: "slot before epoch", overlay: schedule(full), slot: 999,
+			}, slot: 1000, issuer: poolKey, vrfKey: poolVrf,
+		},
+		{
+			name: "missing schedule", slot: 1000, issuer: poolKey,
+			vrfKey: poolVrf, wantType: common.ValidationErrorTypeConfiguration,
+		},
+		{
+			name: "slot before epoch", overlay: schedule(full), slot: 999,
 			issuer: poolKey, vrfKey: poolVrf,
-			wantType: common.ValidationErrorTypeConfiguration},
-		{name: "d above one",
+			wantType: common.ValidationErrorTypeConfiguration,
+		},
+		{
+			name: "d above one",
 			overlay: &common.TPraosOverlaySchedule{
 				Decentralization: big.NewRat(3, 2), EpochFirstSlot: 1000,
 				ActiveSlotCoeff:    big.NewRat(1, 20),
 				GenesisDelegations: delegations,
 			}, slot: 1000, issuer: poolKey, vrfKey: poolVrf,
-			wantType: common.ValidationErrorTypeConfiguration},
-		{name: "d positive, no delegations",
+			wantType: common.ValidationErrorTypeConfiguration,
+		},
+		{
+			name: "d positive, no delegations",
 			overlay: &common.TPraosOverlaySchedule{
 				Decentralization: full, EpochFirstSlot: 1000,
 				ActiveSlotCoeff: big.NewRat(1, 20),
 			}, slot: 1000, issuer: delegateA, vrfKey: delegateAVrf,
-			wantType: common.ValidationErrorTypeConfiguration},
-		{name: "d positive, no active slot coefficient",
+			wantType: common.ValidationErrorTypeConfiguration,
+		},
+		{
+			name: "d positive, no active slot coefficient",
 			overlay: &common.TPraosOverlaySchedule{
 				Decentralization: full, EpochFirstSlot: 1000,
 				GenesisDelegations: delegations,
 			}, slot: 1000, issuer: delegateA, vrfKey: delegateAVrf,
-			wantType: common.ValidationErrorTypeConfiguration},
+			wantType: common.ValidationErrorTypeConfiguration,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := common.VerifyConfig{

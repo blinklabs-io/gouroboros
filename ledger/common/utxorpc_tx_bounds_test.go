@@ -26,23 +26,44 @@ import (
 
 // Metadatum integers span -2^64..2^64-1 on the wire while UTxO-RPC carries
 // int64. A value outside int64 is valid chain data, so it must not fail the
-// conversion of the transaction (and with it the whole block).
-func TestMetadatumToUtxorpcWideIntegers(t *testing.T) {
+// conversion of the transaction (and with it the whole block); as a value or
+// as a map key it saturates at the int64 bound on its side the way
+// cardano-node reports it.
+func TestMetadatumToUtxorpcClampsWideIntegers(t *testing.T) {
 	t.Parallel()
-	pow := func(exp uint) *big.Int { return new(big.Int).Lsh(big.NewInt(1), exp) }
-	for _, tc := range []struct {
-		name string
-		in   *big.Int
-		want int64
+	pow := func(n uint) *big.Int {
+		return new(big.Int).Lsh(big.NewInt(1), n)
+	}
+	minusOne := func(v *big.Int) *big.Int {
+		return new(big.Int).Sub(v, big.NewInt(1))
+	}
+	neg := func(v *big.Int) *big.Int { return new(big.Int).Neg(v) }
+	cases := []struct {
+		name  string
+		value *big.Int
+		want  int64
 	}{
-		{"maxUint64", new(big.Int).Sub(pow(64), big.NewInt(1)), -1},
-		{"twoToThe63", pow(63), math.MinInt64},
-		{"belowInt64", new(big.Int).Sub(big.NewInt(math.MinInt64), big.NewInt(1)), math.MaxInt64},
-		{"minusTwoToThe64", new(big.Int).Neg(pow(64)), 0},
-	} {
-		got, err := metadatumToUtxorpc(MetaInt{Value: tc.in})
-		require.NoError(t, err, tc.name)
-		require.Equal(t, tc.want, got.GetInt(), tc.name)
+		{"max int64", big.NewInt(math.MaxInt64), math.MaxInt64},
+		{"min int64", big.NewInt(math.MinInt64), math.MinInt64},
+		{"2^63", pow(63), math.MaxInt64},
+		{"2^64-1", minusOne(pow(64)), math.MaxInt64},
+		{"-2^63-1", minusOne(neg(pow(63))), math.MinInt64},
+		{"-(2^64-1)", neg(minusOne(pow(64))), math.MinInt64},
+		{"-2^64", neg(pow(64)), math.MinInt64},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := MetaMap{Pairs: []MetaPair{{
+				Key:   MetaInt{Value: tc.value},
+				Value: MetaInt{Value: tc.value},
+			}}}
+			got, err := metadatumToUtxorpc(m)
+			require.NoError(t, err)
+			pair := got.GetMap().Pairs[0]
+			require.Equal(t, tc.want, pair.Key.GetInt(), "key")
+			require.Equal(t, tc.want, pair.Value.GetInt(), "value")
+		})
 	}
 }
 

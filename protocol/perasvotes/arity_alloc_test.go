@@ -17,10 +17,9 @@ package perasvotes
 import (
 	"testing"
 
+	internaltest "github.com/blinklabs-io/gouroboros/internal/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	internaltest "github.com/blinklabs-io/gouroboros/internal/test"
 )
 
 // maxRejectAllocBytes is far below the megabytes needed to materialise
