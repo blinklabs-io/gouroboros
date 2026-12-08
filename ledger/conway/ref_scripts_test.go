@@ -514,3 +514,50 @@ func TestConwayRefScriptSizePerBlockUsesPriorOutputsAtPV11(t *testing.T) {
 	)
 	require.ErrorAs(t, err, &common.RefScriptSizePerBlockTooLargeError{})
 }
+
+func TestConwayRefScriptSizeSkipsAbsentReferenceInput(t *testing.T) {
+	t.Parallel()
+	present, presentUtxo := conwayRefScriptInput(t, 0x01, 0, 120)
+	absent, _ := conwayRefScriptInput(
+		t,
+		0x02,
+		0,
+		int(conway.MaxRefScriptSizePerTx+1),
+	)
+	ls := mockledger.NewLedgerStateBuilder().
+		WithUtxoById(func(input common.TransactionInput) (common.Utxo, error) {
+			if input.String() == present.String() {
+				return presentUtxo, nil
+			}
+			return common.Utxo{}, fmt.Errorf(
+				"%w: %s",
+				common.ErrUtxoNotFound,
+				input,
+			)
+		}).
+		Build()
+	tx := conwayTxWithInputs(
+		[]shelley.ShelleyTransactionInput{present},
+		[]shelley.ShelleyTransactionInput{absent},
+	)
+	tx.SetCbor([]byte{0x84, 0xa0, 0xa0, 0xf5, 0xf6})
+	pp := &conway.ConwayProtocolParameters{
+		MinFeeRefScriptCostPerByte: &cbor.Rat{Rat: big.NewRat(0, 1)},
+	}
+
+	size, err := common.ConsumedReferenceScriptSize(tx, ls)
+	require.NoError(t, err)
+	require.Equal(t, uint64(120), size)
+	require.NoError(t, conway.UtxoValidateRefScriptSizePerTx(
+		tx,
+		0,
+		ls,
+		pp,
+	))
+	require.NoError(t, conway.UtxoValidateFeeTooSmallUtxo(
+		tx,
+		0,
+		ls,
+		pp,
+	))
+}
