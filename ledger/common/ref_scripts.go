@@ -43,7 +43,9 @@ func newTransactionInputKey(input TransactionInput) transactionInputKey {
 // that does not resolve contributes zero and is left to bad-input validation.
 // A regular input contributes zero whatever its lookup error. A reference
 // input contributes zero only when the lookup error wraps ErrUtxoNotFound; any
-// other reference-input lookup error is returned.
+// other reference-input lookup error is returned wrapped in a
+// ReferenceInputResolutionError, so a caller can match it to the bad-input
+// failure for the same input.
 func ConsumedReferenceScriptSize(
 	tx TransactionBody,
 	utxoState UtxoState,
@@ -89,7 +91,10 @@ func ConsumedReferenceScriptSize(
 			return 0, fmt.Errorf(
 				"resolve consumed reference-script input %s: %w",
 				consumedInput.input,
-				err,
+				ReferenceInputResolutionError{
+					Input: consumedInput.input,
+					Err:   err,
+				},
 			)
 		}
 		if utxo.Output == nil || utxo.Output.ScriptRef() == nil {

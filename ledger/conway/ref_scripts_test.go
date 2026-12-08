@@ -561,3 +561,22 @@ func TestConwayRefScriptSizeSkipsAbsentReferenceInput(t *testing.T) {
 		pp,
 	))
 }
+
+func TestConwayRefScriptSizeReportsUnresolvedReferenceInput(t *testing.T) {
+	t.Parallel()
+	ref, _ := conwayRefScriptInput(t, 0x03, 0, 120)
+	lookupErr := fmt.Errorf("UTxO already consumed: %s", ref)
+	ls := mockledger.NewLedgerStateBuilder().
+		WithUtxoById(func(common.TransactionInput) (common.Utxo, error) {
+			return common.Utxo{}, lookupErr
+		}).
+		Build()
+	tx := conwayTxWithInputs(nil, []shelley.ShelleyTransactionInput{ref})
+
+	_, err := common.ConsumedReferenceScriptSize(tx, ls)
+	require.ErrorIs(t, err, lookupErr)
+	require.ErrorIs(t, err, common.ErrReferenceInputResolution)
+	var resolveErr common.ReferenceInputResolutionError
+	require.ErrorAs(t, err, &resolveErr)
+	require.Equal(t, ref.String(), resolveErr.Input.String())
+}
