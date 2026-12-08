@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -35,7 +36,11 @@ type DijkstraProposalProcedure struct {
 	PPAnchor        common.GovAnchor
 }
 
-func (p *DijkstraProposalProcedure) UnmarshalCBOR(cborData []byte) error {
+func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	if err := common.ValidateCBORArrayLength(
 		cborData,
 		4,
@@ -98,7 +103,11 @@ func (g DijkstraGovAction) ToPlutusData() data.PlutusData {
 	return g.Action.ToPlutusData()
 }
 
-func (g *DijkstraGovAction) UnmarshalCBOR(cborData []byte) error {
+func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	actionType, err := cbor.DecodeIdFromList(cborData)
 	if err != nil {
 		return err
@@ -177,6 +186,41 @@ type DijkstraParameterChangeGovAction struct {
 }
 
 var _ common.ParameterChangeGovAction = (*DijkstraParameterChangeGovAction)(nil)
+
+func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(cborData []byte) error {
+	if err := common.ValidateCBORArrayLength(
+		cborData,
+		4,
+		"parameter change governance action",
+	); err != nil {
+		return err
+	}
+	fields := make([]cbor.RawMessage, 4)
+	if _, err := cbor.Decode(cborData, &fields); err != nil {
+		return err
+	}
+	if len(fields[1]) == 1 && fields[1][0] == 0xf7 {
+		return errors.New(
+			"parameter change previous action ID cannot be CBOR undefined",
+		)
+	}
+	// A []byte destination reads an indefinite-length byte string and any
+	// length, so the policy hash is checked on the wire.
+	if err := common.ValidateNullOrFixedLengthByteStringCBOR(
+		fields[3],
+		common.Blake2b224Size,
+		"parameter change policy hash",
+	); err != nil {
+		return err
+	}
+	type tDijkstraParameterChangeGovAction DijkstraParameterChangeGovAction
+	var decoded tDijkstraParameterChangeGovAction
+	if _, err := cbor.Decode(cborData, &decoded); err != nil {
+		return err
+	}
+	*a = DijkstraParameterChangeGovAction(decoded)
+	return nil
+}
 
 func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
 	actionId := data.NewConstr(1)

@@ -1,0 +1,72 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dijkstra
+
+import (
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/stretchr/testify/require"
+)
+
+// The decoders scan their input for indefinite-length containers before
+// decoding, so these inputs have none and measure the cost of that scan.
+func BenchmarkDijkstraBlockDecodeDefinite(b *testing.B) {
+	for _, fixture := range musashiCertRbFixtures {
+		blockCbor := mustLoadCertRb(b, fixture.file)
+		b.Run(fixture.file, func(b *testing.B) {
+			b.SetBytes(int64(len(blockCbor)))
+			b.ReportAllocs()
+			for b.Loop() {
+				_, err := NewDijkstraBlockFromCbor(
+					blockCbor,
+					common.VerifyConfig{SkipBodyHashValidation: true},
+				)
+				require.NoError(b, err)
+			}
+		})
+	}
+}
+
+func BenchmarkDijkstraHeaderDecodeDefinite(b *testing.B) {
+	blockCbor := mustLoadCertRb(b, musashiCertRbFixtures[0].file)
+	var top []cbor.RawMessage
+	_, err := cbor.Decode(blockCbor, &top)
+	require.NoError(b, err)
+	b.SetBytes(int64(len(top[0])))
+	b.ReportAllocs()
+	for b.Loop() {
+		var header DijkstraBlockHeader
+		require.NoError(b, header.UnmarshalCBOR(top[0]))
+	}
+}
+
+func mustLoadCertRb(b *testing.B, file string) []byte {
+	b.Helper()
+	hexData, err := os.ReadFile(filepath.Join("testdata", file))
+	require.NoError(b, err)
+	wrapped, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(b, err)
+	var wrapper []cbor.RawMessage
+	_, err = cbor.DecodeExact(wrapped, &wrapper)
+	require.NoError(b, err)
+	require.Len(b, wrapper, 2)
+	return wrapper[1]
+}

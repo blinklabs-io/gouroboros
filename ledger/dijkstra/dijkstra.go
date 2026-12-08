@@ -604,10 +604,26 @@ func (h *DijkstraBlockHeader) hashInput() []byte {
 // DijkstraNet, where the Praos header is unchanged) or exactly 12 fields (the
 // ouroboros-leios prototype's Leios header extension). 11-field bodies and
 // bodies with other trailing extensions are rejected.
-func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
+func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	var top []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &top); err != nil {
 		return err
+	}
+	// The body's KES signature covers the wire encoding, which differs from
+	// the decoded copy when the header used indefinite-length items.
+	wireTop := top
+	if len(cborData) > 0 && &cborData[0] != &wireCbor[0] {
+		wireTop = nil
+		if _, err := cbor.Decode(wireCbor, &wireTop); err != nil {
+			return err
+		}
+		if len(wireTop) != len(top) {
+			return errors.New("unexpected Dijkstra block header")
+		}
 	}
 	if len(top) != 2 {
 		return fmt.Errorf(
@@ -647,7 +663,7 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	// fields. The body's stored CBOR must remain the ORIGINAL body bytes,
 	// because KES signature verification is computed over the original
 	// header-body encoding -- see ledger.extractOriginalBodyCbor.
-	body.SetCbor([]byte(top[0]))
+	body.SetCbor([]byte(wireTop[0]))
 	var signature []byte
 	if _, err := cbor.Decode(top[1], &signature); err != nil {
 		return err
@@ -658,7 +674,7 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	if len(bodyElems) == dijkstraHeaderBodyFieldCount {
 		h.LeiosHeaderExtension = bodyElems[babbageHeaderBodyFieldCount:]
 	}
-	h.SetCbor(cborData)
+	h.SetCbor(wireCbor)
 	h.ShareWithinCbor()
 	return nil
 }
@@ -830,7 +846,11 @@ type DijkstraTransactionOutput struct {
 	Output common.TransactionOutput
 }
 
-func (o *DijkstraTransactionOutput) UnmarshalCBOR(cborData []byte) error {
+func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	if len(cborData) == 0 {
 		return errors.New("empty Dijkstra transaction output")
 	}
@@ -878,7 +898,7 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 	if err := checkMultiAssetEncoding(o.Output.Assets()); err != nil {
 		return err
 	}
-	o.SetCborReference(cborData)
+	o.SetCborReference(wireCbor)
 	return nil
 }
 
@@ -934,8 +954,12 @@ type DijkstraGuards struct {
 	Credentials []common.Credential
 }
 
-func (g *DijkstraGuards) UnmarshalCBOR(cborData []byte) error {
-	g.SetCbor(cborData)
+func (g *DijkstraGuards) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
+	g.SetCbor(wireCbor)
 	var credentials cbor.SetType[common.Credential]
 	if _, err := cbor.Decode(cborData, &credentials); err == nil {
 		if err := credentials.CheckForDuplicatesAlways(); err != nil {
@@ -1365,7 +1389,11 @@ type DijkstraTransactionBody struct {
 	TxStartingBalanceIntervals DijkstraAccountBalanceIntervals               `cbor:"27,keyasint,omitempty"`
 }
 
-func (b *DijkstraTransactionBody) UnmarshalCBOR(cborData []byte) error {
+func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	if err != nil {
+		return err
+	}
 	type tDijkstraTransactionBody DijkstraTransactionBody
 	var tmp tDijkstraTransactionBody
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
@@ -1464,7 +1492,7 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return err
 	}
-	b.SetCborReference(cborData)
+	b.SetCborReference(wireCbor)
 	return nil
 }
 
@@ -1810,7 +1838,11 @@ type DijkstraSubTransactionBody struct {
 	TxAccountBalanceIntervals DijkstraAccountBalanceIntervals               `cbor:"26,keyasint,omitempty"`
 }
 
-func (b *DijkstraSubTransactionBody) UnmarshalCBOR(cborData []byte) error {
+func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	if err != nil {
+		return err
+	}
 	type tDijkstraSubTransactionBody DijkstraSubTransactionBody
 	var tmp tDijkstraSubTransactionBody
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
@@ -1865,7 +1897,7 @@ func (b *DijkstraSubTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return err
 	}
-	b.SetCborReference(cborData)
+	b.SetCborReference(wireCbor)
 	return nil
 }
 
@@ -2035,7 +2067,11 @@ type DijkstraRedeemers struct {
 	Redeemers map[common.RedeemerKey]common.RedeemerValue
 }
 
-func (r *DijkstraRedeemers) UnmarshalCBOR(cborData []byte) error {
+func (r *DijkstraRedeemers) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor, redeemersOpaquePaths...)
+	if err != nil {
+		return err
+	}
 	if len(cborData) == 0 ||
 		(cborData[0]&cbor.CborTypeMask) != cbor.CborTypeMap {
 		return errors.New("dijkstra redeemers must use map encoding")
@@ -2048,7 +2084,7 @@ func (r *DijkstraRedeemers) UnmarshalCBOR(cborData []byte) error {
 		return errors.New("dijkstra redeemers must not be empty")
 	}
 	r.Redeemers = redeemers
-	r.SetCbor(cborData)
+	r.SetCbor(wireCbor)
 	return nil
 }
 
@@ -2121,7 +2157,11 @@ func (w DijkstraTransactionWitnessSet) MarshalCBOR() ([]byte, error) {
 	return cbor.Encode(tDijkstraTransactionWitnessSet(w))
 }
 
-func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
+func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor, witnessSetOpaquePaths...)
+	if err != nil {
+		return err
+	}
 	if err := cbor.ValidateMapFields(
 		cborData,
 		[]uint64{},
@@ -2171,7 +2211,7 @@ func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 		}
 	}
 	*w = DijkstraTransactionWitnessSet(tmp)
-	w.SetCbor(cborData)
+	w.SetCbor(wireCbor)
 	return nil
 }
 

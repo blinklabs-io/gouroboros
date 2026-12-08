@@ -1,0 +1,510 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dijkstra
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/blinklabs-io/gouroboros/cbor"
+)
+
+const (
+	// anyPathElement matches any array index or map key in an opaque path.
+	anyPathElement = -1
+	// mapKeyPathElement stands for a map key, which is never opaque.
+	mapKeyPathElement = -2
+	// maxPathElement caps an array index or map key stored in a path.
+	maxPathElement = 1 << 30
+)
+
+// Paths of the items each decoder leaves to the type that retains them. A
+// type that keeps its own wire bytes, or whose bytes are hashed, normalizes
+// its input itself, so its parent hands it the original encoding.
+var (
+	bodyOpaquePaths = [][]int{
+		// Outputs, collateral return, guards and sub-transactions.
+		{1},
+		{14},
+		{16},
+		{23},
+		// Required top-level guard datums are Plutus data.
+		{24, anyPathElement},
+	}
+	witnessSetOpaquePaths = [][]int{
+		// Native scripts, Plutus data and redeemers.
+		{1}, {4}, {5},
+	}
+	// Redeemer data is Plutus data.
+	redeemersOpaquePaths = [][]int{{anyPathElement, 0}}
+)
+
+// errIndefiniteFound stops the scan pass at the first indefinite-length item.
+var errIndefiniteFound = errors.New("indefinite-length item found")
+
+// DefiniteLengthContainers returns raw with every indefinite-length array and
+// map rewritten to its definite-length encoding, for decoding a standalone
+// value, such as a certificate or a governance action id, under Dijkstra
+// rules. The reference ledger reads these containers in either form from
+// protocol version 12, while the shared decoders of the earlier eras accept
+// only the definite form. Byte and text strings are left as written, because
+// the reference reads only definite ones; an indefinite string reaches the
+// decoder unchanged. raw is returned as is when it holds no indefinite
+// container.
+//
+// The result is for decoding only. A value whose hash covers its encoding
+// must keep the original bytes; the Dijkstra block, header, transaction and
+// witness decoders do this themselves.
+func DefiniteLengthContainers(raw []byte) ([]byte, error) {
+	return definiteLengthForm(raw)
+}
+
+// definiteLengthForm returns raw with every indefinite-length array and map
+// rewritten to its definite-length encoding. The reference ledger reads
+// these containers in either form from protocol version 12, while this
+// package's shared decoders accept only the definite form, so a Dijkstra
+// decoder normalizes its input once and decodes the result. Byte and text
+// strings are left as written: the reference accepts only definite ones. raw
+// is returned as is when it holds no indefinite-length container.
+//
+// The result is for decoding only: a value that is hashed or re-encoded from
+// its wire bytes must keep the original encoding.
+//
+// Items at the given paths are copied verbatim. A path lists the array
+// indexes and map keys (unsigned integers only) leading to an item, with
+// anyPathElement matching any one element. Items whose own encoding is hashed
+// or retained, such as Plutus data and native scripts, are listed as opaque.
+//
+// Input that is malformed before its first indefinite-length container is
+// returned unchanged so the caller's decoder reports it.
+func definiteLengthForm(raw []byte, opaque ...[]int) ([]byte, error) {
+	if !hasIndefiniteContainer(raw) {
+		return raw, nil
+	}
+	scan := &definiteWalker{opaque: opaque}
+	if _, err := scan.walk(raw, 0, nil, 0); !errors.Is(
+		err,
+		errIndefiniteFound,
+	) {
+		return raw, nil
+	}
+	rewrite := &definiteWalker{opaque: opaque}
+	out := make([]byte, 0, len(raw))
+	end, err := rewrite.walk(raw, 0, &out, 0)
+	if err != nil {
+		return nil, err
+	}
+	if end != len(raw) {
+		return nil, errors.New("trailing data after CBOR item")
+	}
+	return out, nil
+}
+
+type definiteWalker struct {
+	opaque [][]int
+	path   []int
+}
+
+// walk reads the item at raw[off:] and, when out is not nil, appends its
+// definite-length form. Without out it only looks for an indefinite-length
+// item. It returns the offset just past the item.
+func (n *definiteWalker) walk(
+	raw []byte,
+	off int,
+	out *[]byte,
+	depth int,
+) (int, error) {
+	if depth > cbor.MaxNestedLevels {
+		return 0, errors.New("CBOR nesting exceeds the decoder limit")
+	}
+	major, info, arg, headLen, err := readCBORHead(raw, off)
+	if err != nil {
+		return 0, err
+	}
+	indefinite := info == 31
+	switch major {
+	case 0, 1, 7:
+		if indefinite {
+			return 0, errors.New("unexpected indefinite or break head")
+		}
+		return n.copyRange(raw, off, off+headLen, out)
+	case 6:
+		if indefinite {
+			return 0, errors.New("invalid indefinite tag head")
+		}
+		if out != nil {
+			*out = append(*out, raw[off:off+headLen]...)
+		}
+		return n.walk(raw, off+headLen, out, depth+1)
+	case 2, 3:
+		return n.walkString(raw, off, arg, headLen, indefinite, out)
+	default:
+		return n.walkContainer(
+			raw,
+			off,
+			major,
+			arg,
+			headLen,
+			indefinite,
+			out,
+			depth,
+		)
+	}
+}
+
+func (n *definiteWalker) copyRange(
+	raw []byte,
+	start, end int,
+	out *[]byte,
+) (int, error) {
+	if out != nil {
+		*out = append(*out, raw[start:end]...)
+	}
+	return end, nil
+}
+
+func (n *definiteWalker) walkString(
+	raw []byte,
+	off int,
+	arg uint64,
+	headLen int,
+	indefinite bool,
+	out *[]byte,
+) (int, error) {
+	if !indefinite {
+		end, err := stringEnd(raw, off+headLen, arg)
+		if err != nil {
+			return 0, err
+		}
+		return n.copyRange(raw, off, end, out)
+	}
+	// The reference decodes byte and text strings in definite form only, so
+	// an indefinite one stays as written for the decoder to refuse.
+	end, err := skipCBORItem(raw, off)
+	if err != nil {
+		return 0, err
+	}
+	return n.copyRange(raw, off, end, out)
+}
+
+func (n *definiteWalker) walkContainer(
+	raw []byte,
+	off int,
+	major byte,
+	arg uint64,
+	headLen int,
+	indefinite bool,
+	out *[]byte,
+	depth int,
+) (int, error) {
+	if indefinite && out == nil {
+		return 0, errIndefiniteFound
+	}
+	pos := off + headLen
+	headPos := 0
+	switch {
+	case indefinite:
+		headPos = len(*out)
+		*out = append(*out, 0)
+	case out != nil:
+		*out = append(*out, raw[off:pos]...)
+	}
+	count := uint64(0)
+	for {
+		if indefinite {
+			if pos >= len(raw) {
+				return 0, errors.New("unterminated indefinite container")
+			}
+			if raw[pos] == 0xff {
+				pos++
+				break
+			}
+		} else if count == arg {
+			break
+		}
+		var err error
+		if major == 5 {
+			pos, err = n.walkPair(raw, pos, out, depth)
+		} else {
+			pos, err = n.walkElement(raw, pos, int(min(count, maxPathElement)), out, depth)
+		}
+		if err != nil {
+			return 0, err
+		}
+		count++
+	}
+	if indefinite {
+		*out = patchCBORHead(*out, headPos, major, count)
+	}
+	return pos, nil
+}
+
+// walkElement reads an item at the path element and copies it as is when the
+// resulting path is opaque.
+func (n *definiteWalker) walkElement(
+	raw []byte,
+	pos int,
+	element int,
+	out *[]byte,
+	depth int,
+) (int, error) {
+	n.path = append(n.path, element)
+	defer func() { n.path = n.path[:len(n.path)-1] }()
+	if n.isOpaque() {
+		end, err := skipCBORItem(raw, pos)
+		if err != nil {
+			return 0, err
+		}
+		return n.copyRange(raw, pos, end, out)
+	}
+	return n.walk(raw, pos, out, depth+1)
+}
+
+// walkPair reads one map entry. Only the value can be opaque.
+func (n *definiteWalker) walkPair(
+	raw []byte,
+	pos int,
+	out *[]byte,
+	depth int,
+) (int, error) {
+	keyMajor, _, keyArg, _, err := readCBORHead(raw, pos)
+	if err != nil {
+		return 0, err
+	}
+	element := anyPathElement
+	if keyMajor == 0 {
+		element = int(min(keyArg, maxPathElement))
+	}
+	valuePos, err := n.walkElement(raw, pos, mapKeyPathElement, out, depth)
+	if err != nil {
+		return 0, err
+	}
+	return n.walkElement(raw, valuePos, element, out, depth)
+}
+
+func (n *definiteWalker) isOpaque() bool {
+	for _, pattern := range n.opaque {
+		if n.matches(pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+func (n *definiteWalker) matches(pattern []int) bool {
+	if len(pattern) != len(n.path) {
+		return false
+	}
+	for i, element := range pattern {
+		if n.path[i] == mapKeyPathElement ||
+			(element != anyPathElement && element != n.path[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// readCBORHead decodes the item head at raw[off:]. For an indefinite-length
+// head, info is 31 and arg is zero.
+func readCBORHead(
+	raw []byte,
+	off int,
+) (major, info byte, arg uint64, headLen int, err error) {
+	if off >= len(raw) {
+		return 0, 0, 0, 0, errors.New("truncated CBOR item")
+	}
+	major = raw[off] >> 5
+	info = raw[off] & 0x1f
+	headLen = 1
+	switch {
+	case info < 24:
+		arg = uint64(info)
+	case info <= 27:
+		size := 1 << (info - 24)
+		if off+1+size > len(raw) {
+			return 0, 0, 0, 0, errors.New("truncated CBOR head")
+		}
+		for _, b := range raw[off+1 : off+1+size] {
+			arg = arg<<8 | uint64(b)
+		}
+		headLen += size
+	case info == 31:
+	default:
+		return 0, 0, 0, 0, fmt.Errorf(
+			"invalid CBOR additional information %d",
+			info,
+		)
+	}
+	return major, info, arg, headLen, nil
+}
+
+func stringEnd(raw []byte, start int, length uint64) (int, error) {
+	if length > uint64(len(raw)-start) { //nolint:gosec // start <= len(raw)
+		return 0, errors.New("CBOR string exceeds data")
+	}
+	return start + int(length), nil // #nosec G115 -- bounded above
+}
+
+func appendCBORHead(dst []byte, major byte, arg uint64) []byte {
+	m := major << 5
+	switch {
+	case arg < 24:
+		return append(dst, m|byte(arg)) //nolint:gosec // below 24
+	case arg <= math.MaxUint8:
+		return append(dst, m|24, byte(arg)) //nolint:gosec // fits a byte
+	case arg <= math.MaxUint16:
+		return binary.BigEndian.AppendUint16(
+			append(dst, m|25),
+			uint16(arg), //nolint:gosec // fits 16 bits
+		)
+	case arg <= math.MaxUint32:
+		return binary.BigEndian.AppendUint32(
+			append(dst, m|26),
+			uint32(arg), //nolint:gosec // fits 32 bits
+		)
+	default:
+		return binary.BigEndian.AppendUint64(append(dst, m|27), arg)
+	}
+}
+
+// patchCBORHead replaces the single placeholder byte at headPos with the
+// definite head for count items (pairs for a map), shifting the items already
+// written when the head needs more than one byte.
+func patchCBORHead(dst []byte, headPos int, major byte, count uint64) []byte {
+	head := appendCBORHead(nil, major, count)
+	if len(head) == 1 {
+		dst[headPos] = head[0]
+		return dst
+	}
+	extra := len(head) - 1
+	dst = append(dst, make([]byte, extra)...)
+	copy(dst[headPos+len(head):], dst[headPos+1:len(dst)-extra])
+	copy(dst[headPos:], head)
+	return dst
+}
+
+// skipCBORItem returns the offset just past the item at raw[off:] without
+// interpreting it.
+func skipCBORItem(raw []byte, off int) (int, error) {
+	// Each frame holds the items still owed by an open container, or -1 for
+	// an indefinite one that ends at its break.
+	var frames []int
+	pos := off
+	for {
+		if pos >= len(raw) {
+			return 0, errors.New("truncated CBOR item")
+		}
+		completed := true
+		if raw[pos] == 0xff {
+			if len(frames) == 0 || frames[len(frames)-1] != -1 {
+				return 0, errors.New("unexpected CBOR break")
+			}
+			frames = frames[:len(frames)-1]
+			pos++
+		} else {
+			major, info, arg, headLen, err := readCBORHead(raw, pos)
+			if err != nil {
+				return 0, err
+			}
+			pos += headLen
+			switch {
+			case major == 6:
+				frames = append(frames, 1)
+				completed = false
+			case major <= 1 || major == 7:
+			case info == 31:
+				frames = append(frames, -1)
+				completed = false
+			case major == 2 || major == 3:
+				end, err := stringEnd(raw, pos, arg)
+				if err != nil {
+					return 0, err
+				}
+				pos = end
+			default:
+				items := arg
+				if major == 5 {
+					items *= 2
+				}
+				if items > uint64(len(raw)-pos) { //nolint:gosec // pos <= len(raw)
+					return 0, errors.New("CBOR container exceeds data")
+				}
+				if items > 0 {
+					frames = append(frames, int(items)) // #nosec G115 -- bounded above
+					completed = false
+				}
+			}
+		}
+		for completed {
+			if len(frames) == 0 {
+				return pos, nil
+			}
+			top := len(frames) - 1
+			if frames[top] == -1 {
+				break
+			}
+			frames[top]--
+			if frames[top] > 0 {
+				break
+			}
+			frames = frames[:top]
+		}
+	}
+}
+
+// hasIndefiniteContainer reports whether raw holds an indefinite-length array
+// or map anywhere, ignoring the opaque paths. Every item of a CBOR value
+// follows its parent head in order, so one pass over the heads, skipping
+// string contents, finds one without tracking nesting. It returns false for
+// input it cannot read to the end, which the decoder then reports.
+func hasIndefiniteContainer(raw []byte) bool {
+	for pos := 0; pos < len(raw); {
+		head := raw[pos]
+		pos++
+		major, info := head>>5, head&0x1f
+		var arg uint64
+		switch {
+		case head == 0xff:
+			continue
+		case info < 24:
+			arg = uint64(info)
+		case info < 28:
+			size := 1 << (info - 24)
+			if size > len(raw)-pos {
+				return false
+			}
+			for _, b := range raw[pos : pos+size] {
+				arg = arg<<8 | uint64(b)
+			}
+			pos += size
+		case info == 31:
+			if major == 4 || major == 5 {
+				return true
+			}
+			continue
+		default:
+			return false
+		}
+		if major == 2 || major == 3 {
+			if arg > uint64(len(raw)-pos) { //nolint:gosec // pos <= len(raw)
+				return false
+			}
+			pos += int(arg) // #nosec G115 -- bounded above
+		}
+	}
+	return false
+}
