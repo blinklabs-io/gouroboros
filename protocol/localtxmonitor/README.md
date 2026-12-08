@@ -174,7 +174,7 @@ returned.
 
 | Measure | Size | Capacity |
 |---------|------|----------|
-| `transaction_bytes` | `len(TxAndEraId.Tx)` | capacity returned by `GetMempoolFunc` |
+| `transaction_bytes` | ledger size of `TxAndEraId.Tx` plus 4, as for `GetSizes` | capacity returned by `GetMempoolFunc` |
 | `ex_units_memory` | `TxAndEraId.ExUnitsMemory` | `MempoolCapacity.ExUnitsMemory` |
 | `ex_units_steps` | `TxAndEraId.ExUnitsSteps` | `MempoolCapacity.ExUnitsSteps` |
 | `reference_scripts_bytes` | `TxAndEraId.ReferenceScriptsBytes` | `MempoolCapacity.ReferenceScriptsBytes` |
