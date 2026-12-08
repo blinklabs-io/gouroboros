@@ -1,0 +1,165 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dijkstra
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/babbage"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
+)
+
+// dijkstraVrfOutputSize is the VRF output length in vrf_cert.
+const dijkstraVrfOutputSize = 64
+
+// DijkstraEbAnnouncement is the eb_announcement a ranking block carries in its
+// header body:
+//
+//	eb_announcement = [eb_hash : hash32, eb_size : uint .size 4]
+type DijkstraEbAnnouncement struct {
+	cbor.DecodeStoreCbor
+	EbHash common.Blake2b256
+	EbSize uint32
+}
+
+func (a *DijkstraEbAnnouncement) UnmarshalCBOR(data []byte) error {
+	var pair []cbor.RawMessage
+	if _, err := cbor.Decode(data, &pair); err != nil {
+		return fmt.Errorf("decode eb_announcement: %w", err)
+	}
+	if len(pair) != 2 {
+		return fmt.Errorf(
+			"invalid eb_announcement: expected 2 elements, got %d",
+			len(pair),
+		)
+	}
+	var hashBytes []byte
+	if _, err := cbor.Decode(pair[0], &hashBytes); err != nil {
+		return fmt.Errorf("invalid eb_hash: %w", err)
+	}
+	if len(hashBytes) != common.Blake2b256Size {
+		return fmt.Errorf(
+			"invalid eb_hash: expected %d bytes, got %d",
+			common.Blake2b256Size,
+			len(hashBytes),
+		)
+	}
+	var size uint64
+	if _, err := cbor.Decode(pair[1], &size); err != nil {
+		return fmt.Errorf("invalid eb_size: %w", err)
+	}
+	if size > maxLeiosAnnouncedEbSize {
+		return fmt.Errorf("invalid eb_size: %d exceeds uint32", size)
+	}
+	a.EbHash = common.NewBlake2b256(hashBytes)
+	a.EbSize = uint32(size) // #nosec G115 -- bounded above
+	a.SetCbor(data)
+	return nil
+}
+
+func (a DijkstraEbAnnouncement) MarshalCBOR() ([]byte, error) {
+	if raw := a.Cbor(); raw != nil {
+		return raw, nil
+	}
+	return cbor.Encode([]any{a.EbHash[:], a.EbSize})
+}
+
+// DijkstraBlockHeaderBody is the twelve-field Dijkstra header_body: the ten
+// Babbage fields followed by block_body_contains_leios_cert and
+// eb_announcement. The decoded bytes are retained because the KES signature
+// covers them.
+type DijkstraBlockHeaderBody struct {
+	babbage.BabbageBlockHeaderBody
+	LeiosCertified bool
+	// EbAnnouncement is nil when the field is CBOR null.
+	EbAnnouncement *DijkstraEbAnnouncement
+}
+
+func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
+	var fields []cbor.RawMessage
+	if _, err := cbor.Decode(data, &fields); err != nil {
+		return err
+	}
+	if len(fields) != dijkstraHeaderBodyFieldCount {
+		return fmt.Errorf(
+			"unexpected Dijkstra block header body: expected %d fields, got %d",
+			dijkstraHeaderBodyFieldCount,
+			len(fields),
+		)
+	}
+	extension := fields[babbageHeaderBodyFieldCount:]
+	if err := validateLeiosHeaderExtension(extension); err != nil {
+		return err
+	}
+	praosCbor, err := cbor.Encode(fields[:babbageHeaderBodyFieldCount])
+	if err != nil {
+		return err
+	}
+	var praos babbage.BabbageBlockHeaderBody
+	if _, err := cbor.Decode(praosCbor, &praos); err != nil {
+		return err
+	}
+	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
+	// only the proof.
+	if len(praos.VrfResult.Output) != dijkstraVrfOutputSize {
+		return fmt.Errorf(
+			"vrf output must be %d bytes, got %d",
+			dijkstraVrfOutputSize,
+			len(praos.VrfResult.Output),
+		)
+	}
+	var announcement *DijkstraEbAnnouncement
+	if !isCborNull(extension[1]) {
+		announcement = &DijkstraEbAnnouncement{}
+		if err := announcement.UnmarshalCBOR(extension[1]); err != nil {
+			return err
+		}
+	}
+	// The signature covers the original twelve-field bytes, not the ten-field
+	// re-encoding the Babbage decoder saw.
+	praos.SetCbor(data)
+	b.BabbageBlockHeaderBody = praos
+	b.LeiosCertified = extension[0][0] == 0xf5
+	b.EbAnnouncement = announcement
+	return nil
+}
+
+func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {
+	if raw := b.Cbor(); raw != nil {
+		return raw, nil
+	}
+	praosCbor, err := cbor.Encode(&b.BabbageBlockHeaderBody)
+	if err != nil {
+		return nil, err
+	}
+	var fields []cbor.RawMessage
+	if _, err := cbor.Decode(praosCbor, &fields); err != nil {
+		return nil, err
+	}
+	if len(fields) != babbageHeaderBodyFieldCount {
+		return nil, errors.New("unexpected Babbage block header body shape")
+	}
+	out := make([]any, 0, dijkstraHeaderBodyFieldCount)
+	for _, field := range fields {
+		out = append(out, field)
+	}
+	out = append(out, b.LeiosCertified)
+	if b.EbAnnouncement != nil {
+		return cbor.Encode(append(out, b.EbAnnouncement))
+	}
+	return cbor.Encode(append(out, nil))
+}

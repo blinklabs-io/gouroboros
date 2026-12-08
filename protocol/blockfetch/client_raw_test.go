@@ -53,9 +53,8 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 	require.NoError(t, err)
 	raw, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
 	require.NoError(t, err)
-	// The captured block uses the pre-respin Dijkstra body. Current consensus
-	// decoding rejects it, but raw callbacks retain the current header point so
-	// archive tooling can still inspect the original bytes.
+	// Raw callbacks retain the header point so archive tooling can inspect
+	// the original bytes of a block the Conway-tagged decode cannot read.
 	var blockParts []cbor.RawMessage
 	_, err = cbor.Decode(raw, &blockParts)
 	require.NoError(t, err)
@@ -69,7 +68,7 @@ func musashiBlockFixture(t *testing.T) ([]byte, pcommon.Point) {
 		t.Fatal("Dijkstra header decoded as nil")
 	}
 	_, err = dijkstra.NewDijkstraBlockFromCbor(raw)
-	require.ErrorContains(t, err, "expected 3 components")
+	require.NoError(t, err)
 	// Guard the premise of every test below: if the generic Conway decoder
 	// ever learns this layout, these tests stop exercising the gap they were
 	// written for and must be revisited rather than silently passing.
