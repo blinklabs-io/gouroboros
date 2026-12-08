@@ -143,6 +143,9 @@ type LedgerEffectLevel struct {
 type DirectDeposit struct {
 	Credential Credential
 	Amount     uint64
+	// Assets is the CIP-0159 Phase 2 native-asset portion of the deposit,
+	// nil when the deposit is ADA-only (Phase 1 compatible).
+	Assets *MultiAsset[MultiAssetTypeOutput]
 }
 
 // LeveledTransaction is implemented by a transaction whose effects apply in

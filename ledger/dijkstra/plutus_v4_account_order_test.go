@@ -113,7 +113,7 @@ func TestDijkstraDirectDepositsV4FollowAccountAddressOrder(t *testing.T) {
 			deposits := DijkstraDirectDeposits{}
 			// Insert in reverse so map construction order cannot help.
 			for i := len(tc.accounts) - 1; i >= 0; i-- {
-				deposits[tc.accounts[i].key(t)] = uint64(i + 1)
+				deposits[tc.accounts[i].key(t)] = NewDijkstraCoinValue(uint64(i + 1))
 			}
 			body := &DijkstraTransactionBody{TxDirectDeposits: deposits}
 			directDeposits, _, _, _, err := dijkstraBodyFieldsV4(body)
@@ -130,7 +130,7 @@ func TestDijkstraDirectDepositsV4FollowAccountAddressOrder(t *testing.T) {
 					k.Fields()[0],
 					bytes.Repeat([]byte{account.hash}, common.AddressHashSize),
 				)
-				requireDijkstraV4Integer(t, dataMap.Pairs()[i][1], int64(i+1))
+				requireDijkstraV4AdaValue(t, dataMap.Pairs()[i][1], int64(i+1))
 			}
 		})
 	}
@@ -218,8 +218,8 @@ func TestDijkstraAccountMapsV4AssocMapToList(t *testing.T) {
 			fieldIndex: 8,
 			body: DijkstraTransactionBody{
 				TxDirectDeposits: DijkstraDirectDeposits{
-					keyAccount.key(t):    2,
-					scriptAccount.key(t): 1,
+					keyAccount.key(t):    NewDijkstraCoinValue(2),
+					scriptAccount.key(t): NewDijkstraCoinValue(1),
 				},
 			},
 		},

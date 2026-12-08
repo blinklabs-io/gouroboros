@@ -77,7 +77,7 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 		{
 			name: "direct deposits",
 			body: DijkstraTransactionBody{
-				TxDirectDeposits: DijkstraDirectDeposits{account: 50},
+				TxDirectDeposits: DijkstraDirectDeposits{account: NewDijkstraCoinValue(50)},
 			},
 			feature: "direct deposits",
 		},
@@ -159,7 +159,7 @@ func TestDijkstraPlutusV1ToV3CheckThroughWrappers(t *testing.T) {
 	tx := &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
 			TxDirectDeposits: DijkstraDirectDeposits{
-				cbor.NewByteString(bytes.Repeat([]byte{0x01}, 29)): 50,
+				cbor.NewByteString(bytes.Repeat([]byte{0x01}, 29)): NewDijkstraCoinValue(50),
 			},
 		},
 		TxIsValid: true,
@@ -194,7 +194,7 @@ func TestDijkstraEvaluationRejectsUnsupportedFieldsForPlutusV1ToV3(
 	deposits := DijkstraDirectDeposits{
 		cbor.NewByteString(
 			append([]byte{0xe0}, bytes.Repeat([]byte{0x01}, 28)...),
-		): 50,
+		): NewDijkstraCoinValue(50),
 	}
 
 	for name, version := range map[string][3]uint32{

@@ -53,6 +53,9 @@ const (
 	CertificateTypeRegistrationDrep                CertificateType = 16
 	CertificateTypeDeregistrationDrep              CertificateType = 17
 	CertificateTypeUpdateDrep                      CertificateType = 18
+	// CertificateTypeStakeCredentialAdjustWhitelist is CIP-0159 Phase 2's
+	// stake_credential_adjust_whitelist certificate.
+	CertificateTypeStakeCredentialAdjustWhitelist CertificateType = 19
 )
 
 type CertificateWrapper struct {
@@ -127,6 +130,8 @@ func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 		tmpCert = &DeregistrationDrepCertificate{}
 	case CertificateTypeUpdateDrep:
 		tmpCert = &UpdateDrepCertificate{}
+	case CertificateTypeStakeCredentialAdjustWhitelist:
+		tmpCert = &StakeCredentialAdjustWhitelistCertificate{}
 	default:
 		return fmt.Errorf("unknown certificate type: %d", certType)
 	}
@@ -2871,5 +2876,150 @@ func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 }
 
 func (c UpdateDrepCertificate) Type() uint {
+	return c.CertType
+}
+
+// StakeCredentialAdjustWhitelistCertificate is CIP-0159 Phase 2's idempotent
+// insert/remove operation on an account's native-asset whitelist:
+//
+//	stake_credential_adjust_whitelist =
+//	  (19, stake_credential, delta_coin, add_to_whitelist, remove_from_whitelist)
+//
+// DeltaCoin is the signed change to the account's total protocol deposit:
+// positive when the whitelist grows, negative when it shrinks. AddToWhitelist
+// and RemoveFromWhitelist must not share a policy/asset entry, since CIP-0159
+// requires the certificate's two sets to be disjoint. Removing an asset also
+// requires withdrawing all of that asset's account balance in the same
+// transaction, and the protocol deposit implied by DeltaCoin, but both are
+// ledger-state invariants this wire type does not enforce; they belong in the
+// validation rule that applies the certificate against account state.
+//
+// NOTE: CIP-0159 does not specify what the add/remove multiasset quantities
+// mean, only that the certificate initializes or removes whitelist entries.
+// This follows the same multiasset<uint> shape cardano-ledger uses for
+// output values, since whitelist membership only tests presence, not
+// quantity; this may need to change once a reference implementation exists.
+type StakeCredentialAdjustWhitelistCertificate struct {
+	cbor.StructAsArray
+	cbor.DecodeStoreCbor
+	CertType            uint
+	StakeCredential     Credential
+	DeltaCoin           *big.Int
+	AddToWhitelist      *MultiAsset[MultiAssetTypeOutput]
+	RemoveFromWhitelist *MultiAsset[MultiAssetTypeOutput]
+}
+
+func (c StakeCredentialAdjustWhitelistCertificate) isCertificate() {}
+
+// UnmarshalCBOR decodes the certificate and enforces the wire-level
+// invariants CIP-0159 states directly on the certificate shape: a present
+// delta_coin, structurally valid (non-empty, non-duplicate, non-zero,
+// uint64-range) add/remove multiasset sets, and a disjoint add/remove pair.
+func (c *StakeCredentialAdjustWhitelistCertificate) UnmarshalCBOR(
+	cborData []byte,
+) error {
+	if err := ValidateCBORArrayLength(
+		cborData,
+		5,
+		"stake credential adjust whitelist certificate",
+	); err != nil {
+		return err
+	}
+	type tStakeCredentialAdjustWhitelistCertificate StakeCredentialAdjustWhitelistCertificate
+	var tmp tStakeCredentialAdjustWhitelistCertificate
+	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+		return err
+	}
+	if tmp.DeltaCoin == nil {
+		return errors.New(
+			"stake credential adjust whitelist certificate delta coin must not be nil",
+		)
+	}
+	if err := validateWhitelistAdjustmentSet(
+		tmp.AddToWhitelist,
+		"add to whitelist",
+	); err != nil {
+		return err
+	}
+	if err := validateWhitelistAdjustmentSet(
+		tmp.RemoveFromWhitelist,
+		"remove from whitelist",
+	); err != nil {
+		return err
+	}
+	if err := validateWhitelistAdjustmentDisjoint(
+		tmp.AddToWhitelist,
+		tmp.RemoveFromWhitelist,
+	); err != nil {
+		return err
+	}
+	*c = StakeCredentialAdjustWhitelistCertificate(tmp)
+	c.SetCbor(cborData)
+	return nil
+}
+
+// validateWhitelistAdjustmentSet rejects a nil, empty, duplicate-keyed,
+// zero-quantity, or out-of-uint64-range add/remove multiasset set.
+func validateWhitelistAdjustmentSet(
+	assets *MultiAsset[MultiAssetTypeOutput],
+	field string,
+) error {
+	if assets == nil {
+		return fmt.Errorf("%s must not be empty", field)
+	}
+	if err := assets.CheckForDuplicateKeys(); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	if err := assets.CheckForZeroAssets(); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	if err := assets.CheckForEmptyMultiAsset(); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	if err := assets.ValidateOutputQuantities(); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	return nil
+}
+
+// validateWhitelistAdjustmentDisjoint rejects an add/remove pair that shares
+// a policy/asset-name entry, per CIP-0159's requirement that the add and
+// remove sets not intersect.
+func validateWhitelistAdjustmentDisjoint(
+	add *MultiAsset[MultiAssetTypeOutput],
+	remove *MultiAsset[MultiAssetTypeOutput],
+) error {
+	if add == nil || remove == nil {
+		return nil
+	}
+	overlap := false
+	add.RangeUnordered(
+		func(policyId Blake2b224, assetName []byte, _ MultiAssetTypeOutput) bool {
+			if amount := remove.Asset(policyId, assetName); amount != nil &&
+				amount.Sign() != 0 {
+				overlap = true
+				return false
+			}
+			return true
+		},
+	)
+	if overlap {
+		return errors.New(
+			"stake credential adjust whitelist certificate add and remove sets must not overlap",
+		)
+	}
+	return nil
+}
+
+// Utxorpc reports that utxorpc has no certificate oneof variant for
+// CIP-0159's stake_credential_adjust_whitelist yet.
+func (c StakeCredentialAdjustWhitelistCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return nil, fmt.Errorf(
+		"utxorpc does not yet define a certificate for stake_credential_adjust_whitelist (constructor %d)",
+		CertificateTypeStakeCredentialAdjustWhitelist,
+	)
+}
+
+func (c StakeCredentialAdjustWhitelistCertificate) Type() uint {
 	return c.CertType
 }

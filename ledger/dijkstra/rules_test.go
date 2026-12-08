@@ -1059,8 +1059,8 @@ func testDijkstraWithdrawalTx(
 	require.True(t, ok)
 	return &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
-			TxWithdrawals: map[*common.Address]uint64{
-				&rewardAddr: withdrawal,
+			TxWithdrawals: map[*common.Address]DijkstraValue{
+				&rewardAddr: NewDijkstraCoinValue(withdrawal),
 			},
 		},
 		WitnessSet: testDijkstraWitnessSet(t, withdrawalScript),
@@ -1159,7 +1159,7 @@ func TestUtxoValidateWithdrawalsDijkstraAmountModes(t *testing.T) {
 			}
 
 			for rewardAddr := range tx.Body.TxWithdrawals {
-				tx.Body.TxWithdrawals[rewardAddr] = balance + 1
+				tx.Body.TxWithdrawals[rewardAddr] = NewDijkstraCoinValue(balance + 1)
 			}
 			var target shelley.IncorrectWithdrawalAmountError
 			require.ErrorAs(
@@ -1169,7 +1169,7 @@ func TestUtxoValidateWithdrawalsDijkstraAmountModes(t *testing.T) {
 			)
 
 			for rewardAddr := range tx.Body.TxWithdrawals {
-				tx.Body.TxWithdrawals[rewardAddr] = balance
+				tx.Body.TxWithdrawals[rewardAddr] = NewDijkstraCoinValue(balance)
 			}
 			require.NoError(t, conway.UtxoValidateWithdrawals(tx, 0, ls, pp))
 		})
@@ -1268,8 +1268,8 @@ func TestUtxoValidateBatchWithdrawals(t *testing.T) {
 		tx.Body.TxSubTransactions = cbor.NewSetType(
 			[]DijkstraSubTransaction{{
 				Body: DijkstraSubTransactionBody{
-					TxWithdrawals: map[*common.Address]uint64{
-						address: subWithdrawal,
+					TxWithdrawals: map[*common.Address]DijkstraValue{
+						address: NewDijkstraCoinValue(subWithdrawal),
 					},
 				},
 			}},
@@ -1348,7 +1348,7 @@ func TestUtxoValidateBatchWithdrawalsLegacyMode(t *testing.T) {
 	depositSub := func(address *common.Address) DijkstraSubTransactionBody {
 		return DijkstraSubTransactionBody{
 			TxDirectDeposits: DijkstraDirectDeposits{
-				dijkstraIntervalKey(t, address): deposit,
+				dijkstraIntervalKey(t, address): NewDijkstraCoinValue(deposit),
 			},
 		}
 	}
@@ -1363,7 +1363,7 @@ func TestUtxoValidateBatchWithdrawalsLegacyMode(t *testing.T) {
 
 	// Legacy mode: a top-level withdrawal that does not drain the
 	// post-sub-transaction balance is still rejected.
-	tx.Body.TxWithdrawals[address] = topWithdrawal - 1
+	tx.Body.TxWithdrawals[address] = NewDijkstraCoinValue(topWithdrawal - 1)
 	var amountErr shelley.IncorrectWithdrawalAmountError
 	require.ErrorAs(
 		t,
@@ -1378,8 +1378,8 @@ func TestUtxoValidateBatchWithdrawalsLegacyMode(t *testing.T) {
 		0,
 		func(address *common.Address) DijkstraSubTransactionBody {
 			return DijkstraSubTransactionBody{
-				TxWithdrawals: map[*common.Address]uint64{
-					address: startingBalance + 1,
+				TxWithdrawals: map[*common.Address]DijkstraValue{
+					address: NewDijkstraCoinValue(startingBalance + 1),
 				},
 			}
 		},
@@ -1440,8 +1440,8 @@ func TestDijkstraLegacyTopLevelWithdrawalUsesPostSubTransactionBalance(
 	tx.Body.TxSubTransactions = cbor.NewSetType(
 		[]DijkstraSubTransaction{{
 			Body: DijkstraSubTransactionBody{
-				TxWithdrawals: map[*common.Address]uint64{
-					address: subWithdrawal,
+				TxWithdrawals: map[*common.Address]DijkstraValue{
+					address: NewDijkstraCoinValue(subWithdrawal),
 				},
 			},
 		}},
@@ -1453,7 +1453,7 @@ func TestDijkstraLegacyTopLevelWithdrawalUsesPostSubTransactionBalance(
 
 	require.NoError(t, UtxoValidateWithdrawals(tx, 0, ls, pp))
 
-	tx.Body.TxWithdrawals[address] = 59
+	tx.Body.TxWithdrawals[address] = NewDijkstraCoinValue(59)
 	var amountErr shelley.IncorrectWithdrawalAmountError
 	require.ErrorAs(
 		t,

@@ -251,14 +251,14 @@ func TestDijkstraTopTxInfoV4MergesBatch(t *testing.T) {
 		return &common.Voter{Type: common.VoterTypeDRepKeyHash}
 	}
 	sub := DijkstraSubTransactionBody{
-		TxWithdrawals: map[*common.Address]uint64{newRewardAccount(): 4},
+		TxWithdrawals: map[*common.Address]DijkstraValue{newRewardAccount(): NewDijkstraCoinValue(4)},
 		TxVotingProcedures: common.VotingProcedures{
 			newVoter(): {id: common.VotingProcedure{Vote: 1}},
 		},
 	}
 	tx := &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
-			TxWithdrawals: map[*common.Address]uint64{newRewardAccount(): 5},
+			TxWithdrawals: map[*common.Address]DijkstraValue{newRewardAccount(): NewDijkstraCoinValue(5)},
 			TxVotingProcedures: common.VotingProcedures{
 				newVoter(): {id: common.VotingProcedure{Vote: 0}},
 			},

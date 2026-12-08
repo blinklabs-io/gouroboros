@@ -51,8 +51,20 @@ type DijkstraProtocolParameters struct {
 	PerasQuorumThresholdSafetyMargin *cbor.Rat
 	RefInputsCostPerMultiAssetByte   uint64
 	RefInputsCostPerDatumByte        uint64
-	CommitteeStakeCoverage           *cbor.Rat
-	QuorumStakeThreshold             *cbor.Rat
+	// AccountWhitelistCostPerByte is CIP-0159 Phase 2's accountWhitelistCostPerByte:
+	// the per-byte deposit charged for the in-memory size of a
+	// stake_credential_adjust_whitelist certificate's whitelist change,
+	// mirroring AdaPerUtxoByte's role for outputs.
+	//
+	// NOTE: cardano-ledger has not implemented this parameter yet
+	// (https://github.com/blinklabs-io/gouroboros/issues/2669). It is settable
+	// through a protocol parameter update (key 57) but intentionally excluded
+	// from the positional-array genesis/current encoding below, since that
+	// array's length is part of the wire compatibility contract and this
+	// field's real position is not yet known.
+	AccountWhitelistCostPerByte uint64
+	CommitteeStakeCoverage      *cbor.Rat
+	QuorumStakeThreshold        *cbor.Rat
 	// Deprecated: use RefInputsCostPerMultiAssetByte.
 	RefInputsCostPerMultiAssetPolicy uint64
 }
@@ -603,6 +615,9 @@ func (p *DijkstraProtocolParameters) updateUnchecked(
 	if paramUpdate.RefInputsCostPerDatumByte != nil {
 		p.RefInputsCostPerDatumByte = *paramUpdate.RefInputsCostPerDatumByte
 	}
+	if paramUpdate.AccountWhitelistCostPerByte != nil {
+		p.AccountWhitelistCostPerByte = *paramUpdate.AccountWhitelistCostPerByte
+	}
 }
 
 func (p *DijkstraProtocolParameters) ApplyUpdate(
@@ -725,6 +740,10 @@ type DijkstraProtocolParameterUpdate struct {
 	PerasQuorumThresholdSafetyMargin *cbor.Rat                                 `cbor:"54,keyasint"`
 	RefInputsCostPerMultiAssetByte   *uint64                                   `cbor:"55,keyasint"`
 	RefInputsCostPerDatumByte        *uint64                                   `cbor:"56,keyasint"`
+	// AccountWhitelistCostPerByte is CIP-0159 Phase 2's
+	// accountWhitelistCostPerByte. See the field comment on
+	// DijkstraProtocolParameters for the NOTE on its provisional status.
+	AccountWhitelistCostPerByte *uint64 `cbor:"57,keyasint"`
 	// These genesis-only settings are retained for source compatibility with
 	// local Leios prototype configuration. They are not ledger parameters.
 	CommitteeStakeCoverage *cbor.Rat `cbor:"-"`
@@ -1019,6 +1038,9 @@ func (u DijkstraProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	if u.RefInputsCostPerDatumByte != nil {
 		fields[56] = *u.RefInputsCostPerDatumByte
 	}
+	if u.AccountWhitelistCostPerByte != nil {
+		fields[57] = *u.AccountWhitelistCostPerByte
+	}
 	return cbor.Encode(fields)
 }
 
@@ -1093,6 +1115,7 @@ func (u DijkstraProtocolParameterUpdate) hasUpdate() bool {
 		u.RefInputsCostPerMultiAssetByte != nil ||
 		u.RefInputsCostPerMultiAssetPolicy != nil ||
 		u.RefInputsCostPerDatumByte != nil ||
+		u.AccountWhitelistCostPerByte != nil ||
 		u.CommitteeStakeCoverage != nil ||
 		u.QuorumStakeThreshold != nil
 }
@@ -1428,6 +1451,14 @@ func (u DijkstraProtocolParameterUpdate) ToPlutusData() data.PlutusData {
 			56,
 			data.NewInteger(
 				new(big.Int).SetUint64(*u.RefInputsCostPerDatumByte),
+			),
+		)
+	}
+	if u.AccountWhitelistCostPerByte != nil {
+		push(
+			57,
+			data.NewInteger(
+				new(big.Int).SetUint64(*u.AccountWhitelistCostPerByte),
 			),
 		)
 	}

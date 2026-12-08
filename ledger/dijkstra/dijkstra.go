@@ -995,12 +995,115 @@ func validateDijkstraAccountBalanceInterval(
 	return nil
 }
 
+// DijkstraValue is CIP-0159 Phase 2's value: a coin-or-multiasset amount
+// used for withdrawals, direct deposits, and account balances once a Phase 2
+// hard fork is active. It reuses the same wire shape as a transaction output
+// amount (value = coin / [coin, multiasset<uint>]): a bare coin when Assets
+// is nil or empty, the two-element array otherwise.
+//
+// NOTE: CIP-0159 Phase 2 has no reference ledger implementation yet
+// (https://github.com/blinklabs-io/gouroboros/issues/2669); this type is
+// this package's best-effort reading of the CIP text and may need to change
+// once an authoritative encoding exists.
+type DijkstraValue struct {
+	cbor.StructAsArray
+	Amount uint64
+	Assets *common.MultiAsset[common.MultiAssetTypeOutput]
+}
+
+// NewDijkstraCoinValue returns a Phase 1 compatible, ADA-only value.
+func NewDijkstraCoinValue(amount uint64) DijkstraValue {
+	return DijkstraValue{Amount: amount}
+}
+
+func (v *DijkstraValue) UnmarshalCBOR(cborData []byte) error {
+	if len(cborData) == 0 {
+		return errors.New("empty Dijkstra value")
+	}
+	if cborData[0]&cbor.CborTypeMask != cbor.CborTypeArray {
+		if cborData[0]&cbor.CborTypeMask != 0 {
+			return errors.New(
+				"dijkstra value coin must be an unsigned integer",
+			)
+		}
+		var amount uint64
+		if _, err := cbor.DecodeExact(cborData, &amount); err != nil {
+			return err
+		}
+		v.Amount = amount
+		v.Assets = nil
+		return nil
+	}
+	if err := common.ValidateDefiniteCBORArrayLength(
+		cborData,
+		2,
+		"Dijkstra value",
+	); err != nil {
+		return err
+	}
+	type tDijkstraValue DijkstraValue
+	var tmp tDijkstraValue
+	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+		return err
+	}
+	if err := checkMultiAssetEncoding(tmp.Assets); err != nil {
+		return fmt.Errorf("multiasset value: %w", err)
+	}
+	if err := tmp.Assets.ValidateOutputQuantities(); err != nil {
+		return fmt.Errorf("multiasset value: %w", err)
+	}
+	*v = DijkstraValue(tmp)
+	return nil
+}
+
+func (v DijkstraValue) MarshalCBOR() ([]byte, error) {
+	if v.Assets == nil || v.Assets.PolicyCount() == 0 {
+		return cbor.Encode(v.Amount)
+	}
+	return cbor.EncodeGeneric(&v)
+}
+
+// dijkstraValuePlutusData renders a CIP-0159 Phase 2 account value (an ADA
+// amount plus optional native assets) as Plutus data the same way a
+// transaction output's value is rendered: a map from policy ID (an empty
+// bytestring for ADA) to a map from asset name to quantity.
+func dijkstraValuePlutusData(
+	amount uint64,
+	assets *common.MultiAsset[common.MultiAssetTypeOutput],
+) data.PlutusData {
+	var valueData [][2]data.PlutusData
+	if amount > 0 {
+		valueData = append(
+			valueData,
+			[2]data.PlutusData{
+				data.NewByteString(nil),
+				data.NewMap(
+					[][2]data.PlutusData{
+						{
+							data.NewByteString(nil),
+							data.NewInteger(new(big.Int).SetUint64(amount)),
+						},
+					},
+				),
+			},
+		)
+	}
+	if assets != nil {
+		if assetData, ok := assets.ToPlutusData().(*data.Map); ok {
+			valueData = append(valueData, assetData.Pairs()...)
+		}
+	}
+	return data.NewMap(valueData)
+}
+
 // DijkstraDirectDeposits is CIP-159's non-empty reward-account keyed map of
-// account deposits. A nil map means the field is absent.
-type DijkstraDirectDeposits map[cbor.ByteString]uint64
+// account deposits. A nil map means the field is absent. Phase 2 upgrades
+// each deposit amount from a bare coin to a DijkstraValue so native assets
+// can be direct-deposited into a whitelisted account.
+type DijkstraDirectDeposits map[cbor.ByteString]DijkstraValue
 
 func (m *DijkstraDirectDeposits) UnmarshalCBOR(cborData []byte) error {
-	var deposits map[cbor.ByteString]uint64
+	var deposits map[cbor.ByteString]DijkstraValue
 	if _, err := cbor.Decode(cborData, &deposits); err != nil {
 		return err
 	}
@@ -1021,7 +1124,7 @@ func validateDijkstraDirectDepositsForEncoding(
 		return nil
 	}
 	return validateDijkstraAccountAddressMapKeys(
-		map[cbor.ByteString]uint64(deposits),
+		map[cbor.ByteString]DijkstraValue(deposits),
 		"direct deposits",
 	)
 }
@@ -1264,7 +1367,7 @@ type DijkstraTransactionBody struct {
 	TxFee                      uint64                                        `cbor:"2,keyasint,omitempty"`
 	Ttl                        uint64                                        `cbor:"3,keyasint,omitempty"`
 	TxCertificates             []common.CertificateWrapper                   `cbor:"4,keyasint,omitempty"`
-	TxWithdrawals              map[*common.Address]uint64                    `cbor:"5,keyasint,omitempty"`
+	TxWithdrawals              map[*common.Address]DijkstraValue             `cbor:"5,keyasint,omitempty"`
 	TxAuxDataHash              *common.Blake2b256                            `cbor:"7,keyasint,omitempty"`
 	TxValidityIntervalStart    uint64                                        `cbor:"8,keyasint,omitempty"`
 	TxMint                     *common.MultiAsset[common.MultiAssetTypeMint] `cbor:"9,keyasint,omitempty"`
@@ -1524,6 +1627,12 @@ func (b *DijkstraTransactionBody) Withdrawals() map[*common.Address]*big.Int {
 	return dijkstraWithdrawals(b.TxWithdrawals)
 }
 
+// WithdrawalAssets returns the CIP-0159 Phase 2 native-asset portion of this
+// body's withdrawals. See dijkstraWithdrawalAssets.
+func (b *DijkstraTransactionBody) WithdrawalAssets() map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput] {
+	return dijkstraWithdrawalAssets(b.TxWithdrawals)
+}
+
 func (b *DijkstraTransactionBody) AuxDataHash() *common.Blake2b256 {
 	return b.TxAuxDataHash
 }
@@ -1633,14 +1742,37 @@ func dijkstraCertificates(
 }
 
 func dijkstraWithdrawals(
-	withdrawals map[*common.Address]uint64,
+	withdrawals map[*common.Address]DijkstraValue,
 ) map[*common.Address]*big.Int {
 	if withdrawals == nil {
 		return nil
 	}
 	ret := make(map[*common.Address]*big.Int, len(withdrawals))
-	for addr, amount := range withdrawals {
-		ret[addr] = new(big.Int).SetUint64(amount)
+	for addr, value := range withdrawals {
+		ret[addr] = new(big.Int).SetUint64(value.Amount)
+	}
+	return ret
+}
+
+// dijkstraWithdrawalAssets returns the CIP-0159 Phase 2 native-asset portion
+// of each withdrawal, omitting entries that carry no native assets. It is
+// the counterpart to dijkstraWithdrawals, which returns only the ADA
+// component for the shared common.TransactionBody interface.
+func dijkstraWithdrawalAssets(
+	withdrawals map[*common.Address]DijkstraValue,
+) map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput] {
+	if withdrawals == nil {
+		return nil
+	}
+	ret := make(
+		map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput],
+		len(withdrawals),
+	)
+	for addr, value := range withdrawals {
+		if value.Assets == nil || value.Assets.PolicyCount() == 0 {
+			continue
+		}
+		ret[addr] = value.Assets
 	}
 	return ret
 }
@@ -1703,7 +1835,7 @@ type DijkstraSubTransactionBody struct {
 	TxOutputs                 []DijkstraTransactionOutput                   `cbor:"1,keyasint,omitempty"`
 	Ttl                       uint64                                        `cbor:"3,keyasint,omitempty"`
 	TxCertificates            []common.CertificateWrapper                   `cbor:"4,keyasint,omitempty"`
-	TxWithdrawals             map[*common.Address]uint64                    `cbor:"5,keyasint,omitempty"`
+	TxWithdrawals             map[*common.Address]DijkstraValue             `cbor:"5,keyasint,omitempty"`
 	TxAuxDataHash             *common.Blake2b256                            `cbor:"7,keyasint,omitempty"`
 	TxValidityIntervalStart   uint64                                        `cbor:"8,keyasint,omitempty"`
 	TxMint                    *common.MultiAsset[common.MultiAssetTypeMint] `cbor:"9,keyasint,omitempty"`
@@ -1872,6 +2004,12 @@ func (b *DijkstraSubTransactionBody) Certificates() []common.Certificate {
 
 func (b *DijkstraSubTransactionBody) Withdrawals() map[*common.Address]*big.Int {
 	return dijkstraWithdrawals(b.TxWithdrawals)
+}
+
+// WithdrawalAssets returns the CIP-0159 Phase 2 native-asset portion of this
+// body's withdrawals. See dijkstraWithdrawalAssets.
+func (b *DijkstraSubTransactionBody) WithdrawalAssets() map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput] {
+	return dijkstraWithdrawalAssets(b.TxWithdrawals)
 }
 
 func (b *DijkstraSubTransactionBody) AuxDataHash() *common.Blake2b256 {
@@ -2220,6 +2358,12 @@ func (t DijkstraTransaction) Withdrawals() map[*common.Address]*big.Int {
 	return t.Body.Withdrawals()
 }
 
+// WithdrawalAssets returns the CIP-0159 Phase 2 native-asset portion of the
+// top-level body's withdrawals. See dijkstraWithdrawalAssets.
+func (t DijkstraTransaction) WithdrawalAssets() map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput] {
+	return t.Body.WithdrawalAssets()
+}
+
 func (t DijkstraTransaction) AuxDataHash() *common.Blake2b256 {
 	return t.Body.AuxDataHash()
 }
@@ -2326,7 +2470,8 @@ func dijkstraLedgerDirectDeposits(
 		}
 		ret = append(ret, common.DirectDeposit{
 			Credential: credential,
-			Amount:     deposits[key],
+			Amount:     deposits[key].Amount,
+			Assets:     deposits[key].Assets,
 		})
 	}
 	return ret, nil
