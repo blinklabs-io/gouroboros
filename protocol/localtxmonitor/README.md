@@ -158,7 +158,11 @@ client.Release()
 
 The `GetSizes` query returns:
 - **Capacity**: Maximum mempool capacity in bytes
-- **Size**: Current mempool size in bytes
+- **Size**: Current mempool size in bytes. As in the reference Shelley
+  mempool, each transaction of a Shelley-based era counts as its ledger size,
+  which for Alonzo and later leaves out the IsValid flag, plus a 4-byte
+  per-transaction overhead. The transaction bytes measure of `GetMeasures`
+  counts the same way.
 - **NumTxs**: Number of transactions in mempool
 
 `GetMeasures` exists from node-to-client version 20. On an older version the

@@ -90,10 +90,12 @@ func TestGetMeasuresCountsRemainingTransactions(t *testing.T) {
 	)
 	measures, err := client.GetMeasures()
 	require.NoError(t, err)
+	// Each transaction counts its length plus the 4-byte per-transaction
+	// overhead.
 	require.Equal(t, MempoolMeasures{
 		TxCount: 2,
 		Measures: map[string]MeasureSizeAndCapacity{
-			MeasureTransactionBytes:      {Size: 35, Capacity: 1000},
+			MeasureTransactionBytes:      {Size: 43, Capacity: 1000},
 			MeasureExUnitsMemory:         {},
 			MeasureExUnitsSteps:          {},
 			MeasureReferenceScriptsBytes: {},
@@ -106,7 +108,7 @@ func TestGetMeasuresCountsRemainingTransactions(t *testing.T) {
 	require.Equal(t, uint32(1), measures.TxCount)
 	require.Equal(
 		t,
-		MeasureSizeAndCapacity{Size: 25, Capacity: 1000},
+		MeasureSizeAndCapacity{Size: 29, Capacity: 1000},
 		measures.Measures[MeasureTransactionBytes],
 	)
 	select {
@@ -159,7 +161,7 @@ func TestGetMeasuresReportsApplicationMeasures(t *testing.T) {
 	require.Equal(t, MempoolMeasures{
 		TxCount: 2,
 		Measures: map[string]MeasureSizeAndCapacity{
-			MeasureTransactionBytes: {Size: 35, Capacity: 1000},
+			MeasureTransactionBytes: {Size: 43, Capacity: 1000},
 			MeasureExUnitsMemory:    {Size: 453015, Capacity: 144000000},
 			MeasureExUnitsSteps: {
 				Size:     142567456,
@@ -173,7 +175,7 @@ func TestGetMeasuresReportsApplicationMeasures(t *testing.T) {
 	measures, err = client.GetMeasures()
 	require.NoError(t, err)
 	require.Equal(t, map[string]MeasureSizeAndCapacity{
-		MeasureTransactionBytes:      {Size: 25, Capacity: 1000},
+		MeasureTransactionBytes:      {Size: 29, Capacity: 1000},
 		MeasureExUnitsMemory:         {Size: 1000, Capacity: 144000000},
 		MeasureExUnitsSteps:          {Size: 2000, Capacity: 40000000000},
 		MeasureReferenceScriptsBytes: {Size: 3000, Capacity: 2097152},
@@ -257,4 +259,40 @@ func TestServerGetMeasuresRefusesOverflow(t *testing.T) {
 		InitialState: stateIdle,
 	})
 	require.ErrorContains(t, s.handleGetMeasures(), "overflow")
+}
+
+// TestMempoolSizesCountLedgerSizePlusOverhead checks that GetSizes and
+// GetMeasures count a transaction as the reference Shelley mempool does: its
+// ledger size, which leaves out the IsValid flag an Alonzo-era envelope
+// carries, plus a per-transaction overhead of 4 bytes.
+func TestMempoolSizesCountLedgerSizePlusOverhead(t *testing.T) {
+	t.Parallel()
+	txs := []TxAndEraId{
+		// [body, witnesses, IsValid, auxiliary data]: 5 bytes on the
+		// wire, ledger size 4.
+		{EraId: 6, Tx: []byte{0x84, 0xa0, 0xa0, 0xf5, 0xf6}},
+		// [body, witnesses, auxiliary data]: ledger size 4.
+		{EraId: 3, Tx: []byte{0x83, 0xa0, 0xa0, 0xf6}},
+	}
+	client, errorChan := startMeasuresPair(
+		t,
+		protocol.ProtocolVersionNtCOffset+getMeasuresMinVersion,
+		txs,
+	)
+	_, size, numTxs, err := client.GetSizes()
+	require.NoError(t, err)
+	require.Equal(t, uint32(2), numTxs)
+	require.Equal(t, uint32(16), size)
+	measures, err := client.GetMeasures()
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		MeasureSizeAndCapacity{Size: 16, Capacity: 1000},
+		measures.Measures[MeasureTransactionBytes],
+	)
+	select {
+	case err := <-errorChan:
+		t.Fatalf("protocol failed: %v", err)
+	default:
+	}
 }

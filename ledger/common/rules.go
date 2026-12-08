@@ -703,27 +703,35 @@ func TxSize(tx Transaction) (int, error) {
 			)
 		}
 	}
+	return TxSizeFromCbor(tx.Type(), cborData), nil
+}
+
+// TxSizeFromCbor returns the size TxSize reports for a transaction of the
+// given type (era ID) with the given CBOR, without decoding the transaction.
+// For Byron, and for CBOR that does not have its era's transaction envelope,
+// it is the length of cborData.
+func TxSizeFromCbor(txType int, cborData []byte) int {
 	fullSize := len(cborData)
-	if tx.Type() >= txTypeShelley && tx.Type() <= txTypeMary {
+	if txType >= txTypeShelley && txType <= txTypeMary {
 		if size, ok := shelleyFamilyTransactionSize(cborData); ok {
-			return size, nil
+			return size
 		}
 	}
-	if tx.Type() >= txTypeAlonzo && tx.Type() <= txTypeConway {
+	if txType >= txTypeAlonzo && txType <= txTypeConway {
 		if size, ok := alonzoFamilyTransactionSize(cborData); ok {
-			return size, nil
+			return size
 		}
 	}
-	if tx.Type() > txTypeConway {
+	if txType > txTypeConway {
 		dec, err := cbor.NewStreamDecoder(cborData)
 		if err == nil {
 			arrayLen, _, _, decodeErr := dec.DecodeArrayHeader()
 			if decodeErr == nil && arrayLen == 4 {
-				return fullSize - 1, nil
+				return fullSize - 1
 			}
 		}
 	}
-	return fullSize, nil
+	return fullSize
 }
 
 // shelleyFamilyTransactionSize reports false when cborData is not exactly one
