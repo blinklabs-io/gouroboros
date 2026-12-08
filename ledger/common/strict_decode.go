@@ -730,6 +730,20 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 		TransactionId Blake2b256
 		GovActionIdx  uint64
 	}
+	var raw struct {
+		cbor.StructAsArray
+		TransactionId cbor.RawMessage
+		GovActionIdx  cbor.RawMessage
+	}
+	if _, err := cbor.Decode(cborData, &raw); err != nil {
+		return fmt.Errorf("decode governance action ID: %w", err)
+	}
+	if err := requireUnsignedCBOR(
+		raw.GovActionIdx,
+		"governance action index",
+	); err != nil {
+		return err
+	}
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
 		return fmt.Errorf("decode governance action ID: %w", err)
 	}
@@ -742,5 +756,14 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 	}
 	copy(id.TransactionId[:], decoded.TransactionId[:])
 	id.GovActionIdx = uint32(decoded.GovActionIdx)
+	return nil
+}
+
+// requireUnsignedCBOR refuses anything but an unsigned integer head. A Go
+// integer destination reads CBOR null and undefined as zero.
+func requireUnsignedCBOR(raw []byte, name string) error {
+	if len(raw) == 0 || raw[0]&cbor.CborTypeMask != 0 {
+		return fmt.Errorf("%s must be an unsigned integer", name)
+	}
 	return nil
 }

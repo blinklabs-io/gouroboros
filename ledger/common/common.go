@@ -1276,17 +1276,29 @@ func (e *ExUnits) UnmarshalCBOR(cborData []byte) error {
 	}
 	var encoded struct {
 		cbor.StructAsArray
-		Memory uint64
-		Steps  uint64
+		Memory cbor.RawMessage
+		Steps  cbor.RawMessage
 	}
 	if _, err := cbor.Decode(cborData, &encoded); err != nil {
 		return err
 	}
-	if encoded.Memory > math.MaxInt64 || encoded.Steps > math.MaxInt64 {
+	var memory, steps uint64
+	for _, field := range []struct {
+		raw []byte
+		dst *uint64
+	}{{encoded.Memory, &memory}, {encoded.Steps, &steps}} {
+		if err := requireUnsignedCBOR(field.raw, "execution units"); err != nil {
+			return err
+		}
+		if _, err := cbor.Decode(field.raw, field.dst); err != nil {
+			return err
+		}
+	}
+	if memory > math.MaxInt64 || steps > math.MaxInt64 {
 		return errors.New("execution units exceed int64 range")
 	}
-	e.Memory = int64(encoded.Memory)
-	e.Steps = int64(encoded.Steps)
+	e.Memory = int64(memory)
+	e.Steps = int64(steps)
 	return nil
 }
 

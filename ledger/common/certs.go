@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 
@@ -87,6 +88,54 @@ func ValidatePreConwayCertificateTypes(
 	return nil
 }
 
+// integerCertificateElements gives, by certificate type, the positions of
+// integer fields: deposits, refunds and the retirement epoch.
+var integerCertificateElements = map[CertificateType][]int{
+	CertificateTypePoolRetirement:                  {2},
+	CertificateTypeRegistration:                    {2},
+	CertificateTypeDeregistration:                  {2},
+	CertificateTypeStakeRegistrationDelegation:     {3},
+	CertificateTypeVoteRegistrationDelegation:      {3},
+	CertificateTypeStakeVoteRegistrationDelegation: {4},
+	CertificateTypeRegistrationDrep:                {2},
+	CertificateTypeDeregistrationDrep:              {2},
+}
+
+// validateCertificateSimpleValues refuses null in an integer element and
+// undefined anywhere. An integer destination would otherwise read null as
+// zero and an optional pointer would read undefined as absent.
+func validateCertificateSimpleValues(
+	data []byte,
+	certType CertificateType,
+) error {
+	var elements []cbor.RawMessage
+	if _, err := cbor.Decode(data, &elements); err != nil {
+		// The certificate decoder reports the malformed array.
+		return nil //nolint:nilerr
+	}
+	for index := 1; index < len(elements); index++ {
+		element := elements[index]
+		if len(element) != 1 {
+			continue
+		}
+		switch element[0] {
+		case 0xf7:
+			return fmt.Errorf(
+				"certificate element %d cannot be CBOR undefined",
+				index,
+			)
+		case 0xf6:
+			if slices.Contains(integerCertificateElements[certType], index) {
+				return fmt.Errorf(
+					"certificate element %d cannot be CBOR null",
+					index,
+				)
+			}
+		}
+	}
+	return nil
+}
+
 func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 	// Determine cert type
 	certType, err := cbor.DecodeIdFromList(data)
@@ -138,6 +187,12 @@ func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 		tmpCert = &UpdateDrepCertificate{}
 	default:
 		return fmt.Errorf("unknown certificate type: %d", certType)
+	}
+	if err := validateCertificateSimpleValues(
+		data,
+		CertificateType(certType),
+	); err != nil {
+		return err
 	}
 	// Decode cert
 	if _, err := cbor.Decode(data, tmpCert); err != nil {
@@ -991,6 +1046,18 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 		return err
 	}
 	p.Type = tmpId
+	if tmpId == PoolRelayTypeSingleHostAddress ||
+		tmpId == PoolRelayTypeSingleHostName {
+		// An optional port pointer reads undefined as an absent port, but
+		// only null marks it absent.
+		var elements []cbor.RawMessage
+		if _, err := cbor.Decode(data, &elements); err != nil {
+			return err
+		}
+		if len(elements) > 1 && isCBORSimple(elements[1], 0xf7) {
+			return errors.New("pool relay port cannot be CBOR undefined")
+		}
+	}
 	switch tmpId {
 	case PoolRelayTypeSingleHostAddress:
 		var tmpData struct {
@@ -1779,6 +1846,19 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		return errors.New(
 			"pool owner set carries a tag other than a single tag 258",
 		)
+	}
+	// The 11-field form inserts the Leios key before the pledge.
+	pledgeIndex := 3
+	if len(fields) == 11 {
+		pledgeIndex = 4
+	}
+	if len(fields) > pledgeIndex+1 {
+		if err := requireUnsignedCBOR(fields[pledgeIndex], "pool pledge"); err != nil {
+			return err
+		}
+		if err := requireUnsignedCBOR(fields[pledgeIndex+1], "pool cost"); err != nil {
+			return err
+		}
 	}
 	switch len(fields) {
 	case 10:
