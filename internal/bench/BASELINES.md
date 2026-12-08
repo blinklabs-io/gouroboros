@@ -197,7 +197,9 @@ These are measured baselines, not guessed latency or allocation limits.
 
 The obsolete 6/10-allocation cutoff assertions and old leader-check budget
 were replaced by finite-E34 guards: warm lookup plus decision allows 22
-allocations (measured 17 normally and 19–20 with race instrumentation), and cached preparation allows 2 (measured 1).
+allocations on Go 1.26 (measured 17 normally and 19–20 with race
+instrumentation) and 26 on Go 1.27 and later (measured 22 normally and 22–23
+with race instrumentation), and cached preparation allows 2 (measured 1).
 Unrelated VRF, KES, CBOR and hash guards remain.
 
 ---
