@@ -1939,6 +1939,22 @@ func ValidateExactExtraneousRedeemers(
 	return nil
 }
 
+// ValidateSpendingDatums applies the UTXOW datum checks of Alonzo through
+// Conway: the datums Plutus spending inputs require, and the datums the
+// witness set may carry. Alonzo Rules/Utxow.hs reports a missing datum and an
+// unjustified one independently, so when both fail the result joins both
+// errors.
+func ValidateSpendingDatums(tx Transaction, ls LedgerState) error {
+	requiredErr := ValidateRequiredSpendingDatums(tx, ls)
+	var missing MissingDatumForSpendingScriptError
+	if requiredErr != nil && !errors.As(requiredErr, &missing) {
+		// The script requirements could not be derived, and the
+		// supplemental check would fail on the same derivation.
+		return requiredErr
+	}
+	return errors.Join(requiredErr, ValidateSupplementalDatums(tx, ls))
+}
+
 // ValidateRequiredSpendingDatums checks datum-hash spending inputs locked by
 // Plutus scripts. These datums are required by UTXOW regardless of the
 // transaction's phase-2 validity flag.

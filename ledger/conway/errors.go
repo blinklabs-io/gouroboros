@@ -557,23 +557,6 @@ func (e CommitteeMemberAlreadyExpiredError) Error() string {
 	)
 }
 
-// DuplicateVrfKeyError indicates a pool registration attempted to use a VRF key
-// already registered by another pool. Introduced in Protocol Version 11.
-type DuplicateVrfKeyError struct {
-	VrfKeyHash     common.Blake2b256
-	NewPoolId      common.PoolKeyHash
-	ExistingPoolId common.PoolKeyHash
-}
-
-func (e DuplicateVrfKeyError) Error() string {
-	return fmt.Sprintf(
-		"duplicate VRF key: pool %x attempted to register VRF key %x already in use by pool %x",
-		e.NewPoolId[:8],
-		e.VrfKeyHash[:8],
-		e.ExistingPoolId[:8],
-	)
-}
-
 // CCVotingRestrictionError indicates a Constitutional Committee member violated
 // voting restrictions. In PV11+, this is a ledger predicate failure.
 type CCVotingRestrictionError struct {

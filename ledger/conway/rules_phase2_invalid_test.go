@@ -28,8 +28,7 @@ import (
 )
 
 // conwayComposedRulesForError returns every composed rule that reports the
-// matched error. More than one rule can report the same failure: certificate
-// state is checked by both the delegation rule and the deposit rule.
+// matched error. A malformed vote can match more than one rule.
 func conwayComposedRulesForError(
 	t *testing.T,
 	tx common.Transaction,
@@ -61,6 +60,11 @@ func TestPhase2InvalidSkipsCertificateAndGovernanceRules(t *testing.T) {
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x02},
 	}
+	// UtxoValidateUnknownGovActionIds checks only known voters' votes.
+	knownVoter := &common.Voter{
+		Type: common.VoterTypeDRepKeyHash,
+		Hash: common.Blake2b224{0x04},
+	}
 	actionId := &common.GovActionId{
 		TransactionId: common.Blake2b256{0x03},
 		GovActionIdx:  1,
@@ -77,12 +81,21 @@ func TestPhase2InvalidSkipsCertificateAndGovernanceRules(t *testing.T) {
 			voter: {
 				actionId: {Vote: common.GovVoteYes},
 			},
+			knownVoter: {
+				actionId: {Vote: common.GovVoteYes},
+			},
 		},
 	}
 	invalidTx := &conway.ConwayTransaction{Body: body, TxIsValid: false}
 	validTx := &conway.ConwayTransaction{Body: body, TxIsValid: true}
 	ls := mockledger.NewLedgerStateBuilder().
 		WithStakeCredentialRegistered(credential.Credential, true).
+		WithDRepRegistrations([]common.DRepRegistration{{
+			Credential: common.Credential{
+				CredType:   common.CredentialTypeAddrKeyHash,
+				Credential: knownVoter.Hash,
+			},
+		}}).
 		Build()
 	pp := &conway.ConwayProtocolParameters{}
 

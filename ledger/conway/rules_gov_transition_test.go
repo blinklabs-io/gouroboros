@@ -647,6 +647,17 @@ func mkVoteTx(
 	return tx
 }
 
+// registeredDRepVoter returns the DRep registration that makes voter, a DRep
+// key-hash voter, a known voter.
+func registeredDRepVoter(voter common.Voter) []common.DRepRegistration {
+	return []common.DRepRegistration{{
+		Credential: common.Credential{
+			CredType:   common.CredentialTypeAddrKeyHash,
+			Credential: common.Blake2b224(voter.Hash),
+		},
+	}}
+}
+
 // mkNilActionIdVoteTx builds a transaction with a voting procedure whose
 // governance action id key is nil, simulating a malformed vote entry.
 func mkNilActionIdVoteTx(
@@ -672,12 +683,15 @@ func TestUtxoValidateUnknownGovActionIds(t *testing.T) {
 			ActionType: common.GovActionTypeInfo,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
 	pp := mkConwayPp(common.ProtocolVersionConway, 0)
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
 	}
+	ls := mockledger.NewLedgerStateBuilder().
+		WithGovActions(govActions).
+		WithDRepRegistrations(registeredDRepVoter(voter)).
+		Build()
 
 	t.Run("known action id", func(t *testing.T) {
 		tx := mkVoteTx(voter, knownId, common.GovVoteYes)
@@ -966,11 +980,14 @@ func TestUtxoValidateVotingOnExpiredGovAction(t *testing.T) {
 			ExpirySlot: 1000,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
 	}
+	ls := mockledger.NewLedgerStateBuilder().
+		WithGovActions(govActions).
+		WithDRepRegistrations(registeredDRepVoter(voter)).
+		Build()
 
 	t.Run("vote before expiry", func(t *testing.T) {
 		tx := mkVoteTx(voter, actionId, common.GovVoteYes)
@@ -1016,6 +1033,7 @@ func TestUtxoValidateVotingOnExpiredGovAction(t *testing.T) {
 		}
 		unexpiringLs := mockledger.NewLedgerStateBuilder().
 			WithGovActions(unexpiringGovActions).
+			WithDRepRegistrations(registeredDRepVoter(voter)).
 			Build()
 		tx := mkVoteTx(voter, unexpiringActionId, common.GovVoteYes)
 		err := conway.UtxoValidateVotingOnExpiredGovAction(
@@ -1550,13 +1568,15 @@ func TestUtxoValidateUnknownGovActionIdsRefusesEnactedRoot(t *testing.T) {
 	// The reference looks a voted-on id up in the live proposals only, so a
 	// vote naming the enacted root of a purpose is GovActionsDoNotExist.
 	rootId := common.GovActionId{TransactionId: common.Blake2b256{0x33}}
-	ls := rootedLedgerState{
-		LedgerState: mockledger.NewLedgerStateBuilder().Build(),
-		roots:       &common.GovPurposeRoots{PParamUpdate: &rootId},
-	}
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
+	}
+	ls := rootedLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithDRepRegistrations(registeredDRepVoter(voter)).
+			Build(),
+		roots: &common.GovPurposeRoots{PParamUpdate: &rootId},
 	}
 	tx := mkVoteTx(voter, rootId, common.GovVoteYes)
 
@@ -1649,10 +1669,16 @@ func TestUtxoValidateProposalAncestryPurposeRoot(t *testing.T) {
 				Hash: common.Blake2b224{0x24},
 			}
 			vote := mkVoteTx(voter, expiredId, common.GovVoteYes)
+			voterState := mockledger.NewLedgerStateBuilder().
+				WithGovActions(govActions).
+				WithDRepRegistrations(registeredDRepVoter(voter)).
+				Build()
 			var expiredErr conway.VotingOnExpiredGovActionError
 			require.ErrorAs(
 				t,
-				conway.UtxoValidateVotingOnExpiredGovAction(vote, 50, base, pp),
+				conway.UtxoValidateVotingOnExpiredGovAction(
+					vote, 50, voterState, pp,
+				),
 				&expiredErr,
 			)
 		},

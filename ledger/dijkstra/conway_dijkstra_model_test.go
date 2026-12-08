@@ -606,12 +606,16 @@ func modelBalLedger(t *testing.T, reg bool) common.LedgerState {
 }
 
 func TestConwayLedgerModelBalance(t *testing.T) {
+	// The delegation rule reports a registration of a registered stake
+	// credential; the deposit rule checks only the amounts.
 	conwayRules := []common.UtxoValidationRuleFunc{
 		conway.UtxoValidateValueNotConservedUtxo,
+		conway.UtxoValidateDelegation,
 		conway.UtxoValidateCertificateDeposits,
 	}
 	dijkstraRules := []common.UtxoValidationRuleFunc{
 		modelPhasedRule(t, common.UtxoValidationRuleValueNotConserved),
+		modelPhasedRule(t, common.UtxoValidationRuleDelegation),
 		modelPhasedRule(t, common.UtxoValidationRuleCertificateDeposits),
 	}
 	rewardAccount := *modelRewardAddress(t, 0xe0, 0x4b)
