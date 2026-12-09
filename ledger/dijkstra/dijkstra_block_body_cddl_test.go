@@ -150,6 +150,33 @@ func TestOnChainBlockBodyCborEmptiesFourComponentTransactions(t *testing.T) {
 	require.Equal(t, want, onChain)
 }
 
+// Emptying the transactions leaves no index for invalid_transactions to name,
+// so the on-chain form nulls it, and the result decodes again.
+func TestOnChainBlockBodyCborNullsFourComponentInvalidTransactions(
+	t *testing.T,
+) {
+	t.Parallel()
+	certificate := encodeLeiosCertificate(t, 1)
+	txs := []any{minimalTxParts()}
+	raw, err := cbor.Encode([]any{
+		[]uint64{0}, txs, cbor.RawMessage(certificate), nil,
+	})
+	require.NoError(t, err)
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(raw))
+	block := &DijkstraBlock{BlockBody: body}
+
+	onChain, err := block.OnChainBlockBodyCbor()
+	require.NoError(t, err)
+	want, err := cbor.Encode([]any{
+		nil, []any{}, cbor.RawMessage(certificate), nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, want, onChain)
+	var decoded DijkstraBlockBody
+	require.NoError(t, decoded.UnmarshalCBOR(onChain))
+}
+
 // The three-field body stays the form a constructed body encodes, and a
 // decoded three-field body re-encodes to its original bytes.
 func TestDijkstraBlockBodyThreeFieldFormIsCanonical(t *testing.T) {

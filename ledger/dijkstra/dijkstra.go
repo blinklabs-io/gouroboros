@@ -2811,7 +2811,14 @@ func (b *DijkstraBlock) OnChainBlockBodyCbor() ([]byte, error) {
 	}
 	txsEnd := txsStart + len(fields[txsIdx])
 	onChain := make([]byte, 0, len(raw)-len(fields[txsIdx])+1)
-	onChain = append(onChain, raw[:txsStart]...)
+	if txsIdx == 1 {
+		// With no transactions left, invalid_transactions can name none, so
+		// it becomes null rather than keeping indices out of range.
+		onChain = append(onChain, raw[:headerLen]...)
+		onChain = append(onChain, 0xf6)
+	} else {
+		onChain = append(onChain, raw[:txsStart]...)
+	}
 	onChain = append(onChain, 0x80)
 	onChain = append(onChain, raw[txsEnd:]...)
 	return onChain, nil
