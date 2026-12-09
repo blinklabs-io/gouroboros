@@ -660,7 +660,7 @@ const (
 	// carry the IsValid boolean.
 	txTypeAlonzo = 4
 	// txTypeConway is the last era that uses the Alonzo transaction size
-	// encoding. Dijkstra has its own three-component envelope.
+	// encoding. Dijkstra adds a block envelope that carries IsValid last.
 	txTypeConway = 6
 )
 
@@ -678,8 +678,9 @@ const (
 // CBOR may additionally carry IsValid as a fourth component, and the received
 // outer array may use another valid framing. Neither changes the size used by
 // the ledger: the three retained components keep their received bytes and get
-// a canonical one-byte array header. Dijkstra uses its own three-component
-// envelope.
+// a canonical one-byte array header. Dijkstra is measured the same way from
+// its mempool envelope, with or without IsValid before the auxiliary data, or
+// from its block envelope, which carries IsValid last.
 //
 // Every rule expressed against a transaction's size must use this, not
 // len(tx.Cbor()). The two can differ when the received envelope carries
@@ -723,12 +724,8 @@ func TxSizeFromCbor(txType int, cborData []byte) int {
 		}
 	}
 	if txType > txTypeConway {
-		dec, err := cbor.NewStreamDecoder(cborData)
-		if err == nil {
-			arrayLen, _, _, decodeErr := dec.DecodeArrayHeader()
-			if decodeErr == nil && arrayLen == 4 {
-				return fullSize - 1
-			}
+		if size, ok := dijkstraTransactionSize(cborData); ok {
+			return size
 		}
 	}
 	return fullSize
@@ -751,6 +748,19 @@ func alonzoFamilyTransactionSize(cborData []byte) (int, bool) {
 		return 0, false
 	}
 	_, auxiliaryData, err := envelope.DecodeValidityAndAuxiliaryData()
+	if err != nil {
+		return 0, false
+	}
+	return 1 + len(envelope.Body) + len(envelope.WitnessSet) +
+		len(auxiliaryData), true
+}
+
+func dijkstraTransactionSize(cborData []byte) (int, bool) {
+	envelope, err := transactionwire.DecodeAlonzoFamilyEnvelope(cborData)
+	if err != nil || envelope.WireSize != len(cborData) {
+		return 0, false
+	}
+	auxiliaryData, err := envelope.DijkstraAuxiliaryData()
 	if err != nil {
 		return 0, false
 	}
