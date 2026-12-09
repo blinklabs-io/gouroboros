@@ -34,6 +34,22 @@ func TestExUnitsDecodeRejectsNegativeValues(t *testing.T) {
 	}
 }
 
+// A uint64 destination reads null and undefined as zero, which the
+// reference refuses for an execution unit.
+func TestExUnitsDecodeRejectsSimpleValues(t *testing.T) {
+	t.Parallel()
+	for _, wire := range [][]byte{
+		{0x82, 0xf6, 0x00},
+		{0x82, 0x00, 0xf6},
+		{0x82, 0xf7, 0x00},
+		{0x82, 0x00, 0xf7},
+	} {
+		var decoded ExUnits
+		_, err := cbor.Decode(wire, &decoded)
+		require.Error(t, err, "%x", wire)
+	}
+}
+
 func TestExUnitsDecodePreservesZero(t *testing.T) {
 	t.Parallel()
 	encoded, err := cbor.Encode([2]uint64{0, 0})

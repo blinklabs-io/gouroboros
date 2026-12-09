@@ -34,6 +34,15 @@ import (
 )
 
 const (
+	// kesSignatureSize is the size of the KES signature of a header.
+	kesSignatureSize = 448
+
+	// vrfOutputSize is the size of the VRF output in a Dijkstra header.
+	vrfOutputSize = 64
+	// headerVrfResultIndex is the position of the VRF result in a header
+	// body.
+	headerVrfResultIndex = 5
+
 	EraIdDijkstra   = 7
 	EraNameDijkstra = "Dijkstra"
 
@@ -635,7 +644,36 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
 			len(bodyElems),
 		)
 	}
-	babbageBodyCbor, err := cbor.Encode(bodyElems[:babbageHeaderBodyFieldCount])
+	babbageElems := append(
+		[]cbor.RawMessage(nil),
+		bodyElems[:babbageHeaderBodyFieldCount]...,
+	)
+	// From protocol version 12 the VRF result may use an indefinite-length
+	// array, which the Babbage header body decoder refuses. Hand it the
+	// definite form; the stored body CBOR below keeps the wire bytes.
+	if len(babbageElems[headerVrfResultIndex]) > 0 &&
+		babbageElems[headerVrfResultIndex][0] == 0x9f {
+		if err := common.ValidateCBORArrayLength(
+			babbageElems[headerVrfResultIndex],
+			2,
+			"VRF result",
+		); err != nil {
+			return err
+		}
+		var vrfResult []cbor.RawMessage
+		if _, err := cbor.Decode(
+			babbageElems[headerVrfResultIndex],
+			&vrfResult,
+		); err != nil {
+			return err
+		}
+		definite, err := cbor.Encode(vrfResult)
+		if err != nil {
+			return err
+		}
+		babbageElems[headerVrfResultIndex] = definite
+	}
+	babbageBodyCbor, err := cbor.Encode(babbageElems)
 	if err != nil {
 		return err
 	}
@@ -649,8 +687,29 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	// header-body encoding -- see ledger.extractOriginalBodyCbor.
 	body.SetCbor([]byte(top[0]))
 	var signature []byte
+	if len(top[1]) == 0 ||
+		top[1][0]&cbor.CborTypeMask != cbor.CborTypeByteString ||
+		top[1][0] == 0x5f {
+		return errors.New(
+			"header body signature must be a definite-length byte string",
+		)
+	}
 	if _, err := cbor.Decode(top[1], &signature); err != nil {
 		return err
+	}
+	if len(signature) != kesSignatureSize {
+		return fmt.Errorf(
+			"header body signature must be %d bytes, got %d",
+			kesSignatureSize,
+			len(signature),
+		)
+	}
+	if len(body.VrfResult.Output) != vrfOutputSize {
+		return fmt.Errorf(
+			"VRF output must be %d bytes, got %d",
+			vrfOutputSize,
+			len(body.VrfResult.Output),
+		)
 	}
 	h.Body = body
 	h.Signature = signature
@@ -2040,12 +2099,21 @@ func (r *DijkstraRedeemers) UnmarshalCBOR(cborData []byte) error {
 		(cborData[0]&cbor.CborTypeMask) != cbor.CborTypeMap {
 		return errors.New("dijkstra redeemers must use map encoding")
 	}
+	if cborData[0] == 0xbb {
+		return errors.New("dijkstra redeemers map has a 64-bit length head")
+	}
 	var redeemers map[common.RedeemerKey]common.RedeemerValue
 	if _, err := cbor.Decode(cborData, &redeemers); err != nil {
 		return err
 	}
 	if len(redeemers) == 0 {
 		return errors.New("dijkstra redeemers must not be empty")
+	}
+	if err := common.ValidateRedeemerTagLimit(
+		DijkstraRedeemers{Redeemers: redeemers},
+		common.RedeemerTagObserve,
+	); err != nil {
+		return fmt.Errorf("invalid Dijkstra redeemers: %w", err)
 	}
 	r.Redeemers = redeemers
 	r.SetCbor(cborData)
@@ -2136,12 +2204,6 @@ func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	}
 	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts.Items(), 6); err != nil {
 		return err
-	}
-	if err := common.ValidateRedeemerTagLimit(
-		tmp.WsRedeemers,
-		common.RedeemerTagObserve,
-	); err != nil {
-		return fmt.Errorf("invalid Dijkstra redeemers: %w", err)
 	}
 	for _, witness := range tmp.BootstrapWitnesses.Items() {
 		if len(witness.ChainCode) != 32 {

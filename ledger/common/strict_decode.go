@@ -109,6 +109,33 @@ func ValidateCBORArrayLength(data []byte, expected int, name string) error {
 	return nil
 }
 
+// cborArrayHasAtMost reports whether data starts with a CBOR array of at most
+// maxElements elements. It walks an indefinite-length array without retaining
+// its elements, so a caller can bound an array before decoding it into a
+// slice, which would otherwise copy every element of an oversized array.
+func cborArrayHasAtMost(data []byte, maxElements int) bool {
+	arrayLength, headerLength, indefinite := cbor.ArrayInfo(data)
+	if !indefinite {
+		return arrayLength >= 0 && arrayLength <= maxElements
+	}
+	offset := int(headerLength)
+	for range maxElements {
+		if offset >= len(data) {
+			return false
+		}
+		if data[offset] == 0xff {
+			return true
+		}
+		var item validatedCBORItem
+		itemLength, err := cbor.Decode(data[offset:], &item)
+		if err != nil {
+			return false
+		}
+		offset += itemLength
+	}
+	return offset < len(data) && data[offset] == 0xff
+}
+
 // validatedCBORItem lets Decode validate and skip one item without retaining
 // its encoded or decoded value.
 type validatedCBORItem struct{}
@@ -730,6 +757,20 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 		TransactionId Blake2b256
 		GovActionIdx  uint64
 	}
+	var raw struct {
+		cbor.StructAsArray
+		TransactionId cbor.RawMessage
+		GovActionIdx  cbor.RawMessage
+	}
+	if _, err := cbor.Decode(cborData, &raw); err != nil {
+		return fmt.Errorf("decode governance action ID: %w", err)
+	}
+	if err := requireUnsignedCBOR(
+		raw.GovActionIdx,
+		"governance action index",
+	); err != nil {
+		return err
+	}
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
 		return fmt.Errorf("decode governance action ID: %w", err)
 	}
@@ -742,5 +783,14 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 	}
 	copy(id.TransactionId[:], decoded.TransactionId[:])
 	id.GovActionIdx = uint32(decoded.GovActionIdx)
+	return nil
+}
+
+// requireUnsignedCBOR refuses anything but an unsigned integer head. A Go
+// integer destination reads CBOR null and undefined as zero.
+func requireUnsignedCBOR(raw []byte, name string) error {
+	if len(raw) == 0 || raw[0]&cbor.CborTypeMask != 0 {
+		return fmt.Errorf("%s must be an unsigned integer", name)
+	}
 	return nil
 }

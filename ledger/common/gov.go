@@ -304,6 +304,18 @@ func (v *Voter) UnmarshalCBOR(cborData []byte) error {
 	if len(cborData) == 1 && (cborData[0] == 0xf6 || cborData[0] == 0xf7) {
 		return errors.New("voter cannot be CBOR null or undefined")
 	}
+	if err := ValidateCBORArrayLength(cborData, 2, "voter"); err != nil {
+		return err
+	}
+	var fields []cbor.RawMessage
+	if _, err := cbor.Decode(cborData, &fields); err != nil {
+		return fmt.Errorf("decode voter: %w", err)
+	}
+	if len(fields) > 0 {
+		if err := requireUnsignedCBOR(fields[0], "voter type"); err != nil {
+			return err
+		}
+	}
 	var decoded struct {
 		cbor.StructAsArray
 		Type uint8
@@ -590,6 +602,25 @@ func (vp *VotingProcedure) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return err
 	}
+	// A plain integer or optional pointer reads null and undefined as its
+	// zero value, so the simple values are refused before decoding: the vote
+	// is required and the anchor, when absent, is null.
+	var fields []cbor.RawMessage
+	if _, err := cbor.Decode(cborData, &fields); err != nil {
+		return err
+	}
+	if len(fields) != 2 {
+		return fmt.Errorf(
+			"voting procedure must contain 2 array elements, got %d",
+			len(fields),
+		)
+	}
+	if isCBORSimple(fields[0], 0xf6) || isCBORSimple(fields[0], 0xf7) {
+		return errors.New("voting procedure vote cannot be null or undefined")
+	}
+	if isCBORSimple(fields[1], 0xf7) {
+		return errors.New("voting procedure anchor cannot be CBOR undefined")
+	}
 	type tVotingProcedure VotingProcedure
 	var tmp tVotingProcedure
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -600,6 +631,10 @@ func (vp *VotingProcedure) UnmarshalCBOR(cborData []byte) error {
 	}
 	*vp = VotingProcedure(tmp)
 	return nil
+}
+
+func isCBORSimple(raw []byte, value byte) bool {
+	return len(raw) == 1 && raw[0] == value
 }
 
 func cloneVotingProcedure(vp VotingProcedure) VotingProcedure {

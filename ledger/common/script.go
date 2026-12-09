@@ -1030,6 +1030,11 @@ func parseNativeScriptReference(
 	var threshold int64
 	if id == 3 {
 		fields = 3
+		if pos >= len(data) || data[pos]>>5 > 1 {
+			return ret, 0, errors.New(
+				"native script n-of-k threshold must be an integer",
+			)
+		}
 		thresholdLength, err := cbor.Decode(data[pos:], &threshold)
 		if err != nil {
 			return ret, 0, err
