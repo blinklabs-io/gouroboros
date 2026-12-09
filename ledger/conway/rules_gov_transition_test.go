@@ -698,8 +698,8 @@ func knownVotersState(
 			WithCommitteeMembers(members).
 			Build(),
 	).(committeeCredentialLedgerState)
-	// From PV11 a committee voter exists only if an elected cold credential
-	// authorizes its hot key.
+	// From PV11 a committee voter must also be elected, or
+	// UtxoValidateUnelectedCommitteeVoters rejects it.
 	state.hotColdLookup = func(
 		hot common.Credential,
 	) ([]common.Credential, error) {
@@ -1253,7 +1253,10 @@ func TestUtxoValidateCCVotingRestrictionsSameTransactionProposal(
 	t *testing.T,
 ) {
 	pp := mkConwayPp(common.ProtocolVersionVanRossem, 0)
-	ls := mockledger.NewLedgerStateBuilder().Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder(),
+		common.Blake2b224{0x01},
+	)
 	ccVoter := common.Voter{
 		Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
 		Hash: common.Blake2b224{0x01},

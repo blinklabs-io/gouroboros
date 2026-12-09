@@ -803,3 +803,87 @@ func TestDijkstraProposalProceduresRejectExpiredCommitteeMembers(
 		})
 	}
 }
+
+// dijkstraUnelectedCommitteeState reports no cold credential as elected.
+type dijkstraUnelectedCommitteeState struct {
+	dijkstraCommitteeVotingState
+}
+
+func (dijkstraUnelectedCommitteeState) CommitteeCredentialIsElected(
+	common.Credential,
+) (bool, error) {
+	return false, nil
+}
+
+// An earlier level authorizes a hot key for a cold credential named only in a
+// pending UpdateCommittee proposal, so it has no enacted committee term.
+// Gov.hs resolves voters against the authorized hot keys,
+// regardless of election, so the top-level vote is by a known but unelected
+// voter: its vote on an action that does not exist is still reported.
+func TestDijkstraUnelectedAuthorizedCommitteeVoterIsKnown(t *testing.T) {
+	t.Parallel()
+	cold := common.Credential{
+		CredType:   common.CredentialTypeAddrKeyHash,
+		Credential: common.Blake2b224Hash([]byte("unelected-known-cold")),
+	}
+	hot := common.Credential{
+		CredType:   common.CredentialTypeAddrKeyHash,
+		Credential: common.Blake2b224Hash([]byte("unelected-known-hot")),
+	}
+	state := dijkstraUnelectedCommitteeState{dijkstraCommitteeVotingState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithProposedCommitteeMembers(map[common.Blake2b224]uint64{
+				cold.Credential: 20,
+			}).
+			Build(),
+	}}
+	voter := &common.Voter{
+		Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
+		Hash: hot.Credential,
+	}
+	tx := &DijkstraTransaction{
+		TxIsValid: true,
+		Body: DijkstraTransactionBody{
+			TxSubTransactions: cbor.NewSetType([]DijkstraSubTransaction{{
+				Body: DijkstraSubTransactionBody{
+					TxCertificates: []common.CertificateWrapper{{
+						Type: uint(
+							common.CertificateTypeAuthCommitteeHot,
+						),
+						Certificate: &common.AuthCommitteeHotCertificate{
+							CertType: uint(
+								common.CertificateTypeAuthCommitteeHot,
+							),
+							ColdCredential: cold,
+							HotCredential:  hot,
+						},
+					}},
+				},
+			}}, true),
+			TxVotingProcedures: common.VotingProcedures{
+				voter: {new(common.GovActionId): {}},
+			},
+		},
+	}
+	params := &DijkstraProtocolParameters{
+		ConwayProtocolParameters: conway.ConwayProtocolParameters{
+			ProtocolVersion: common.ProtocolParametersProtocolVersion{
+				Major: common.ProtocolVersionDijkstra,
+			},
+		},
+	}
+
+	require.NoError(t, UtxoValidateUnknownVoters(tx, 0, state, params))
+	var unknownAction conway.UnknownGovActionIdError
+	require.ErrorAs(
+		t,
+		UtxoValidateUnknownGovActionIds(tx, 0, state, params),
+		&unknownAction,
+	)
+	var unelected conway.UnelectedCommitteeVoterError
+	require.ErrorAs(
+		t,
+		UtxoValidateUnelectedCommitteeVoters(tx, 0, state, params),
+		&unelected,
+	)
+}

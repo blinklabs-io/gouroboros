@@ -4086,7 +4086,7 @@ func UtxoValidateUnknownGovActionIds(
 	pp common.ProtocolParameters,
 ) error {
 	resolver := govActionResolver{tx: tx, ls: ls}
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	var unknown []common.GovActionId
 	for voter, actionVotes := range tx.VotingProcedures() {
 		if voter != nil && !voters.knownVoterOrUnresolved(*voter) {
@@ -4178,8 +4178,9 @@ func electedCommitteeColdCredentials(
 
 // UtxoValidateUnknownVoters rejects votes cast by a voter that does not
 // exist in the ledger state: an unregistered DRep, an unregistered stake
-// pool, or a committee hot key that is not currently authorized and, from
-// PV11, elected (ConwayGovPredFailure.VotersDoNotExist).
+// pool, or a committee hot key that no cold credential currently authorizes
+// (ConwayGovPredFailure.VotersDoNotExist). Committee election is
+// UtxoValidateUnelectedCommitteeVoters' concern.
 func UtxoValidateUnknownVoters(
 	tx common.Transaction,
 	slot uint64,
@@ -4197,7 +4198,7 @@ func UtxoValidateUnknownVoters(
 		return nil
 	}
 
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter := range votes {
 		if voter == nil {
 			continue
@@ -4217,10 +4218,8 @@ func UtxoValidateUnknownVoters(
 // UtxoValidateUnknownVoters and for the rules that, like the reference, only
 // look at the votes of voters that exist.
 type conwayVoterResolver struct {
-	tx                      common.Transaction
 	slot                    uint64
 	ls                      common.LedgerState
-	pp                      common.ProtocolParameters
 	overlay                 *conwayCertsOverlay
 	committeeStateChecked   bool
 	committeeStateAvailable bool
@@ -4231,7 +4230,6 @@ func newConwayVoterResolver(
 	tx common.Transaction,
 	slot uint64,
 	ls common.LedgerState,
-	pp common.ProtocolParameters,
 ) *conwayVoterResolver {
 	// The reference (conwayGovTransition, internVoter) resolves every
 	// voter type against certStateAfterCERTS, not against pre-transaction
@@ -4239,10 +4237,8 @@ func newConwayVoterResolver(
 	// transaction registers or authorizes via an earlier certificate is a
 	// known voter.
 	return &conwayVoterResolver{
-		tx:      tx,
 		slot:    slot,
 		ls:      ls,
-		pp:      pp,
 		overlay: newConwayCertsOverlay(tx, ls),
 	}
 }
@@ -4302,31 +4298,15 @@ func (r *conwayVoterResolver) exists(voter common.Voter) (bool, error) {
 		if !r.committeeStateAvailable {
 			return false, lookupError(CommitteeStateUnavailableError{})
 		}
-		if params, ok := r.pp.(*ConwayProtocolParameters); ok &&
-			common.IsProtocolVersionAtLeast(
-				params.ProtocolVersion.Major, 0,
-				common.ProtocolVersionVanRossem,
-			) {
-			votingState, ok := common.CommitteeVotingStateFor(r.ls)
-			if !ok {
-				return false, lookupError(CommitteeStateUnavailableError{})
-			}
-			elected, err := electedCommitteeColdCredentials(
-				r.tx,
-				votingState,
-				hotCredential,
-			)
-			if err != nil {
-				return false, lookupError(err)
-			}
-			return len(elected) != 0, nil
-		}
 		// A hot credential may be authorized by more than one cold
 		// credential at once (cardano-ledger-core's
 		// authorizedHotCommitteeCredentials: "there is no unique
-		// mapping from Hot to Cold credential"), so hot is a known,
-		// seated voter whenever *any* candidate qualifies, not merely
+		// mapping from Hot to Cold credential"), so hot is a known voter
+		// whenever *any* authorization is unresigned, not merely
 		// whichever single witness an older provider happens to name.
+		// Election does not matter here: authorizedHotCommitteeCredentials
+		// ignores it, and from PV11 an unelected voter is
+		// UtxoValidateUnelectedCommitteeVoters' failure.
 		members, err := r.overlay.CommitteeHotCredentialMembers(
 			hotCredential,
 		)
@@ -4383,7 +4363,7 @@ func UtxoValidateVotingOnExpiredGovAction(
 	pp common.ProtocolParameters,
 ) error {
 	resolver := govActionResolver{tx: tx, ls: ls}
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range tx.VotingProcedures() {
 		if voter == nil || !voters.knownVoterOrUnresolved(*voter) {
 			continue
@@ -4474,7 +4454,7 @@ func UtxoValidateBootstrapVotingRestrictions(
 		}
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range tx.VotingProcedures() {
 		if voter == nil || !voters.knownVoterOrUnresolved(*voter) {
 			continue
@@ -4549,7 +4529,7 @@ func UtxoValidateStakePoolVotingRestrictions(
 		return nil
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range votes {
 		if voter == nil || voter.Type != common.VoterTypeStakingPoolKeyHash ||
 			!voters.knownVoterOrUnresolved(*voter) {
@@ -4634,7 +4614,7 @@ func UtxoValidateCCVotingRestrictions(
 	}
 
 	resolver := govActionResolver{tx: tx, ls: ls}
-	voters := newConwayVoterResolver(tx, slot, ls, pp)
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range votes {
 		// Only check CC voters
 		if voter == nil ||
