@@ -99,6 +99,8 @@ func TestSupplementalDatumsAllowsSubtransactionReferenceInputDatumOnMusashiTx(
 	err = UtxoValidateSupplementalDatums(
 		tx, 0, stateWith(nil), dijkstraGuardTestPParams(),
 	)
+	// A single datum failure keeps its concrete error type.
+	require.IsType(t, conway.NotAllowedSupplementalDatumsError{}, err)
 	var notAllowed conway.NotAllowedSupplementalDatumsError
 	require.ErrorAs(t, err, &notAllowed)
 	require.Equal(t, []common.Blake2b256{datumHash}, notAllowed.DatumHashes)

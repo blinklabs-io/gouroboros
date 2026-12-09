@@ -4673,16 +4673,20 @@ func UtxoValidateSupplementalDatums(
 				extra = append(extra, sub.tx)
 			}
 		}
-		if err := errors.Join(
-			requiredErr,
-			common.ValidateSupplementalDatumsWithExtraBodies(
-				level.tx,
-				ls,
-				level.view.Available,
-				extra,
-			),
-		); err != nil {
-			return err
+		supplementalErr := common.ValidateSupplementalDatumsWithExtraBodies(
+			level.tx,
+			ls,
+			level.view.Available,
+			extra,
+		)
+		// A single failure keeps its concrete type.
+		switch {
+		case requiredErr != nil && supplementalErr != nil:
+			return errors.Join(requiredErr, supplementalErr)
+		case requiredErr != nil:
+			return requiredErr
+		case supplementalErr != nil:
+			return supplementalErr
 		}
 	}
 	return nil
