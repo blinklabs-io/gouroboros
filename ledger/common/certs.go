@@ -103,7 +103,9 @@ var integerCertificateElements = map[CertificateType][]int{
 
 // validateCertificateSimpleValues refuses null in an integer element and
 // undefined anywhere. An integer destination would otherwise read null as
-// zero and an optional pointer would read undefined as absent.
+// zero and an optional pointer would read undefined as absent. Every
+// certificate type's own decoder runs it, so a certificate decoded directly is
+// held to the same rules as one decoded through CertificateWrapper.
 func validateCertificateSimpleValues(
 	data []byte,
 	certType CertificateType,
@@ -187,12 +189,6 @@ func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 		tmpCert = &UpdateDrepCertificate{}
 	default:
 		return fmt.Errorf("unknown certificate type: %d", certType)
-	}
-	if err := validateCertificateSimpleValues(
-		data,
-		CertificateType(certType),
-	); err != nil {
-		return err
 	}
 	// Decode cert
 	if _, err := cbor.Decode(data, tmpCert); err != nil {
@@ -418,6 +414,12 @@ type StakeRegistrationCertificate struct {
 func (c StakeRegistrationCertificate) isCertificate() {}
 
 func (c *StakeRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeRegistration,
+	); err != nil {
+		return err
+	}
 	type tStakeRegistrationCertificate StakeRegistrationCertificate
 	var tmp tStakeRegistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -454,6 +456,12 @@ type StakeDeregistrationCertificate struct {
 func (c StakeDeregistrationCertificate) isCertificate() {}
 
 func (c *StakeDeregistrationCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeDeregistration,
+	); err != nil {
+		return err
+	}
 	type tStakeDeregistrationCertificate StakeDeregistrationCertificate
 	var tmp tStakeDeregistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -493,6 +501,12 @@ type StakeDelegationCertificate struct {
 func (c StakeDelegationCertificate) isCertificate() {}
 
 func (c *StakeDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeDelegation,
+	); err != nil {
+		return err
+	}
 	type tStakeDelegationCertificate StakeDelegationCertificate
 	var tmp tStakeDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -1801,6 +1815,12 @@ func (c PoolRegistrationCertificate) MarshalJSON() ([]byte, error) {
 func (c *PoolRegistrationCertificate) isCertificate() {}
 
 func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypePoolRegistration,
+	); err != nil {
+		return err
+	}
 	type legacyPoolRegistrationCertificate struct {
 		cbor.StructAsArray
 		CertType      uint
@@ -2119,6 +2139,12 @@ type PoolRetirementCertificate struct {
 func (c PoolRetirementCertificate) isCertificate() {}
 
 func (c *PoolRetirementCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypePoolRetirement,
+	); err != nil {
+		return err
+	}
 	type tPoolRetirementCertificate PoolRetirementCertificate
 	var tmp tPoolRetirementCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2156,6 +2182,12 @@ type GenesisKeyDelegationCertificate struct {
 func (c GenesisKeyDelegationCertificate) isCertificate() {}
 
 func (c *GenesisKeyDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeGenesisKeyDelegation,
+	); err != nil {
+		return err
+	}
 	type tGenesisKeyDelegationCertificate GenesisKeyDelegationCertificate
 	var tmp tGenesisKeyDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2355,6 +2387,12 @@ func (c MoveInstantaneousRewardsCertificate) isCertificate() {}
 func (c *MoveInstantaneousRewardsCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeMoveInstantaneousRewards,
+	); err != nil {
+		return err
+	}
 	type tMoveInstantaneousRewardsCertificate MoveInstantaneousRewardsCertificate
 	var tmp tMoveInstantaneousRewardsCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2439,6 +2477,12 @@ func (c RegistrationCertificate) isCertificate() {}
 func (c *RegistrationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeRegistration,
+	); err != nil {
+		return err
+	}
 	type tRegistrationCertificate RegistrationCertificate
 	var tmp tRegistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2486,6 +2530,12 @@ func (c DeregistrationCertificate) isCertificate() {}
 func (c *DeregistrationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeDeregistration,
+	); err != nil {
+		return err
+	}
 	type tDeregistrationCertificate DeregistrationCertificate
 	var tmp tDeregistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2533,6 +2583,12 @@ func (c VoteDelegationCertificate) isCertificate() {}
 func (c *VoteDelegationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeVoteDelegation,
+	); err != nil {
+		return err
+	}
 	type tVoteDelegationCertificate VoteDelegationCertificate
 	var tmp tVoteDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2580,6 +2636,12 @@ func (c StakeVoteDelegationCertificate) isCertificate() {}
 func (c *StakeVoteDelegationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeVoteDelegation,
+	); err != nil {
+		return err
+	}
 	type tStakeVoteDelegationCertificate StakeVoteDelegationCertificate
 	var tmp tStakeVoteDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2629,6 +2691,12 @@ func (c StakeRegistrationDelegationCertificate) isCertificate() {}
 func (c *StakeRegistrationDelegationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeRegistrationDelegation,
+	); err != nil {
+		return err
+	}
 	type tStakeRegistrationDelegationCertificate StakeRegistrationDelegationCertificate
 	var tmp tStakeRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2678,6 +2746,12 @@ func (c VoteRegistrationDelegationCertificate) isCertificate() {}
 func (c *VoteRegistrationDelegationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeVoteRegistrationDelegation,
+	); err != nil {
+		return err
+	}
 	type tVoteRegistrationDelegationCertificate VoteRegistrationDelegationCertificate
 	var tmp tVoteRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2733,6 +2807,12 @@ func (c StakeVoteRegistrationDelegationCertificate) isCertificate() {}
 func (c *StakeVoteRegistrationDelegationCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeStakeVoteRegistrationDelegation,
+	); err != nil {
+		return err
+	}
 	type tStakeVoteRegistrationDelegationCertificate StakeVoteRegistrationDelegationCertificate
 	var tmp tStakeVoteRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2788,6 +2868,12 @@ func (c AuthCommitteeHotCertificate) isCertificate() {}
 func (c *AuthCommitteeHotCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeAuthCommitteeHot,
+	); err != nil {
+		return err
+	}
 	type tAuthCommitteeHotCertificate AuthCommitteeHotCertificate
 	var tmp tAuthCommitteeHotCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2834,6 +2920,12 @@ func (c ResignCommitteeColdCertificate) isCertificate() {}
 func (c *ResignCommitteeColdCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeResignCommitteeCold,
+	); err != nil {
+		return err
+	}
 	type tResignCommitteeColdCertificate ResignCommitteeColdCertificate
 	var tmp tResignCommitteeColdCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2884,6 +2976,12 @@ func (c RegistrationDrepCertificate) isCertificate() {}
 func (c *RegistrationDrepCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeRegistrationDrep,
+	); err != nil {
+		return err
+	}
 	type tRegistrationDrepCertificate RegistrationDrepCertificate
 	var tmp tRegistrationDrepCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -2940,6 +3038,12 @@ func (c DeregistrationDrepCertificate) isCertificate() {}
 func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeDeregistrationDrep,
+	); err != nil {
+		return err
+	}
 	if err := ValidateCBORArrayLength(
 		cborData,
 		3,
@@ -3006,6 +3110,12 @@ func (c UpdateDrepCertificate) isCertificate() {}
 func (c *UpdateDrepCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeUpdateDrep,
+	); err != nil {
+		return err
+	}
 	if err := ValidateCBORArrayLength(
 		cborData,
 		3,

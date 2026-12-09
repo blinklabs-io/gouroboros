@@ -80,9 +80,11 @@ func TestDijkstraBlockHeaderVrfOutputSize(t *testing.T) {
 	var parts []cbor.RawMessage
 	_, err = cbor.Decode(valid, &parts)
 	require.NoError(t, err)
+	require.Len(t, parts, 2)
 	var body []cbor.RawMessage
 	_, err = cbor.Decode(parts[0], &body)
 	require.NoError(t, err)
+	require.Len(t, body, 10)
 	var vrf struct {
 		cbor.StructAsArray
 		Output []byte
@@ -133,12 +135,15 @@ func TestDijkstraBlockHeaderIndefiniteVrfResult(t *testing.T) {
 	var parts []cbor.RawMessage
 	_, err = cbor.Decode(valid, &parts)
 	require.NoError(t, err)
+	require.Len(t, parts, 2)
 	var body []cbor.RawMessage
 	_, err = cbor.Decode(parts[0], &body)
 	require.NoError(t, err)
+	require.Len(t, body, 10)
 	var vrf []cbor.RawMessage
 	_, err = cbor.Decode(body[5], &vrf)
 	require.NoError(t, err)
+	require.Len(t, vrf, 2)
 	fields := append([]cbor.RawMessage(nil), body...)
 	fields[5], err = cbor.Encode(cbor.IndefLengthList{vrf[0], vrf[1]})
 	require.NoError(t, err)

@@ -606,6 +606,12 @@ func (vp *VotingProcedure) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
 		return err
 	}
+	if len(fields) != 2 {
+		return fmt.Errorf(
+			"voting procedure must contain 2 array elements, got %d",
+			len(fields),
+		)
+	}
 	if isCBORSimple(fields[0], 0xf6) || isCBORSimple(fields[0], 0xf7) {
 		return errors.New("voting procedure vote cannot be null or undefined")
 	}

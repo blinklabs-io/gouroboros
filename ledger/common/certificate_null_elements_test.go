@@ -30,6 +30,69 @@ import (
 // registration, are optional.
 func TestCertificateWrapperNullElements(t *testing.T) {
 	t.Parallel()
+	for _, tc := range certificateNullElementCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wire, err := hex.DecodeString(tc.wire)
+			require.NoError(t, err)
+			var certificate common.CertificateWrapper
+			_, err = cbor.Decode(wire, &certificate)
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+		})
+	}
+}
+
+// Each certificate type is exported with its own decoder, so a certificate
+// decoded directly, without CertificateWrapper, is held to the same rules.
+func TestCertificateNullElementsDirectDecode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range certificateNullElementCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wire, err := hex.DecodeString(tc.wire)
+			require.NoError(t, err)
+			certType, err := cbor.DecodeIdFromList(wire)
+			require.NoError(t, err)
+			var certificate common.Certificate
+			switch common.CertificateType(certType) {
+			case common.CertificateTypeRegistration:
+				certificate = &common.RegistrationCertificate{}
+			case common.CertificateTypeStakeVoteRegistrationDelegation:
+				certificate = &common.StakeVoteRegistrationDelegationCertificate{}
+			case common.CertificateTypePoolRetirement:
+				certificate = &common.PoolRetirementCertificate{}
+			case common.CertificateTypeRegistrationDrep:
+				certificate = &common.RegistrationDrepCertificate{}
+			case common.CertificateTypePoolRegistration:
+				certificate = &common.PoolRegistrationCertificate{}
+			case common.CertificateTypeUpdateDrep:
+				certificate = &common.UpdateDrepCertificate{}
+			case common.CertificateTypeResignCommitteeCold:
+				certificate = &common.ResignCommitteeColdCertificate{}
+			default:
+				t.Fatalf("no concrete type for certificate type %d", certType)
+			}
+			_, err = cbor.Decode(wire, certificate)
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+		})
+	}
+}
+
+type certificateNullElementCase struct {
+	name  string
+	wire  string
+	valid bool
+}
+
+func certificateNullElementCases() []certificateNullElementCase {
 	credential := "820058" + "1c" + strings.Repeat("11", 28)
 	hash := "581c" + strings.Repeat("22", 28)
 	anchor := "82" + "6968747470733a2f2f78" + "5820" + strings.Repeat("33", 32)
@@ -38,11 +101,7 @@ func TestCertificateWrapperNullElements(t *testing.T) {
 	pool := func(pledge, cost, relays string) string {
 		return poolPrefix + pledge + cost + poolSuffix + relays + "f6"
 	}
-	cases := []struct {
-		name  string
-		wire  string
-		valid bool
-	}{
+	return []certificateNullElementCase{
 		{"registration", "8307" + credential + "01", true},
 		{"registration null deposit", "8307" + credential + "f6", false},
 		{
@@ -95,19 +154,5 @@ func TestCertificateWrapperNullElements(t *testing.T) {
 			"830f" + credential + "f7",
 			false,
 		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			wire, err := hex.DecodeString(tc.wire)
-			require.NoError(t, err)
-			var certificate common.CertificateWrapper
-			_, err = cbor.Decode(wire, &certificate)
-			if tc.valid {
-				require.NoError(t, err)
-				return
-			}
-			require.Error(t, err)
-		})
 	}
 }
