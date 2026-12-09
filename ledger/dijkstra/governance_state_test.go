@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -188,6 +189,87 @@ func TestDijkstraCommitteeAuthorizationCarriesAcrossSubtransactions(
 	}
 
 	require.NoError(t, UtxoValidateUnknownVoters(tx, 0, state, params))
+}
+
+// TestDijkstraCCVotingRestrictionSeesEarlierLevelAuthorization covers the
+// committee view the CC restriction rule resolves voters in: it skips unknown
+// voters, so a hot key an earlier level authorizes must be known to it, or a
+// committee vote on NoConfidence would escape the restriction.
+func TestDijkstraCCVotingRestrictionSeesEarlierLevelAuthorization(
+	t *testing.T,
+) {
+	t.Parallel()
+	cold := common.Credential{
+		CredType:   common.CredentialTypeAddrKeyHash,
+		Credential: common.Blake2b224Hash([]byte("cc-restriction-cold")),
+	}
+	hot := common.Credential{
+		CredType:   common.CredentialTypeAddrKeyHash,
+		Credential: common.Blake2b224Hash([]byte("cc-restriction-hot")),
+	}
+	actionId := common.GovActionId{TransactionId: common.Blake2b256{0x02}}
+	state := dijkstraCommitteeVotingState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithCommitteeMembers([]common.CommitteeMember{
+				{ColdKey: cold.Credential, ExpiryEpoch: 20},
+			}).
+			WithGovActions(map[string]*common.GovActionState{
+				fmt.Sprintf(
+					"%x#%d",
+					actionId.TransactionId[:],
+					actionId.GovActionIdx,
+				): {
+					ActionId:   actionId,
+					ActionType: common.GovActionTypeNoConfidence,
+					ExpirySlot: 10,
+				},
+			}).
+			Build(),
+	}
+	authorize := &common.AuthCommitteeHotCertificate{
+		CertType:       uint(common.CertificateTypeAuthCommitteeHot),
+		ColdCredential: cold,
+		HotCredential:  hot,
+	}
+	voter := &common.Voter{
+		Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
+		Hash: hot.Credential,
+	}
+	tx := &DijkstraTransaction{
+		TxIsValid: true,
+		Body: DijkstraTransactionBody{
+			TxSubTransactions: cbor.NewSetType([]DijkstraSubTransaction{
+				{Body: DijkstraSubTransactionBody{
+					TxCertificates: []common.CertificateWrapper{{
+						Type: uint(
+							common.CertificateTypeAuthCommitteeHot,
+						),
+						Certificate: authorize,
+					}},
+				}},
+				{Body: DijkstraSubTransactionBody{
+					TxVotingProcedures: common.VotingProcedures{
+						voter: {&actionId: {Vote: common.GovVoteYes}},
+					},
+				}},
+			}, true),
+		},
+	}
+	params := &DijkstraProtocolParameters{
+		ConwayProtocolParameters: conway.ConwayProtocolParameters{
+			ProtocolVersion: common.ProtocolParametersProtocolVersion{
+				Major: common.ProtocolVersionDijkstra,
+			},
+		},
+	}
+
+	require.NoError(t, UtxoValidateUnknownVoters(tx, 0, state, params))
+	var restriction conway.CCVotingRestrictionError
+	require.ErrorAs(
+		t,
+		UtxoValidateCCVotingRestrictions(tx, 0, state, params),
+		&restriction,
+	)
 }
 
 func TestDijkstraCommitteeAuthorizationCarriesToTopLevelUnelectedVoter(
