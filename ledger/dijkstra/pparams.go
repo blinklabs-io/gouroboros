@@ -773,7 +773,11 @@ func (u DijkstraProtocolParameterUpdate) refInputsCostPerMultiAssetByte() *uint6
 
 func (DijkstraProtocolParameterUpdate) IsProtocolParameterUpdate() {}
 
-func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
+func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(wireCbor []byte) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	type tDijkstraProtocolParameterUpdate DijkstraProtocolParameterUpdate
 	var tmp tDijkstraProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -852,7 +856,7 @@ func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	}
 	*u = DijkstraProtocolParameterUpdate(tmp)
 	u.RefInputsCostPerMultiAssetPolicy = u.RefInputsCostPerMultiAssetByte
-	u.SetCbor(cborData)
+	u.SetCbor(wireCbor)
 	return nil
 }
 
