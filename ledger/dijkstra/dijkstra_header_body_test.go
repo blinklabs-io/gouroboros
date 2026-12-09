@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/babbage"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/stretchr/testify/require"
 )
 
@@ -73,6 +75,81 @@ func TestDijkstraBlockHeaderBodyDecodesEbAnnouncement(t *testing.T) {
 	require.NotNil(t, body.EbAnnouncement)
 	require.Equal(t, hash, body.EbAnnouncement.EbHash[:])
 	require.Equal(t, uint32(1234), body.EbAnnouncement.EbSize)
+}
+
+// Without the retained bytes, the typed fields alone reproduce the body. The
+// previous hash is set because the Babbage encoder writes a null one as 32
+// zero bytes.
+func TestDijkstraBlockHeaderBodyEncodesTypedFields(t *testing.T) {
+	t.Parallel()
+	fields := dijkstraHeaderBodyFields(t)
+	prevHash, err := cbor.Encode(make([]byte, 32))
+	require.NoError(t, err)
+	hash := make([]byte, 32)
+	hash[0] = 0xeb
+	announcement, err := cbor.Encode([]any{hash, uint64(1234)})
+	require.NoError(t, err)
+	tests := map[string][]any{
+		"null announcement": {false, nil},
+		"announcement":      {true, cbor.RawMessage(announcement)},
+	}
+	for name, extension := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := make([]any, 0, dijkstraHeaderBodyFieldCount)
+			for idx, field := range fields[:babbageHeaderBodyFieldCount] {
+				if idx == 2 {
+					field = prevHash
+				}
+				out = append(out, field)
+			}
+			raw, err := cbor.Encode(append(out, extension...))
+			require.NoError(t, err)
+
+			var body DijkstraBlockHeaderBody
+			require.NoError(t, body.UnmarshalCBOR(raw))
+			body.SetCbor(nil)
+			if body.EbAnnouncement != nil {
+				body.EbAnnouncement.SetCbor(nil)
+			}
+			encoded, err := body.MarshalCBOR()
+			require.NoError(t, err)
+			require.Equal(t, raw, encoded)
+		})
+	}
+}
+
+// A body built around a decoded Babbage header body still encodes all twelve
+// fields: the embedded body's retained bytes are the ten-field form.
+func TestDijkstraBlockHeaderBodyEncodesFromEmbeddedBabbageBody(t *testing.T) {
+	t.Parallel()
+	fields := dijkstraHeaderBodyFields(t)
+	praosCbor, err := cbor.Encode(fields[:babbageHeaderBodyFieldCount])
+	require.NoError(t, err)
+	var praos babbage.BabbageBlockHeaderBody
+	_, err = cbor.Decode(praosCbor, &praos)
+	require.NoError(t, err)
+	require.Equal(t, praosCbor, praos.Cbor())
+
+	hash := make([]byte, 32)
+	hash[0] = 0xeb
+	body := DijkstraBlockHeaderBody{
+		BabbageBlockHeaderBody: praos,
+		LeiosCertified:         true,
+		EbAnnouncement: &DijkstraEbAnnouncement{
+			EbHash: common.NewBlake2b256(hash),
+			EbSize: 1234,
+		},
+	}
+	encoded, err := body.MarshalCBOR()
+	require.NoError(t, err)
+
+	var decoded DijkstraBlockHeaderBody
+	require.NoError(t, decoded.UnmarshalCBOR(encoded))
+	require.True(t, decoded.LeiosCertified)
+	require.NotNil(t, decoded.EbAnnouncement)
+	require.Equal(t, uint32(1234), decoded.EbAnnouncement.EbSize)
+	require.Equal(t, praos.BlockBodySize, decoded.BlockBodySize)
 }
 
 func TestDijkstraBlockHeaderBodyRejectsMalformedBodies(t *testing.T) {
@@ -153,6 +230,12 @@ func TestDijkstraEbAnnouncementRejectsMalformed(t *testing.T) {
 		"short hash":  []any{hash[:31], uint64(1)},
 		"long hash":   []any{append(hash, 0), uint64(1)},
 		"hash is int": []any{uint64(1), uint64(1)},
+		"hash is array of 32 ints": []any{
+			make([]uint64, 32), uint64(1),
+		},
+		"size null":      []any{hash, nil},
+		"size undefined": []any{hash, cbor.RawMessage{0xf7}},
+		"size bytes":     []any{hash, []byte{1}},
 	}
 	for name, value := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -172,9 +255,11 @@ func TestDijkstraBlockHeaderRejectsWrongVrfOutputSize(t *testing.T) {
 	var top []cbor.RawMessage
 	_, err := cbor.Decode(full, &top)
 	require.NoError(t, err)
+	require.Len(t, top, 2)
 	var body []cbor.RawMessage
 	_, err = cbor.Decode(top[0], &body)
 	require.NoError(t, err)
+	require.Len(t, body, dijkstraHeaderBodyFieldCount)
 
 	var valid DijkstraBlockHeader
 	require.NoError(t, valid.UnmarshalCBOR(full))

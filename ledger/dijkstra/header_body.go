@@ -26,6 +26,9 @@ import (
 // dijkstraVrfOutputSize is the VRF output length in vrf_cert.
 const dijkstraVrfOutputSize = 64
 
+// cborTypeUnsignedInt is CBOR major type 0.
+const cborTypeUnsignedInt uint8 = 0x00
+
 // DijkstraEbAnnouncement is the eb_announcement a ranking block carries in its
 // header body:
 //
@@ -46,6 +49,16 @@ func (a *DijkstraEbAnnouncement) UnmarshalCBOR(data []byte) error {
 			"invalid eb_announcement: expected 2 elements, got %d",
 			len(pair),
 		)
+	}
+	// A CBOR array of small integers also decodes into []byte, and null or
+	// undefined into an integer as zero, so check the major types first.
+	if len(pair[0]) == 0 ||
+		pair[0][0]&cbor.CborTypeMask != cbor.CborTypeByteString {
+		return errors.New("invalid eb_hash: not a CBOR byte string")
+	}
+	if len(pair[1]) == 0 ||
+		pair[1][0]&cbor.CborTypeMask != cborTypeUnsignedInt {
+		return errors.New("invalid eb_size: not a CBOR unsigned integer")
 	}
 	var hashBytes []byte
 	if _, err := cbor.Decode(pair[0], &hashBytes); err != nil {
@@ -139,7 +152,9 @@ func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 }
 
 func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {
-	if raw := b.Cbor(); raw != nil {
+	// Cbor is promoted from the embedded Babbage body, which may hold the
+	// ten-field bytes it was decoded from; only twelve-field bytes are ours.
+	if raw := b.Cbor(); raw != nil && isDijkstraHeaderBodyCbor(raw) {
 		return raw, nil
 	}
 	praosCbor, err := cbor.Encode(&b.BabbageBlockHeaderBody)
@@ -162,4 +177,17 @@ func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {
 		return cbor.Encode(append(out, b.EbAnnouncement))
 	}
 	return cbor.Encode(append(out, nil))
+}
+
+// isDijkstraHeaderBodyCbor reports whether raw is a twelve-element array.
+func isDijkstraHeaderBodyCbor(raw []byte) bool {
+	count, _, indefinite := cbor.ArrayInfo(raw)
+	if !indefinite {
+		return count == dijkstraHeaderBodyFieldCount
+	}
+	var fields []cbor.RawMessage
+	if _, err := cbor.Decode(raw, &fields); err != nil {
+		return false
+	}
+	return len(fields) == dijkstraHeaderBodyFieldCount
 }

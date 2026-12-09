@@ -116,6 +116,7 @@ func TestDijkstraFourComponentBlockBodyDecodesCertifiedBodyWithTransactions(
 	require.Len(t, decoded.Transactions, 1)
 	require.NotNil(t, decoded.LeiosCertificate)
 	require.Len(t, decoded.LeiosCertificate.Signers, 1)
+	require.Equal(t, fourCbor, decoded.Cbor())
 }
 
 // An empty transaction list alongside a certificate is the legal certified

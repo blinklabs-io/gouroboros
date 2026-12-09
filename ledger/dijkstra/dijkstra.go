@@ -444,6 +444,23 @@ func decodeDijkstraInvalidTransactions(raw cbor.RawMessage) ([]uint, error) {
 	if isCborNull(raw) {
 		return nil, nil
 	}
+	// Null or undefined decodes into a uint16 as zero, so check each member's
+	// major type before the typed decode.
+	var members cbor.SetType[cbor.RawMessage]
+	if _, err := cbor.Decode(raw, &members); err != nil {
+		return nil, fmt.Errorf(
+			"decode Dijkstra invalid transactions: %w",
+			err,
+		)
+	}
+	for _, member := range members.Items() {
+		if len(member) == 0 ||
+			member[0]&cbor.CborTypeMask != cborTypeUnsignedInt {
+			return nil, errors.New(
+				"decode Dijkstra invalid transactions: member is not an unsigned integer",
+			)
+		}
+	}
 	var set cbor.SetType[uint16]
 	if _, err := cbor.Decode(raw, &set); err != nil {
 		return nil, fmt.Errorf(

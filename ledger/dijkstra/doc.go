@@ -29,15 +29,15 @@
 // block_transaction carrying its validity flag, and a twelve-field
 // header_body whose tenth field is header_version_info.
 //
+// A verbatim copy of that revision's CDDL is vendored at
+// testdata/dijkstra.cddl for reference and diffing against upstream.
+//
 // The decoders also accept the four-field block_body of the older CDDL
 // revision the Cardano CBOR dataset follows ([invalid_transactions,
 // transactions, leios_certificate, peras_certificate], transactions without a
 // validity flag), on decode only; the three-field body above stays the form a
 // constructed body encodes. The standalone header_body and eb_announcement
 // rules are decoded too.
-//
-// A verbatim copy of that revision's CDDL is vendored at
-// testdata/dijkstra.cddl for reference and diffing against upstream.
 //
 // When updating types to track upstream changes, bump the commit hash above,
 // refresh testdata/dijkstra.cddl from the same revision, and keep them in sync

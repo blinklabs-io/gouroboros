@@ -861,7 +861,9 @@ func TestDijkstraBlockBodyRejectsWrongComponentCount(t *testing.T) {
 }
 
 func TestDijkstraBlockBodyAppliesInvalidTransactionIndices(t *testing.T) {
-	bodyCbor, err := cbor.Encode(minimalFourComponentBlockBodyParts([]uint64{0}))
+	bodyCbor, err := cbor.Encode(
+		minimalFourComponentBlockBodyParts([]uint64{0}),
+	)
 	require.NoError(t, err)
 
 	var blockBody DijkstraBlockBody
@@ -871,10 +873,54 @@ func TestDijkstraBlockBodyAppliesInvalidTransactionIndices(t *testing.T) {
 	require.False(t, blockBody.Transactions[0].IsValid())
 }
 
+// A null or undefined set member decodes into a uint16 as zero, so it must be
+// refused before conversion rather than marking transaction 0 invalid.
+func TestDijkstraBlockBodyRejectsNonIntegerInvalidTransactionIndex(
+	t *testing.T,
+) {
+	tests := map[string]cbor.RawMessage{
+		"null":         {0x81, 0xf6},
+		"undefined":    {0x81, 0xf7},
+		"tagged null":  {0xd9, 0x01, 0x02, 0x81, 0xf6},
+		"negative":     {0x81, 0x20},
+		"byte string":  {0x81, 0x41, 0x00},
+		"bool":         {0x81, 0xf4},
+		"nested array": {0x81, 0x81, 0x00},
+	}
+	for name, invalid := range tests {
+		t.Run(name, func(t *testing.T) {
+			parts := minimalFourComponentBlockBodyParts(nil)
+			parts[0] = invalid
+			bodyCbor, err := cbor.Encode(parts)
+			require.NoError(t, err)
+
+			var blockBody DijkstraBlockBody
+			require.Error(t, blockBody.UnmarshalCBOR(bodyCbor))
+		})
+	}
+	for name, valid := range map[string]cbor.RawMessage{
+		"zero":        {0x81, 0x00},
+		"tagged zero": {0xd9, 0x01, 0x02, 0x81, 0x00},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parts := minimalFourComponentBlockBodyParts(nil)
+			parts[0] = valid
+			bodyCbor, err := cbor.Encode(parts)
+			require.NoError(t, err)
+
+			var blockBody DijkstraBlockBody
+			require.NoError(t, blockBody.UnmarshalCBOR(bodyCbor))
+			require.Equal(t, []uint{0}, blockBody.InvalidTransactions)
+		})
+	}
+}
+
 func TestDijkstraBlockBodyRejectsInvalidTransactionIndexOutOfRange(
 	t *testing.T,
 ) {
-	bodyCbor, err := cbor.Encode(minimalFourComponentBlockBodyParts([]uint64{1}))
+	bodyCbor, err := cbor.Encode(
+		minimalFourComponentBlockBodyParts([]uint64{1}),
+	)
 	require.NoError(t, err)
 
 	var blockBody DijkstraBlockBody
@@ -888,7 +934,9 @@ func TestDijkstraBlockBodyRejectsInvalidTransactionIndexOutOfRange(
 func TestDijkstraBlockBodyRejectsDuplicateInvalidTransactionIndex(
 	t *testing.T,
 ) {
-	bodyCbor, err := cbor.Encode(minimalFourComponentBlockBodyParts([]uint64{0, 0}))
+	bodyCbor, err := cbor.Encode(
+		minimalFourComponentBlockBodyParts([]uint64{0, 0}),
+	)
 	require.NoError(t, err)
 
 	var blockBody DijkstraBlockBody
