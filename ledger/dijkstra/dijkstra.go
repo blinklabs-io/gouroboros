@@ -282,38 +282,22 @@ func (c *DijkstraLeiosCertificate) Validate(committeeSize uint64) error {
 	return common.ValidateLeiosSignerBitfield(c.Signers, committeeSize)
 }
 
-// DijkstraBlockBody is the Dijkstra block body. Two wire shapes decode.
-//
-// The current shape is a 3-element array, and the one a constructed body
-// encodes:
+// DijkstraBlockBody is the Dijkstra block body. Per the pinned
+// cardano-ledger Dijkstra CDDL it is a 3-element array:
 //
 //	block_body =
 //	  [ transactions         : [* block_transaction]
-//	  , leios_certificate    : leios_certificate / nil
-//	  , peras_certificate    : peras_certificate / nil ]
+//	  , leios_certificate     : leios_certificate / nil
+//	  , peras_certificate     : peras_certificate / nil ]
 //
-// where each block_transaction carries its validity flag as the final array
-// element. Transactions are stored inline (full transaction arrays) rather
-// than as parallel tx-body / witness-set / metadata segments.
-//
-// An older revision of the CDDL, still followed by the Cardano CBOR dataset,
-// has a 4-element array that is accepted on decode only:
-//
-//	block_body =
-//	  [ invalid_transactions : nonempty_set<transaction_index> / nil
-//	  , transactions         : [* transaction]
-//	  , leios_certificate    : leios_certificate / nil
-//	  , peras_certificate    : peras_certificate / nil ]
-//
-// Its transactions carry no validity flag; the indices in
-// invalid_transactions mark the phase-2-invalid ones.
-//
-// MarshalCBOR returns the decoded bytes when present, and otherwise encodes
-// the 3-element shape.
+// Unlike pre-Dijkstra eras, transactions are stored inline (each a full
+// [transaction_body, transaction_witness_set, auxiliary_data/nil] array) rather
+// than as parallel tx-body / witness-set / metadata segments. Block
+// transactions carry their validity flag as the final array element.
 type DijkstraBlockBody struct {
 	cbor.DecodeStoreCbor
-	// InvalidTransactions holds the invalid_transactions indices of a
-	// decoded 4-element body; it is empty for a 3-element body.
+	// InvalidTransactions is retained for source compatibility with the
+	// earlier prototype and is not serialized in Dijkstra.
 	InvalidTransactions []uint
 	Transactions        []DijkstraTransaction
 	LeiosCertificate    *DijkstraLeiosCertificate
@@ -329,7 +313,6 @@ type DijkstraBlockBody struct {
 // entries decode.
 func decodeDijkstraBlockTransactions(
 	raw []byte,
-	decodeTx func([]byte) (*DijkstraTransaction, error),
 ) ([]DijkstraTransaction, error) {
 	count, headerSize, indefinite := cbor.ArrayInfo(raw)
 	if count < 0 {
@@ -361,7 +344,9 @@ func decodeDijkstraBlockTransactions(
 				err,
 			)
 		}
-		tx, err := decodeTx(dec.RawBytes(start, length))
+		tx, err := newDijkstraBlockTransactionFromCbor(
+			dec.RawBytes(start, length),
+		)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"decode Dijkstra transaction %d: %w",
@@ -385,115 +370,33 @@ func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &items); err != nil {
 		return err
 	}
-	var (
-		invalid  []uint
-		txs      []DijkstraTransaction
-		err      error
-		trailing []cbor.RawMessage
-	)
-	switch len(items) {
-	case 3:
-		txs, err = decodeDijkstraBlockTransactions(
-			items[0],
-			newDijkstraBlockTransactionFromCbor,
-		)
-		trailing = items[1:]
-	case 4:
-		invalid, err = decodeDijkstraInvalidTransactions(items[0])
-		if err != nil {
-			return err
-		}
-		txs, err = decodeDijkstraBlockTransactions(
-			items[1],
-			func(data []byte) (*DijkstraTransaction, error) {
-				return newDijkstraTransactionFromCbor(data, false)
-			},
-		)
-		trailing = items[2:]
-	default:
+	if len(items) != 3 {
 		return fmt.Errorf(
-			"invalid Dijkstra block body: expected 3 or 4 components, got %d",
+			"invalid Dijkstra block body: expected 3 components, got %d",
 			len(items),
 		)
 	}
+	// items[0]: transactions [* block_transaction]
+	txs, err := decodeDijkstraBlockTransactions(items[0])
 	if err != nil {
 		return err
 	}
-	for _, idx := range invalid {
-		if int(idx) >= len(txs) {
-			return fmt.Errorf(
-				"invalid Dijkstra block body: invalid transaction index %d out of range for %d transactions",
-				idx,
-				len(txs),
-			)
-		}
-		txs[idx].TxIsValid = false
-	}
-	leiosCert, err := decodeDijkstraLeiosCertificate(trailing[0])
+	// items[1]: leios_certificate.
+	leiosCert, err := decodeDijkstraLeiosCertificate(items[1])
 	if err != nil {
 		return err
 	}
-	perasCert, err := decodeDijkstraPerasCertificate(trailing[1])
+	// items[2]: peras_certificate.
+	perasCert, err := decodeDijkstraPerasCertificate(items[2])
 	if err != nil {
 		return err
 	}
 	b.Transactions = txs
-	b.InvalidTransactions = invalid
+	b.InvalidTransactions = nil
 	b.LeiosCertificate = leiosCert
 	b.PerasCertificate = perasCert
 	b.SetCbor(cborData)
 	return nil
-}
-
-// decodeDijkstraInvalidTransactions decodes the invalid_transactions field,
-// nonempty_set<transaction_index> / nil. The set may be tagged or untagged,
-// in any order, but not empty or repeating an index. Range checks against the
-// transaction count are the caller's.
-func decodeDijkstraInvalidTransactions(raw cbor.RawMessage) ([]uint, error) {
-	if isCborNull(raw) {
-		return nil, nil
-	}
-	// Null or undefined decodes into a uint16 as zero, so check each member's
-	// major type before the typed decode.
-	var members cbor.SetType[cbor.RawMessage]
-	if _, err := cbor.Decode(raw, &members); err != nil {
-		return nil, fmt.Errorf(
-			"decode Dijkstra invalid transactions: %w",
-			err,
-		)
-	}
-	for _, member := range members.Items() {
-		if len(member) == 0 ||
-			member[0]&cbor.CborTypeMask != cborTypeUnsignedInt {
-			return nil, errors.New(
-				"decode Dijkstra invalid transactions: member is not an unsigned integer",
-			)
-		}
-	}
-	var set cbor.SetType[uint16]
-	if _, err := cbor.Decode(raw, &set); err != nil {
-		return nil, fmt.Errorf(
-			"decode Dijkstra invalid transactions: %w",
-			err,
-		)
-	}
-	items := set.Items()
-	if len(items) == 0 {
-		return nil, errors.New(
-			"decode Dijkstra invalid transactions: set must not be empty",
-		)
-	}
-	if err := set.CheckForDuplicatesAlways(); err != nil {
-		return nil, fmt.Errorf(
-			"decode Dijkstra invalid transactions: %w",
-			err,
-		)
-	}
-	ret := make([]uint, len(items))
-	for idx, item := range items {
-		ret[idx] = uint(item)
-	}
-	return ret, nil
 }
 
 func (b DijkstraBlockBody) MarshalCBOR() ([]byte, error) {
@@ -2143,14 +2046,8 @@ func (r *DijkstraRedeemers) UnmarshalCBOR(wireCbor []byte) error {
 	if cborData[0] == 0xbb {
 		return errors.New("dijkstra redeemers map has a 64-bit length head")
 	}
-	// Deliberately laxer than current cardano-ledger: Alonzo/TxWits.hs rejects
-	// a repeated (tag, index) key from protocol version 12 on
-	// (decodeMapRedeemersNoDuplicates), but the dataset revision still decodes
-	// it with Map.fromList, so the later entry wins. Tighten this once the
-	// dataset follows current ledger. The stored bytes, which every hash
-	// covers, keep both entries.
 	var redeemers map[common.RedeemerKey]common.RedeemerValue
-	if _, err := cbor.DecodeLenient(cborData, &redeemers); err != nil {
+	if _, err := cbor.Decode(cborData, &redeemers); err != nil {
 		return err
 	}
 	if len(redeemers) == 0 {
@@ -2797,8 +2694,7 @@ func (b *DijkstraBlock) HasInlinedCertifiedTransactions() bool {
 // transactions. The header's body hash and size cover these bytes.
 //
 // NOTE: node-to-client doesn't send these bytes, so they are rebuilt from the
-// received body: the transactions field becomes an empty array (0x80), the
-// invalid_transactions field of a 4-element body becomes nil (0xf6), and all
+// received body: the transactions field becomes an empty array (0x80) and all
 // other bytes stay the same. TestOnChainBlockBodyCborMatchesRealCertRbs checks
 // the result against real CertRBs.
 func (b *DijkstraBlock) OnChainBlockBodyCbor() ([]byte, error) {

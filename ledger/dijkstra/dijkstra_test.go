@@ -697,9 +697,9 @@ func minimalBlockBodyParts(valid bool) []any {
 	}
 }
 
-// minimalFourComponentBlockBodyParts builds a four-element block_body
-// containing an invalid_transactions set and a three-field transaction.
-func minimalFourComponentBlockBodyParts(invalidTxs []uint64) []any {
+// minimalLegacyBlockBodyParts builds the pre-respin four-element block_body
+// containing a legacy invalid_transactions set and a three-field transaction.
+func minimalLegacyBlockBodyParts(invalidTxs []uint64) []any {
 	return []any{
 		invalidTxs,
 		[]any{minimalTxParts()},
@@ -848,7 +848,7 @@ func TestDijkstraTransactionRejectsOversizedMalformedCbor(t *testing.T) {
 }
 
 func TestDijkstraBlockBodyRejectsWrongComponentCount(t *testing.T) {
-	// A Dijkstra block body must be a 3- or 4-element array.
+	// A Dijkstra block body must be a 3-element array.
 	bodyCbor, err := cbor.Encode([]any{
 		nil,
 		nil,
@@ -857,93 +857,46 @@ func TestDijkstraBlockBodyRejectsWrongComponentCount(t *testing.T) {
 
 	var blockBody DijkstraBlockBody
 	err = blockBody.UnmarshalCBOR(bodyCbor)
-	require.ErrorContains(t, err, "expected 3 or 4 components")
+	require.ErrorContains(t, err, "expected 3 components")
 }
 
 func TestDijkstraBlockBodyAppliesInvalidTransactionIndices(t *testing.T) {
-	bodyCbor, err := cbor.Encode(
-		minimalFourComponentBlockBodyParts([]uint64{0}),
-	)
-	require.NoError(t, err)
-
-	var blockBody DijkstraBlockBody
-	require.NoError(t, blockBody.UnmarshalCBOR(bodyCbor))
-	require.Equal(t, []uint{0}, blockBody.InvalidTransactions)
-	require.Len(t, blockBody.Transactions, 1)
-	require.False(t, blockBody.Transactions[0].IsValid())
-}
-
-// A null or undefined set member decodes into a uint16 as zero, so it must be
-// refused before conversion rather than marking transaction 0 invalid.
-func TestDijkstraBlockBodyRejectsNonIntegerInvalidTransactionIndex(
-	t *testing.T,
-) {
-	tests := map[string]cbor.RawMessage{
-		"null":         {0x81, 0xf6},
-		"undefined":    {0x81, 0xf7},
-		"tagged null":  {0xd9, 0x01, 0x02, 0x81, 0xf6},
-		"negative":     {0x81, 0x20},
-		"byte string":  {0x81, 0x41, 0x00},
-		"bool":         {0x81, 0xf4},
-		"nested array": {0x81, 0x81, 0x00},
-	}
-	for name, invalid := range tests {
-		t.Run(name, func(t *testing.T) {
-			parts := minimalFourComponentBlockBodyParts(nil)
-			parts[0] = invalid
-			bodyCbor, err := cbor.Encode(parts)
-			require.NoError(t, err)
-
-			var blockBody DijkstraBlockBody
-			require.Error(t, blockBody.UnmarshalCBOR(bodyCbor))
-		})
-	}
-	for name, valid := range map[string]cbor.RawMessage{
-		"zero":        {0x81, 0x00},
-		"tagged zero": {0xd9, 0x01, 0x02, 0x81, 0x00},
-	} {
-		t.Run(name, func(t *testing.T) {
-			parts := minimalFourComponentBlockBodyParts(nil)
-			parts[0] = valid
-			bodyCbor, err := cbor.Encode(parts)
-			require.NoError(t, err)
-
-			var blockBody DijkstraBlockBody
-			require.NoError(t, blockBody.UnmarshalCBOR(bodyCbor))
-			require.Equal(t, []uint{0}, blockBody.InvalidTransactions)
-		})
-	}
-}
-
-func TestDijkstraBlockBodyRejectsInvalidTransactionIndexOutOfRange(
-	t *testing.T,
-) {
-	bodyCbor, err := cbor.Encode(
-		minimalFourComponentBlockBodyParts([]uint64{1}),
-	)
+	bodyCbor, err := cbor.Encode(minimalLegacyBlockBodyParts([]uint64{0}))
 	require.NoError(t, err)
 
 	var blockBody DijkstraBlockBody
 	require.ErrorContains(
 		t,
 		blockBody.UnmarshalCBOR(bodyCbor),
-		"out of range",
+		"expected 3 components",
 	)
 }
 
-func TestDijkstraBlockBodyRejectsDuplicateInvalidTransactionIndex(
+func TestDijkstraBlockBodyRejectsLegacyInvalidTransactionIndexOutOfRange(
 	t *testing.T,
 ) {
-	bodyCbor, err := cbor.Encode(
-		minimalFourComponentBlockBodyParts([]uint64{0, 0}),
-	)
+	bodyCbor, err := cbor.Encode(minimalLegacyBlockBodyParts([]uint64{1}))
 	require.NoError(t, err)
 
 	var blockBody DijkstraBlockBody
 	require.ErrorContains(
 		t,
 		blockBody.UnmarshalCBOR(bodyCbor),
-		"duplicate",
+		"expected 3 components",
+	)
+}
+
+func TestDijkstraBlockBodyRejectsDuplicateLegacyInvalidTransactionIndex(
+	t *testing.T,
+) {
+	bodyCbor, err := cbor.Encode(minimalLegacyBlockBodyParts([]uint64{0, 0}))
+	require.NoError(t, err)
+
+	var blockBody DijkstraBlockBody
+	require.ErrorContains(
+		t,
+		blockBody.UnmarshalCBOR(bodyCbor),
+		"expected 3 components",
 	)
 }
 
@@ -1379,13 +1332,11 @@ func TestDijkstraBlockNonEmptyTransactionsValidity(t *testing.T) {
 	require.Nil(t, decoded.BlockBody.LeiosCertificate)
 }
 
-func TestDijkstraRedeemersDecodesDuplicateMapKeyLastWins(t *testing.T) {
-	t.Parallel()
-	// The dataset revision decodes the redeemers map with Map.fromList, so a
-	// repeated (tag, index) key is accepted and the later entry replaces the
-	// earlier; current ledger rejects it from protocol version 12.
+func TestDijkstraRedeemersRejectsDuplicateMapKey(t *testing.T) {
+	// Craft a raw CBOR map with two identical RedeemerKey entries.
 	// RedeemerKey{Tag:0, Index:0} encodes as StructAsArray [0,0] = 82 00 00.
 	// RedeemerValue{Datum(int 1), ExUnits{1,1}} encodes as [1,[1,1]] = 82 01 82 01 01.
+	// DupMapKeyEnforcedAPF on the shared decode mode must reject this before rule evaluation.
 	dupCbor := []byte{
 		0xa2,             // map(2)
 		0x82, 0x00, 0x00, // key:   [0, 0]
@@ -1394,12 +1345,8 @@ func TestDijkstraRedeemersDecodesDuplicateMapKeyLastWins(t *testing.T) {
 		0x82, 0x02, 0x82, 0x02, 0x02, // value: [2, [2, 2]]
 	}
 	var r DijkstraRedeemers
-	require.NoError(t, r.UnmarshalCBOR(dupCbor))
-	require.Equal(t, 1, r.Len())
-	value := r.Value(0, common.RedeemerTagSpend)
-	require.Equal(t, int64(2), value.ExUnits.Memory)
-	require.Equal(t, int64(2), value.ExUnits.Steps)
-	require.Equal(t, dupCbor, r.Cbor())
+	err := r.UnmarshalCBOR(dupCbor)
+	require.Error(t, err)
 }
 
 func TestDijkstraRejectsDuplicateMultiAssetKeys(t *testing.T) {

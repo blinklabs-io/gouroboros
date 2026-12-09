@@ -98,13 +98,12 @@ func TestDijkstraBlockBodyDecodesCertifiedBodyWithTransactions(t *testing.T) {
 	require.Equal(t, bodyCbor, decoded.Cbor())
 }
 
-// The four-element body decodes a certificate alongside transactions; the
-// certificate-or-transaction rule belongs to ValidateLeiosBlockBody.
-func TestDijkstraFourComponentBlockBodyDecodesCertifiedBodyWithTransactions(
+// The pre-respin four-element body is rejected before Leios semantics.
+func TestDijkstraLegacyBlockBodyRejectsCertifiedBodyWithTransactions(
 	t *testing.T,
 ) {
-	fourCbor, err := cbor.Encode([]any{
-		nil,
+	legacyCbor, err := cbor.Encode([]any{
+		[]uint64{},
 		[]any{minimalTxParts()},
 		cbor.RawMessage(encodeLeiosCertificate(t, 1)),
 		nil,
@@ -112,11 +111,8 @@ func TestDijkstraFourComponentBlockBodyDecodesCertifiedBodyWithTransactions(
 	require.NoError(t, err)
 
 	var decoded DijkstraBlockBody
-	require.NoError(t, decoded.UnmarshalCBOR(fourCbor))
-	require.Len(t, decoded.Transactions, 1)
-	require.NotNil(t, decoded.LeiosCertificate)
-	require.Len(t, decoded.LeiosCertificate.Signers, 1)
-	require.Equal(t, fourCbor, decoded.Cbor())
+	err = decoded.UnmarshalCBOR(legacyCbor)
+	require.ErrorContains(t, err, "expected 3 components")
 }
 
 // An empty transaction list alongside a certificate is the legal certified
