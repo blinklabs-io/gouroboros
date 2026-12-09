@@ -2420,6 +2420,15 @@ type valueConservationStakeState struct {
 	deposit    uint64
 }
 
+// conwayValueConservationDeposits returns the certificate refunds and
+// deposits that value conservation counts, as the reference's
+// conwayTotalRefundsTxCerts and conwayTotalDepositsTxCerts do: deposits at
+// the protocol-parameter amounts, stake refunds at the recorded deposit, and
+// DRep refunds at the certificate's amount. It never judges a supplied
+// deposit or refund, nor the registration state a certificate needs: those
+// are the deposit and delegation rules' failures, and a wrong supplied amount
+// shows here only as the value mismatch it causes. A stake deregistration of
+// an unregistered credential refunds nothing.
 func conwayValueConservationDeposits(
 	tx common.Transaction,
 	ls common.LedgerState,
@@ -2461,118 +2470,46 @@ func conwayValueConservationDeposits(
 	setStake := func(cred common.Credential, state valueConservationStakeState) {
 		stakeStates[certificateStakeCredentialKey{credType: cred.CredType, hash: cred.Credential}] = state
 	}
-	checkDeposit := func(cert common.Certificate, amount uint64, expected uint64) error {
-		if amount != expected {
-			return CertificateDepositIncorrectError{
-				CertificateType: common.CertificateType(cert.Type()),
-				Supplied:        amount,
-				Expected:        expected,
-			}
+	deregisterStake := func(cred common.Credential) error {
+		state, err := getStake(cred)
+		if err != nil {
+			return err
 		}
+		if !state.registered {
+			return nil
+		}
+		refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
+		setStake(cred, valueConservationStakeState{})
 		return nil
+	}
+	registerStake := func(cred common.Credential) {
+		deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
+		setStake(cred, valueConservationStakeState{registered: true, deposit: keyDeposit})
 	}
 	for _, wrapped := range tx.Certificates() {
 		switch cert := wrapped.(type) {
 		case *common.StakeDeregistrationCertificate:
-			state, err := getStake(cert.StakeCredential)
-			if err != nil {
+			if err := deregisterStake(cert.StakeCredential); err != nil {
 				return nil, nil, err
 			}
-			if !state.registered && tx.IsValid() {
-				return nil, nil, StakeCredentialNotRegisteredError{
-					Credential: cert.StakeCredential,
-				}
-			}
-			if !state.registered {
-				continue
-			}
-			refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
-			state.registered = false
-			state.deposit = 0
-			setStake(cert.StakeCredential, state)
 		case *common.DeregistrationCertificate:
-			var amount uint64
-			if tx.IsValid() {
-				amount = cert.Amount
-			}
-			state, err := getStake(cert.StakeCredential)
-			if err != nil {
+			if err := deregisterStake(cert.StakeCredential); err != nil {
 				return nil, nil, err
 			}
-			if !state.registered && tx.IsValid() {
-				return nil, nil, StakeCredentialNotRegisteredError{
-					Credential: cert.StakeCredential,
-				}
-			}
-			if !state.registered {
-				continue
-			}
-			if amount != state.deposit && tx.IsValid() {
-				return nil, nil, CertificateRefundIncorrectError{
-					CertificateType: common.CertificateType(cert.Type()),
-					Supplied:        cert.Amount,
-					Expected:        state.deposit,
-				}
-			}
-			refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
-			state.registered = false
-			state.deposit = 0
-			setStake(cert.StakeCredential, state)
 		case *common.DeregistrationDrepCertificate:
-			// DRep refunds use the certificate amount even when CERTS is
-			// skipped for a phase-2-invalid transaction. Registration and
-			// refund agreement are checked by the certificate deposit rule.
 			refunds.Add(refunds, new(big.Int).SetUint64(cert.Amount))
 		case *common.StakeRegistrationCertificate:
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.RegistrationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
-		case *common.RegistrationDrepCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, drepDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(drepDeposit))
+			registerStake(cert.StakeCredential)
 		case *common.StakeRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.StakeVoteRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.VoteRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
-		}
-	}
-	for _, proposal := range tx.ProposalProcedures() {
-		if tx.IsValid() && proposal.Deposit() != uint64(pp.GovActionDeposit) {
-			return nil, nil, ProposalDepositIncorrectError{
-				Supplied: proposal.Deposit(),
-				Expected: uint64(pp.GovActionDeposit),
-			}
+			registerStake(cert.StakeCredential)
+		case *common.RegistrationDrepCertificate:
+			deposits.Add(deposits, new(big.Int).SetUint64(drepDeposit))
 		}
 	}
 	return refunds, deposits, nil

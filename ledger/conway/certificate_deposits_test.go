@@ -210,12 +210,13 @@ func runCertificateDepositProductionRules(
 	pp common.ProtocolParameters,
 ) error {
 	t.Helper()
+	// Every rule runs, as the ledger reports every failure: a wrong deposit
+	// fails value conservation before the deposit rule reports it.
+	var errs []error
 	for _, rule := range conway.UtxoValidationRules {
-		if err := rule(tx, 0, ls, pp); err != nil {
-			return err
-		}
+		errs = append(errs, rule(tx, 0, ls, pp))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func certificateDepositBaseState(
