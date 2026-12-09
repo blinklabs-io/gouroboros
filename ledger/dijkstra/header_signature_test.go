@@ -158,3 +158,35 @@ func TestDijkstraBlockHeaderIndefiniteVrfResult(t *testing.T) {
 	require.Equal(t, wire, header.Cbor())
 	require.Equal(t, bodyCbor, header.Body.Cbor())
 }
+
+// An indefinite-length VRF result is refused by its length before its
+// elements are copied, so an oversized one costs no allocation per element.
+// Not t.Parallel: testing.AllocsPerRun counts allocations process-wide.
+func TestDijkstraBlockHeaderOversizedIndefiniteVrfResult(t *testing.T) {
+	valid, err := hex.DecodeString(dijkstraNetFirstHeaderHex)
+	require.NoError(t, err)
+	var parts []cbor.RawMessage
+	_, err = cbor.Decode(valid, &parts)
+	require.NoError(t, err)
+	require.Len(t, parts, 2)
+	var body []cbor.RawMessage
+	_, err = cbor.Decode(parts[0], &body)
+	require.NoError(t, err)
+	require.Len(t, body, 10)
+	vrfResult := append([]byte{0x9f}, make([]byte, 60000)...)
+	vrfResult = append(vrfResult, 0xff)
+	fields := append([]cbor.RawMessage(nil), body...)
+	fields[5] = vrfResult
+	bodyCbor, err := cbor.Encode(fields)
+	require.NoError(t, err)
+	wire, err := cbor.Encode([]any{cbor.RawMessage(bodyCbor), parts[1]})
+	require.NoError(t, err)
+
+	var header DijkstraBlockHeader
+	require.Error(t, header.UnmarshalCBOR(wire))
+	allocs := testing.AllocsPerRun(3, func() {
+		var header DijkstraBlockHeader
+		_ = header.UnmarshalCBOR(wire)
+	})
+	require.Less(t, allocs, float64(1000))
+}

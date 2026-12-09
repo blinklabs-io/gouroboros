@@ -88,6 +88,10 @@ func ValidatePreConwayCertificateTypes(
 	return nil
 }
 
+// maxCertificateElements is the element count of the longest certificate, the
+// pool registration carrying a Leios key.
+const maxCertificateElements = 11
+
 // integerCertificateElements gives, by certificate type, the positions of
 // integer fields: deposits, refunds and the retirement epoch.
 var integerCertificateElements = map[CertificateType][]int{
@@ -110,6 +114,10 @@ func validateCertificateSimpleValues(
 	data []byte,
 	certType CertificateType,
 ) error {
+	if !cborArrayHasAtMost(data, maxCertificateElements) {
+		// The certificate decoder refuses the array and its length.
+		return nil
+	}
 	var elements []cbor.RawMessage
 	if _, err := cbor.Decode(data, &elements); err != nil {
 		// The certificate decoder reports the malformed array.
@@ -1064,6 +1072,13 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 		tmpId == PoolRelayTypeSingleHostName {
 		// An optional port pointer reads undefined as an absent port, but
 		// only null marks it absent.
+		expected := 4
+		if tmpId == PoolRelayTypeSingleHostName {
+			expected = 3
+		}
+		if err := ValidateCBORArrayLength(data, expected, "pool relay"); err != nil {
+			return err
+		}
 		var elements []cbor.RawMessage
 		if _, err := cbor.Decode(data, &elements); err != nil {
 			return err
@@ -1849,6 +1864,11 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		PoolMetadata  *PoolMetadata
 	}
 
+	if !cborArrayHasAtMost(cborData, maxCertificateElements) {
+		return errors.New(
+			"invalid pool registration certificate: expected 10 or 11 fields",
+		)
+	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
 		return err
@@ -3038,12 +3058,6 @@ func (c DeregistrationDrepCertificate) isCertificate() {}
 func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
-	if err := validateCertificateSimpleValues(
-		cborData,
-		CertificateTypeDeregistrationDrep,
-	); err != nil {
-		return err
-	}
 	if err := ValidateCBORArrayLength(
 		cborData,
 		3,
@@ -3062,6 +3076,12 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 		return errors.New(
 			"DRep deregistration amount must be an unsigned integer",
 		)
+	}
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeDeregistrationDrep,
+	); err != nil {
+		return err
 	}
 	type tDeregistrationDrepCertificate DeregistrationDrepCertificate
 	var tmp tDeregistrationDrepCertificate
@@ -3110,12 +3130,6 @@ func (c UpdateDrepCertificate) isCertificate() {}
 func (c *UpdateDrepCertificate) UnmarshalCBOR(
 	cborData []byte,
 ) error {
-	if err := validateCertificateSimpleValues(
-		cborData,
-		CertificateTypeUpdateDrep,
-	); err != nil {
-		return err
-	}
 	if err := ValidateCBORArrayLength(
 		cborData,
 		3,
@@ -3132,6 +3146,12 @@ func (c *UpdateDrepCertificate) UnmarshalCBOR(
 	}
 	if bytes.Equal(fields[2], []byte{0xf7}) {
 		return errors.New("DRep update anchor cannot be CBOR undefined")
+	}
+	if err := validateCertificateSimpleValues(
+		cborData,
+		CertificateTypeUpdateDrep,
+	); err != nil {
+		return err
 	}
 	type tUpdateDrepCertificate UpdateDrepCertificate
 	var tmp tUpdateDrepCertificate

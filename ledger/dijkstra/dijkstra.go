@@ -653,6 +653,13 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	// definite form; the stored body CBOR below keeps the wire bytes.
 	if len(babbageElems[headerVrfResultIndex]) > 0 &&
 		babbageElems[headerVrfResultIndex][0] == 0x9f {
+		if err := common.ValidateCBORArrayLength(
+			babbageElems[headerVrfResultIndex],
+			2,
+			"VRF result",
+		); err != nil {
+			return err
+		}
 		var vrfResult []cbor.RawMessage
 		if _, err := cbor.Decode(
 			babbageElems[headerVrfResultIndex],

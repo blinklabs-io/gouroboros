@@ -304,6 +304,9 @@ func (v *Voter) UnmarshalCBOR(cborData []byte) error {
 	if len(cborData) == 1 && (cborData[0] == 0xf6 || cborData[0] == 0xf7) {
 		return errors.New("voter cannot be CBOR null or undefined")
 	}
+	if err := ValidateCBORArrayLength(cborData, 2, "voter"); err != nil {
+		return err
+	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
 		return fmt.Errorf("decode voter: %w", err)
