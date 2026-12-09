@@ -2764,7 +2764,8 @@ func (b *DijkstraBlock) HasInlinedCertifiedTransactions() bool {
 // transactions. The header's body hash and size cover these bytes.
 //
 // NOTE: node-to-client doesn't send these bytes, so they are rebuilt from the
-// received body: the transactions field becomes an empty array (0x80) and all
+// received body: the transactions field becomes an empty array (0x80), the
+// invalid_transactions field of a 4-element body becomes nil (0xf6), and all
 // other bytes stay the same. TestOnChainBlockBodyCborMatchesRealCertRbs checks
 // the result against real CertRBs.
 func (b *DijkstraBlock) OnChainBlockBodyCbor() ([]byte, error) {
@@ -2800,18 +2801,20 @@ func (b *DijkstraBlock) OnChainBlockBodyCbor() ([]byte, error) {
 		)
 	}
 	// The transactions are the first field of a 3-element body and the second
-	// of a 4-element one, which leads with invalid_transactions.
+	// of a 4-element one, which leads with invalid_transactions. That set
+	// indexes the transactions, so it becomes nil (0xf6) along with them: a
+	// kept index would point past the empty array.
+	onChain := make([]byte, 0, len(raw)+1)
+	onChain = append(onChain, raw[:headerLen]...)
 	txsIdx := 0
 	if len(fields) == 4 {
 		txsIdx = 1
+		onChain = append(onChain, 0xf6)
 	}
-	txsStart := headerLen
-	for _, field := range fields[:txsIdx] {
-		txsStart += len(field)
+	txsEnd := headerLen
+	for _, field := range fields[:txsIdx+1] {
+		txsEnd += len(field)
 	}
-	txsEnd := txsStart + len(fields[txsIdx])
-	onChain := make([]byte, 0, len(raw)-len(fields[txsIdx])+1)
-	onChain = append(onChain, raw[:txsStart]...)
 	onChain = append(onChain, 0x80)
 	onChain = append(onChain, raw[txsEnd:]...)
 	return onChain, nil
