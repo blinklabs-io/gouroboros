@@ -182,10 +182,12 @@ func TestDijkstraBlockHeaderBodyRejectsMalformedBodies(t *testing.T) {
 		"vrf output 65 bytes": withVrfResult(65),
 		"ten fields":          withFields(fields[:10]),
 		"eleven fields":       withFields(fields[:11]),
-		"thirteen fields":     withFields(append(append([]cbor.RawMessage(nil), fields...), fields[10])),
-		"certified null":      replace(10, nil),
-		"certified uint":      replace(10, uint64(1)),
-		"announcement uint":   replace(11, uint64(1)),
+		"thirteen fields": withFields(
+			append(append([]cbor.RawMessage(nil), fields...), fields[10]),
+		),
+		"certified null":    replace(10, nil),
+		"certified uint":    replace(10, uint64(1)),
+		"announcement uint": replace(11, uint64(1)),
 		"announcement size above uint32": replace(
 			11, []any{make([]byte, 32), uint64(1) << 32},
 		),
