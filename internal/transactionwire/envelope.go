@@ -124,3 +124,26 @@ func (e AlonzoFamilyEnvelope) DecodeValidityAndAuxiliaryData() (
 	}
 	return true, e.third, nil
 }
+
+// DijkstraAuxiliaryData returns the auxiliary data of a Dijkstra envelope.
+// IsValid precedes it in the mempool form and follows it in the block form;
+// auxiliary data is never a boolean, so the position of the boolean tells the
+// two four-component forms apart.
+func (e AlonzoFamilyEnvelope) DijkstraAuxiliaryData() ([]byte, error) {
+	if e.fourth == nil {
+		return e.third, nil
+	}
+	if isCborBool(e.third) {
+		return e.fourth, nil
+	}
+	if isCborBool(e.fourth) {
+		return e.third, nil
+	}
+	return nil, errors.New(
+		"invalid Dijkstra transaction: four components without IsValid",
+	)
+}
+
+func isCborBool(data []byte) bool {
+	return len(data) == 1 && (data[0] == 0xf4 || data[0] == 0xf5)
+}

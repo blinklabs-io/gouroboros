@@ -23,9 +23,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
-// dijkstraVrfOutputSize is the VRF output length in vrf_cert.
-const dijkstraVrfOutputSize = 64
-
 // cborTypeUnsignedInt is CBOR major type 0.
 const cborTypeUnsignedInt uint8 = 0x00
 
@@ -128,10 +125,10 @@ func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 	}
 	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
 	// only the proof.
-	if len(praos.VrfResult.Output) != dijkstraVrfOutputSize {
+	if len(praos.VrfResult.Output) != vrfOutputSize {
 		return fmt.Errorf(
-			"vrf output must be %d bytes, got %d",
-			dijkstraVrfOutputSize,
+			"VRF output must be %d bytes, got %d",
+			vrfOutputSize,
 			len(praos.VrfResult.Output),
 		)
 	}
