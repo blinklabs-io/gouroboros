@@ -455,7 +455,7 @@ func (s *Server) handleGetSizes() error {
 	const maxUint32 = uint64(math.MaxUint32)
 	totalTxSize := uint64(0)
 	for _, tx := range s.mempoolTxs {
-		txSize := uint64(len(tx.Tx))
+		txSize := mempoolTxSize(tx)
 		if txSize > maxUint32 || totalTxSize > maxUint32-txSize {
 			return errors.New("integrer overflow in total tx size")
 		}
@@ -506,7 +506,7 @@ func (s *Server) handleGetMeasures() error {
 	var txBytes, exMem, exSteps, refScripts uint64
 	var overflow bool
 	for _, tx := range remaining {
-		txBytes, overflow = addMeasure(txBytes, uint64(len(tx.Tx)), overflow)
+		txBytes, overflow = addMeasure(txBytes, mempoolTxSize(tx), overflow)
 		exMem, overflow = addMeasure(exMem, tx.ExUnitsMemory, overflow)
 		exSteps, overflow = addMeasure(exSteps, tx.ExUnitsSteps, overflow)
 		refScripts, overflow = addMeasure(
@@ -540,6 +540,24 @@ func (s *Server) handleGetMeasures() error {
 		},
 	)
 	return s.ProtocolInstance().SendMessage(newMsg)
+}
+
+// mempoolTxPerTxOverhead is the per-transaction overhead the reference Shelley
+// mempool (ouroboros-consensus Shelley Ledger/Mempool.hs) adds to a
+// transaction's ledger size in its size measure.
+const mempoolTxPerTxOverhead = 4
+
+// mempoolTxSize returns the size GetSizes and GetMeasures count for tx. For a
+// Shelley-based era it is the ledger size, which for Alonzo and later leaves
+// out the IsValid flag, plus the per-transaction overhead. A Byron
+// transaction counts as its length.
+func mempoolTxSize(tx TxAndEraId) uint64 {
+	if tx.EraId == ledger.TxTypeByron || tx.EraId > math.MaxInt {
+		return uint64(len(tx.Tx))
+	}
+	// #nosec G115 -- TxSizeFromCbor never returns a negative size.
+	size := uint64(lcommon.TxSizeFromCbor(int(tx.EraId), tx.Tx))
+	return size + mempoolTxPerTxOverhead
 }
 
 // addMeasure adds b to a, reporting overflow if it wraps or already had.

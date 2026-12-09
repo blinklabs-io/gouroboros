@@ -37,20 +37,6 @@ import (
 
 const testMaxTxSize uint = 16384
 
-// segmentedTxCbor returns a transaction CBOR blob of exactly size bytes whose
-// first byte is a four-element array header.
-//
-// That is the shape gouroboros reconstructs for an Alonzo-and-later
-// transaction read out of a block: the block stores bodies, witness sets,
-// IsValid flags and auxiliary data in four parallel arrays, and rebuilding a
-// standalone transaction re-attaches the IsValid byte that was never part of
-// the transaction the chain measured.
-func segmentedTxCbor(size int) []byte {
-	b := make([]byte, size)
-	b[0] = 0x84 // array(4)
-	return b
-}
-
 // unsegmentedTxCbor is the pre-Alonzo shape: three elements, no IsValid flag,
 // so nothing is re-attached and nothing may be subtracted.
 func unsegmentedTxCbor(size int) []byte {
@@ -263,10 +249,9 @@ func TestMaxTxSizeAcceptsATransactionExactlyAtTheLimit(t *testing.T) {
 // is subtracted because the envelope has four components, not because the era
 // is Alonzo or later.
 //
-// Dijkstra is the case that separates the two rules: it is an Alonzo-or-later
-// era whose block transactions are three components —
-// newDijkstraTransactionFromCborComponents rejects four outright for a block
-// transaction — so an era-driven adjustment would wrongly shorten it.
+// Dijkstra is the case that separates the two rules: its mempool transactions
+// may omit IsValid, so an era-driven adjustment would wrongly shorten a
+// three-component one.
 func TestMaxTxSizeAdjustmentFollowsTheEnvelopeNotTheEra(t *testing.T) {
 	ls := mockledger.NewLedgerStateBuilder().Build()
 	for _, era := range maxTxSizeEras() {
@@ -296,14 +281,7 @@ func TestMaxTxSizeAdjustmentFollowsTheEnvelopeNotTheEra(t *testing.T) {
 				},
 			)
 			t.Run("four-component envelope is adjusted", func(t *testing.T) {
-				txCbor := segmentedTxCbor(int(testMaxTxSize) + 1)
-				if era.name != "dijkstra" {
-					txCbor = alonzoFamilyTxCbor(
-						t,
-						int(testMaxTxSize),
-						true,
-					)
-				}
+				txCbor := alonzoFamilyTxCbor(t, int(testMaxTxSize), true)
 				tx := era.newTx(txCbor)
 				err := era.validate(tx, 0, ls, era.pparams(testMaxTxSize))
 				assert.NoError(t, err,
