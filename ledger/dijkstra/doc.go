@@ -32,6 +32,8 @@
 // A verbatim copy of that revision's CDDL is vendored at
 // testdata/dijkstra.cddl for reference and diffing against upstream.
 //
+// The standalone header_body and eb_announcement rules are decoded too.
+//
 // When updating types to track upstream changes, bump the commit hash above,
 // refresh testdata/dijkstra.cddl from the same revision, and keep them in sync
 // so this package always records the exact CDDL it was validated against.

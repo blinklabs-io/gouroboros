@@ -642,68 +642,10 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 		}
 		wireBody = wireTop[0]
 	}
-	var bodyElems []cbor.RawMessage
-	if _, err := cbor.Decode(top[0], &bodyElems); err != nil {
-		return err
-	}
-	switch len(bodyElems) {
-	case babbageHeaderBodyFieldCount:
-	case dijkstraHeaderBodyFieldCount:
-		if err := validateLeiosHeaderExtension(
-			bodyElems[babbageHeaderBodyFieldCount:],
-		); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf(
-			"unexpected Dijkstra block header body: expected %d or %d fields, got %d",
-			babbageHeaderBodyFieldCount,
-			dijkstraHeaderBodyFieldCount,
-			len(bodyElems),
-		)
-	}
-	babbageElems := append(
-		[]cbor.RawMessage(nil),
-		bodyElems[:babbageHeaderBodyFieldCount]...,
-	)
-	// From protocol version 12 the VRF result may use an indefinite-length
-	// array, which the Babbage header body decoder refuses. Hand it the
-	// definite form; the stored body CBOR below keeps the wire bytes.
-	if len(babbageElems[headerVrfResultIndex]) > 0 &&
-		babbageElems[headerVrfResultIndex][0] == 0x9f {
-		if err := common.ValidateCBORArrayLength(
-			babbageElems[headerVrfResultIndex],
-			2,
-			"VRF result",
-		); err != nil {
-			return err
-		}
-		var vrfResult []cbor.RawMessage
-		if _, err := cbor.Decode(
-			babbageElems[headerVrfResultIndex],
-			&vrfResult,
-		); err != nil {
-			return err
-		}
-		definite, err := cbor.Encode(vrfResult)
-		if err != nil {
-			return err
-		}
-		babbageElems[headerVrfResultIndex] = definite
-	}
-	babbageBodyCbor, err := cbor.Encode(babbageElems)
+	body, extension, err := decodeDijkstraHeaderBody(wireBody, false)
 	if err != nil {
 		return err
 	}
-	var body babbage.BabbageBlockHeaderBody
-	if _, err := cbor.Decode(babbageBodyCbor, &body); err != nil {
-		return err
-	}
-	// The leading-10-field re-encoding above only populates the typed Babbage
-	// fields. The body's stored CBOR must remain the ORIGINAL body bytes,
-	// because KES signature verification is computed over the original
-	// header-body encoding -- see ledger.extractOriginalBodyCbor.
-	body.SetCbor([]byte(wireBody))
 	var signature []byte
 	if len(top[1]) == 0 ||
 		top[1][0]&cbor.CborTypeMask != cbor.CborTypeByteString ||
@@ -722,30 +664,9 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 			len(signature),
 		)
 	}
-	if len(body.VrfResult.Output) != vrfOutputSize {
-		return fmt.Errorf(
-			"VRF output must be %d bytes, got %d",
-			vrfOutputSize,
-			len(body.VrfResult.Output),
-		)
-	}
 	h.Body = body
 	h.Signature = signature
-	h.LeiosHeaderExtension = nil
-	if len(bodyElems) == dijkstraHeaderBodyFieldCount {
-		// The extension is retained as received, like the signed body.
-		wireElems := bodyElems
-		if normalized {
-			wireElems = nil
-			if _, err := cbor.Decode(wireBody, &wireElems); err != nil {
-				return err
-			}
-			if len(wireElems) != dijkstraHeaderBodyFieldCount {
-				return errors.New("unexpected Dijkstra block header body")
-			}
-		}
-		h.LeiosHeaderExtension = wireElems[babbageHeaderBodyFieldCount:]
-	}
+	h.LeiosHeaderExtension = extension
 	h.SetCbor(wireCbor)
 	h.ShareWithinCbor()
 	return nil
@@ -770,41 +691,11 @@ func validateLeiosHeaderExtension(ext []cbor.RawMessage) error {
 	if isCborNull(ext[1]) {
 		return nil
 	}
-	var pair []cbor.RawMessage
-	if _, err := cbor.Decode(ext[1], &pair); err != nil {
+	var announcement DijkstraEbAnnouncement
+	if err := announcement.UnmarshalCBOR(ext[1]); err != nil {
 		return fmt.Errorf(
 			"invalid Dijkstra leios_announcement header field: %w",
 			err,
-		)
-	}
-	if len(pair) != 2 {
-		return fmt.Errorf(
-			"invalid Dijkstra leios_announcement header field: expected 2 elements, got %d",
-			len(pair),
-		)
-	}
-	var hashBytes []byte
-	if _, err := cbor.Decode(pair[0], &hashBytes); err != nil {
-		return fmt.Errorf("invalid Dijkstra announced_eb header field: %w", err)
-	}
-	if len(hashBytes) != common.Blake2b256Size {
-		return fmt.Errorf(
-			"invalid Dijkstra announced_eb header field: expected %d bytes, got %d",
-			common.Blake2b256Size,
-			len(hashBytes),
-		)
-	}
-	var size uint64
-	if _, err := cbor.Decode(pair[1], &size); err != nil {
-		return fmt.Errorf(
-			"invalid Dijkstra announced_eb_size header field: %w",
-			err,
-		)
-	}
-	if size > maxLeiosAnnouncedEbSize {
-		return fmt.Errorf(
-			"invalid Dijkstra announced_eb_size header field: %d exceeds uint32",
-			size,
 		)
 	}
 	return nil
