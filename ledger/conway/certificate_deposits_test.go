@@ -396,6 +396,15 @@ func TestCertificateRegistrationDepositsProductionPath(t *testing.T) {
 									"unexpected error: %v",
 									err,
 								)
+								// The transaction balances against the
+								// wrong amount, not the protocol deposit.
+								var conservation shelley.ValueNotConservedUtxoError
+								require.True(
+									t,
+									errors.As(err, &conservation),
+									"unexpected error: %v",
+									err,
+								)
 							},
 						)
 					}

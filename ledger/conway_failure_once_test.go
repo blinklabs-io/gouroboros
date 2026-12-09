@@ -236,137 +236,146 @@ func TestConwayRulesReportEachFailureOnce(t *testing.T) {
 		}, counts)
 	})
 
-	t.Run("vote by an unknown pool on a treasury withdrawal", func(t *testing.T) {
-		t.Parallel()
-		voter := &common.Voter{
-			Type: common.VoterTypeStakingPoolKeyHash,
-			Hash: common.Blake2b224{0x09},
-		}
-		actionId := common.GovActionId{
-			TransactionId: common.Blake2b256{0x02},
-		}
-		tx := &conway.ConwayTransaction{
-			TxIsValid: true,
-			Body: conway.ConwayTransactionBody{
-				TxVotingProcedures: common.VotingProcedures{
-					voter: {&actionId: {Vote: common.GovVoteYes}},
+	t.Run(
+		"vote by an unknown pool on a treasury withdrawal",
+		func(t *testing.T) {
+			t.Parallel()
+			voter := &common.Voter{
+				Type: common.VoterTypeStakingPoolKeyHash,
+				Hash: common.Blake2b224{0x09},
+			}
+			actionId := common.GovActionId{
+				TransactionId: common.Blake2b256{0x02},
+			}
+			tx := &conway.ConwayTransaction{
+				TxIsValid: true,
+				Body: conway.ConwayTransactionBody{
+					TxVotingProcedures: common.VotingProcedures{
+						voter: {&actionId: {Vote: common.GovVoteYes}},
+					},
 				},
-			},
-		}
-		ls := mockledger.NewLedgerStateBuilder().
-			WithGovActions(map[string]*common.GovActionState{
-				fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
-					ActionId:   actionId,
-					ActionType: common.GovActionTypeTreasuryWithdrawal,
-					ExpirySlot: 10,
+			}
+			ls := mockledger.NewLedgerStateBuilder().
+				WithGovActions(map[string]*common.GovActionState{
+					fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
+						ActionId:   actionId,
+						ActionType: common.GovActionTypeTreasuryWithdrawal,
+						ExpirySlot: 10,
+					},
+				}).
+				Build()
+			pp := &conway.ConwayProtocolParameters{
+				ProtocolVersion: common.ProtocolParametersProtocolVersion{
+					Major: common.ProtocolVersionPlomin,
 				},
-			}).
-			Build()
-		pp := &conway.ConwayProtocolParameters{
-			ProtocolVersion: common.ProtocolParametersProtocolVersion{
-				Major: common.ProtocolVersionPlomin,
-			},
-		}
-		counts := conwayRuleFailures(
-			tx, 0, ls, pp,
-			map[string]func(error) bool{
-				"VotersDoNotExist": failureAs[conway.UnknownVoterError](),
-				"DisallowedVoters": failureAs[conway.StakePoolVotingRestrictionError](),
-			},
-		)
-		require.Equal(t, map[string]int{
-			"VotersDoNotExist": 1,
-			"DisallowedVoters": 0,
-		}, counts)
-	})
+			}
+			counts := conwayRuleFailures(
+				tx, 0, ls, pp,
+				map[string]func(error) bool{
+					"VotersDoNotExist": failureAs[conway.UnknownVoterError](),
+					"DisallowedVoters": failureAs[conway.StakePoolVotingRestrictionError](),
+				},
+			)
+			require.Equal(t, map[string]int{
+				"VotersDoNotExist": 1,
+				"DisallowedVoters": 0,
+			}, counts)
+		},
+	)
 
-	t.Run("bootstrap vote by an unknown DRep on a parameter change", func(t *testing.T) {
-		t.Parallel()
-		voter := &common.Voter{
-			Type: common.VoterTypeDRepKeyHash,
-			Hash: common.Blake2b224{0x01},
-		}
-		actionId := common.GovActionId{
-			TransactionId: common.Blake2b256{0x02},
-		}
-		tx := &conway.ConwayTransaction{
-			TxIsValid: true,
-			Body: conway.ConwayTransactionBody{
-				TxVotingProcedures: common.VotingProcedures{
-					voter: {&actionId: {Vote: common.GovVoteYes}},
+	t.Run(
+		"bootstrap vote by an unknown DRep on a parameter change",
+		func(t *testing.T) {
+			t.Parallel()
+			voter := &common.Voter{
+				Type: common.VoterTypeDRepKeyHash,
+				Hash: common.Blake2b224{0x01},
+			}
+			actionId := common.GovActionId{
+				TransactionId: common.Blake2b256{0x02},
+			}
+			tx := &conway.ConwayTransaction{
+				TxIsValid: true,
+				Body: conway.ConwayTransactionBody{
+					TxVotingProcedures: common.VotingProcedures{
+						voter: {&actionId: {Vote: common.GovVoteYes}},
+					},
 				},
-			},
-		}
-		ls := mockledger.NewLedgerStateBuilder().
-			WithGovActions(map[string]*common.GovActionState{
-				fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
-					ActionId:   actionId,
-					ActionType: common.GovActionTypeParameterChange,
-					ExpirySlot: 10,
+			}
+			ls := mockledger.NewLedgerStateBuilder().
+				WithGovActions(map[string]*common.GovActionState{
+					fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
+						ActionId:   actionId,
+						ActionType: common.GovActionTypeParameterChange,
+						ExpirySlot: 10,
+					},
+				}).
+				Build()
+			pp := &conway.ConwayProtocolParameters{
+				ProtocolVersion: common.ProtocolParametersProtocolVersion{
+					Major: common.ProtocolVersionConway,
 				},
-			}).
-			Build()
-		pp := &conway.ConwayProtocolParameters{
-			ProtocolVersion: common.ProtocolParametersProtocolVersion{
-				Major: common.ProtocolVersionConway,
-			},
-		}
-		counts := conwayRuleFailures(
-			tx, 0, ls, pp,
-			map[string]func(error) bool{
-				"VotersDoNotExist":               failureAs[conway.UnknownVoterError](),
-				"DisallowedVotesDuringBootstrap": failureAs[conway.BootstrapVotingRestrictionError](),
-			},
-		)
-		require.Equal(t, map[string]int{
-			"VotersDoNotExist":               1,
-			"DisallowedVotesDuringBootstrap": 0,
-		}, counts)
-	})
+			}
+			counts := conwayRuleFailures(
+				tx, 0, ls, pp,
+				map[string]func(error) bool{
+					"VotersDoNotExist":               failureAs[conway.UnknownVoterError](),
+					"DisallowedVotesDuringBootstrap": failureAs[conway.BootstrapVotingRestrictionError](),
+				},
+			)
+			require.Equal(t, map[string]int{
+				"VotersDoNotExist":               1,
+				"DisallowedVotesDuringBootstrap": 0,
+			}, counts)
+		},
+	)
 
-	t.Run("vote by an unknown committee member on no confidence", func(t *testing.T) {
-		t.Parallel()
-		voter := &common.Voter{
-			Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
-			Hash: common.Blake2b224{0x0a},
-		}
-		actionId := common.GovActionId{
-			TransactionId: common.Blake2b256{0x02},
-		}
-		tx := &conway.ConwayTransaction{
-			TxIsValid: true,
-			Body: conway.ConwayTransactionBody{
-				TxVotingProcedures: common.VotingProcedures{
-					voter: {&actionId: {Vote: common.GovVoteYes}},
+	t.Run(
+		"vote by an unknown committee member on no confidence",
+		func(t *testing.T) {
+			t.Parallel()
+			voter := &common.Voter{
+				Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
+				Hash: common.Blake2b224{0x0a},
+			}
+			actionId := common.GovActionId{
+				TransactionId: common.Blake2b256{0x02},
+			}
+			tx := &conway.ConwayTransaction{
+				TxIsValid: true,
+				Body: conway.ConwayTransactionBody{
+					TxVotingProcedures: common.VotingProcedures{
+						voter: {&actionId: {Vote: common.GovVoteYes}},
+					},
 				},
-			},
-		}
-		ls := mockledger.NewLedgerStateBuilder().
-			WithGovActions(map[string]*common.GovActionState{
-				fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
-					ActionId:   actionId,
-					ActionType: common.GovActionTypeNoConfidence,
-					ExpirySlot: 10,
+			}
+			ls := mockledger.NewLedgerStateBuilder().
+				WithGovActions(map[string]*common.GovActionState{
+					fmt.Sprintf("%x#%d", actionId.TransactionId[:], actionId.GovActionIdx): {
+						ActionId:   actionId,
+						ActionType: common.GovActionTypeNoConfidence,
+						ExpirySlot: 10,
+					},
+				}).
+				Build()
+			pp := &conway.ConwayProtocolParameters{
+				ProtocolVersion: common.ProtocolParametersProtocolVersion{
+					Major: common.ProtocolVersionPlomin,
 				},
-			}).
-			Build()
-		pp := &conway.ConwayProtocolParameters{
-			ProtocolVersion: common.ProtocolParametersProtocolVersion{
-				Major: common.ProtocolVersionPlomin,
-			},
-		}
-		counts := conwayRuleFailures(
-			tx, 0, ls, pp,
-			map[string]func(error) bool{
-				"VotersDoNotExist": failureAs[conway.UnknownVoterError](),
-				"DisallowedVoters": failureAs[conway.CCVotingRestrictionError](),
-			},
-		)
-		require.Equal(t, map[string]int{
-			"VotersDoNotExist": 1,
-			"DisallowedVoters": 0,
-		}, counts)
-	})
+			}
+			counts := conwayRuleFailures(
+				tx, 0, ls, pp,
+				map[string]func(error) bool{
+					"VotersDoNotExist": failureAs[conway.UnknownVoterError](),
+					"DisallowedVoters": failureAs[conway.CCVotingRestrictionError](),
+				},
+			)
+			require.Equal(t, map[string]int{
+				"VotersDoNotExist": 1,
+				"DisallowedVoters": 0,
+			}, counts)
+		},
+	)
 
 	t.Run("re-registering a registered stake key", func(t *testing.T) {
 		t.Parallel()
@@ -381,7 +390,9 @@ func TestConwayRulesReportEachFailureOnce(t *testing.T) {
 				TxCertificates: []common.CertificateWrapper{{
 					Type: uint(common.CertificateTypeRegistration),
 					Certificate: &common.RegistrationCertificate{
-						CertType:        uint(common.CertificateTypeRegistration),
+						CertType: uint(
+							common.CertificateTypeRegistration,
+						),
 						StakeCredential: credential,
 						Amount:          keyDeposit,
 					},
@@ -471,7 +482,9 @@ func TestConwayRulesReportEachFailureOnce(t *testing.T) {
 			Id: input,
 			Output: &alonzo.AlonzoTransactionOutput{
 				OutputAddress: address,
-				OutputAmount:  mary.MaryTransactionOutputValue{Amount: 1_000_000},
+				OutputAmount: mary.MaryTransactionOutputValue{
+					Amount: 1_000_000,
+				},
 			},
 		}
 		datum := common.Datum{Data: data.NewInteger(big.NewInt(1))}

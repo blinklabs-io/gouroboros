@@ -527,7 +527,7 @@ func TestValueConservationUsesDRepCertificateRefunds(t *testing.T) {
 	}
 }
 
-// A wrong supplied deposit or refund is the deposit rule's failure alone.
+// The deposit rule alone reports the wrong supplied deposit or refund error.
 // Value conservation counts the protocol-parameter deposits and the recorded
 // stake refunds, so a transaction balanced against the wrong supplied amount
 // is also a value mismatch, and one whose refund the ledger would not pay
@@ -563,8 +563,10 @@ func TestValueConservationLeavesDepositFailuresToDepositRules(t *testing.T) {
 	registered := certificateDepositLedgerState{
 		LedgerState: mockledger.NewLedgerStateBuilder().
 			WithUtxos([]common.Utxo{{
-				Id:     input,
-				Output: shelley.ShelleyTransactionOutput{OutputAmount: inputAmount},
+				Id: input,
+				Output: shelley.ShelleyTransactionOutput{
+					OutputAmount: inputAmount,
+				},
 			}}).
 			WithRewardAccountCredentialBalance(credential, 0).
 			Build(),
