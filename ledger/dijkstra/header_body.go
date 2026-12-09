@@ -104,6 +104,9 @@ func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if len(extension) != 2 {
+		return errors.New("unexpected Dijkstra block header body: no Leios fields")
+	}
 	var announcement *DijkstraEbAnnouncement
 	if !isCborNull(extension[1]) {
 		announcement = &DijkstraEbAnnouncement{}
