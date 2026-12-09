@@ -2729,21 +2729,9 @@ func (b *DijkstraBlock) OnChainBlockBodyCbor() ([]byte, error) {
 			"dijkstra block body has an invalid array header",
 		)
 	}
-	// The transactions are the first field of a 3-element body and the second
-	// of a 4-element one, which leads with invalid_transactions. That set
-	// indexes the transactions, so it becomes nil (0xf6) along with them: a
-	// kept index would point past the empty array.
-	onChain := make([]byte, 0, len(raw)+1)
+	txsEnd := headerLen + len(fields[0])
+	onChain := make([]byte, 0, len(raw)-len(fields[0])+1)
 	onChain = append(onChain, raw[:headerLen]...)
-	txsIdx := 0
-	if len(fields) == 4 {
-		txsIdx = 1
-		onChain = append(onChain, 0xf6)
-	}
-	txsEnd := headerLen
-	for _, field := range fields[:txsIdx+1] {
-		txsEnd += len(field)
-	}
 	onChain = append(onChain, 0x80)
 	onChain = append(onChain, raw[txsEnd:]...)
 	return onChain, nil
