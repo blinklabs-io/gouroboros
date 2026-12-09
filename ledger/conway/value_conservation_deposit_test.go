@@ -702,3 +702,107 @@ func TestValueConservationLeavesDepositFailuresToDepositRules(t *testing.T) {
 		})
 	}
 }
+
+// conwayTotalRefundsTxCerts (Shelley TxCert.hs shelleyTotalRefundsTxCerts)
+// refunds a deregistration of a credential registered earlier in the same
+// transaction at the key deposit, and any other deregistration at the deposit
+// recorded before the transaction. Validity of a repeated deregistration is
+// the certificate rules' concern, so value conservation counts each one.
+func TestValueConservationRefundsEachDeregistrationAsReference(
+	t *testing.T,
+) {
+	t.Parallel()
+	const (
+		inputAmount = uint64(100_000_000)
+		keyDeposit  = uint64(3_000_000)
+		recorded    = uint64(2_000_000)
+	)
+	input := shelley.MustNewShelleyTransactionInput(
+		"d228b482a1aae768e4a796380f49e021d9c21f70d3c12cb186b188dedfc0ee22",
+		0,
+	)
+	credential := common.Credential{CredType: common.CredentialTypeAddrKeyHash}
+	credential.Credential[0] = 0x42
+	state := certificateDepositLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithUtxos([]common.Utxo{{
+				Id: input,
+				Output: shelley.ShelleyTransactionOutput{
+					OutputAmount: inputAmount,
+				},
+			}}).
+			WithStakeRegistrations([]common.StakeRegistrationCertificate{
+				{StakeCredential: credential},
+			}).
+			Build(),
+		deposits: map[certificateDepositCredentialKey]uint64{{
+			credType: credential.CredType,
+			hash:     credential.Credential,
+		}: recorded},
+	}
+	legacyDeregistration := common.CertificateWrapper{
+		Type: uint(common.CertificateTypeStakeDeregistration),
+		Certificate: &common.StakeDeregistrationCertificate{
+			StakeCredential: credential,
+		},
+	}
+	explicitDeregistration := common.CertificateWrapper{
+		Type: uint(common.CertificateTypeDeregistration),
+		Certificate: &common.DeregistrationCertificate{
+			StakeCredential: credential,
+			Amount:          recorded,
+		},
+	}
+	registration := common.CertificateWrapper{
+		Type: uint(common.CertificateTypeStakeRegistration),
+		Certificate: &common.StakeRegistrationCertificate{
+			StakeCredential: credential,
+		},
+	}
+	params := &conway.ConwayProtocolParameters{KeyDeposit: uint(keyDeposit)}
+	tests := []struct {
+		name         string
+		certificates []common.CertificateWrapper
+		output       uint64
+	}{
+		{
+			name: "legacy and explicit deregistration",
+			certificates: []common.CertificateWrapper{
+				legacyDeregistration,
+				explicitDeregistration,
+			},
+			output: inputAmount + 2*recorded,
+		},
+		{
+			name: "registration then two deregistrations",
+			certificates: []common.CertificateWrapper{
+				registration,
+				legacyDeregistration,
+				explicitDeregistration,
+			},
+			output: inputAmount - keyDeposit + keyDeposit + recorded,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tx := &conway.ConwayTransaction{
+				TxIsValid: true,
+				Body: conway.ConwayTransactionBody{
+					TxInputs: conway.NewConwayTransactionInputSet(
+						[]shelley.ShelleyTransactionInput{input},
+					),
+					TxOutputs: []babbage.BabbageTransactionOutput{{
+						OutputAmount: mary.MaryTransactionOutputValue{
+							Amount: tt.output,
+						},
+					}},
+					TxCertificates: tt.certificates,
+				},
+			}
+			require.NoError(t, conway.UtxoValidateValueNotConservedUtxo(
+				tx, 0, state, params,
+			))
+		})
+	}
+}

@@ -2415,11 +2415,6 @@ func UtxoValidateBadInputsUtxo(
 	)
 }
 
-type valueConservationStakeState struct {
-	registered bool
-	deposit    uint64
-}
-
 // conwayValueConservationDeposits returns the certificate refunds and
 // deposits that value conservation counts, as the reference's
 // conwayTotalRefundsTxCerts and conwayTotalDepositsTxCerts do: deposits at
@@ -2427,8 +2422,13 @@ type valueConservationStakeState struct {
 // DRep refunds at the certificate's amount. It never judges a supplied
 // deposit or refund, nor the registration state a certificate needs: those
 // are the deposit and delegation rules' failures, and a wrong supplied amount
-// shows here only as the value mismatch it causes. A stake deregistration of
-// an unregistered credential refunds nothing.
+// shows here only as the value mismatch it causes.
+//
+// Like shelleyTotalRefundsTxCerts, a stake deregistration refunds the key
+// deposit when this transaction registered the credential earlier, and
+// otherwise the deposit recorded before the transaction, if any. The recorded
+// deposit is not cleared by a deregistration, so a repeated deregistration
+// refunds it again; the certificate rules reject that transaction.
 func conwayValueConservationDeposits(
 	tx common.Transaction,
 	ls common.LedgerState,
@@ -2438,53 +2438,37 @@ func conwayValueConservationDeposits(
 	deposits := new(big.Int)
 	keyDeposit := uint64(pp.KeyDeposit)
 	drepDeposit := pp.DRepDeposit
-	stakeStates := make(
-		map[certificateStakeCredentialKey]valueConservationStakeState,
-	)
-	getStake := func(cred common.Credential) (valueConservationStakeState, error) {
+	registeredInTx := make(map[certificateStakeCredentialKey]struct{})
+	deregisterStake := func(cred common.Credential) error {
 		key := certificateStakeCredentialKey{
 			credType: cred.CredType,
 			hash:     cred.Credential,
 		}
-		if state, ok := stakeStates[key]; ok {
-			return state, nil
+		if _, ok := registeredInTx[key]; ok {
+			delete(registeredInTx, key)
+			refunds.Add(refunds, new(big.Int).SetUint64(keyDeposit))
+			return nil
 		}
-		state := valueConservationStakeState{
-			registered: ls.IsStakeCredentialRegistered(cred),
-			deposit:    keyDeposit,
+		if !ls.IsStakeCredentialRegistered(cred) {
+			return nil
 		}
-		if state.registered {
-			deposit, err := common.StakeCredentialDepositOrDefault(
-				ls,
-				cred,
-				keyDeposit,
-			)
-			if err != nil {
-				return state, err
-			}
-			state.deposit = deposit
-		}
-		stakeStates[key] = state
-		return state, nil
-	}
-	setStake := func(cred common.Credential, state valueConservationStakeState) {
-		stakeStates[certificateStakeCredentialKey{credType: cred.CredType, hash: cred.Credential}] = state
-	}
-	deregisterStake := func(cred common.Credential) error {
-		state, err := getStake(cred)
+		deposit, err := common.StakeCredentialDepositOrDefault(
+			ls,
+			cred,
+			keyDeposit,
+		)
 		if err != nil {
 			return err
 		}
-		if !state.registered {
-			return nil
-		}
-		refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
-		setStake(cred, valueConservationStakeState{})
+		refunds.Add(refunds, new(big.Int).SetUint64(deposit))
 		return nil
 	}
 	registerStake := func(cred common.Credential) {
 		deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-		setStake(cred, valueConservationStakeState{registered: true, deposit: keyDeposit})
+		registeredInTx[certificateStakeCredentialKey{
+			credType: cred.CredType,
+			hash:     cred.Credential,
+		}] = struct{}{}
 	}
 	for _, wrapped := range tx.Certificates() {
 		switch cert := wrapped.(type) {
