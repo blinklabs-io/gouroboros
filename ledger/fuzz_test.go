@@ -278,6 +278,13 @@ func ledgerFuzzSeeds() ([]ledgerFuzzSeed, error) {
 			if headerCbor, err = ledgertest.WidenToDijkstraHeader(headerCbor); err != nil {
 				return nil, err
 			}
+			// Dijkstra headers carry a full-size KES signature.
+			blockCbor, headerCbor, err = fuzzSeedWithPostAlonzoKesSignature(
+				blockCbor,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("update fuzz seed KES signature: %w", err)
+			}
 		} else if seed.blockType == BlockTypeBabbage ||
 			seed.blockType == BlockTypeConway {
 			blockCbor, headerCbor, err = fuzzSeedWithPostAlonzoKesSignature(

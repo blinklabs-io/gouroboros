@@ -155,7 +155,9 @@ func TestServerAwaitAcquireWaitsForChange(t *testing.T) {
 	require.Equal(t, uint64(2), client.acquiredSlot)
 	_, size, numTxs, err := client.GetSizes()
 	require.NoError(t, err)
-	require.Equal(t, uint32(35), size)
+	// Each transaction counts its length plus the 4-byte per-transaction
+	// overhead.
+	require.Equal(t, uint32(43), size)
 	require.Equal(t, uint32(2), numTxs)
 }
 

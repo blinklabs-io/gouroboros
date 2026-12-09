@@ -274,5 +274,5 @@ func TestDijkstraBlockHeaderRejectsWrongVrfOutputSize(t *testing.T) {
 	require.NoError(t, err)
 
 	var h DijkstraBlockHeader
-	require.ErrorContains(t, h.UnmarshalCBOR(withVrf), "vrf output")
+	require.ErrorContains(t, h.UnmarshalCBOR(withVrf), "VRF output")
 }

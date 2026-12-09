@@ -23,9 +23,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
-// dijkstraVrfOutputSize is the VRF output length in vrf_cert.
-const dijkstraVrfOutputSize = 64
-
 // cborTypeUnsignedInt is CBOR major type 0.
 const cborTypeUnsignedInt uint8 = 0x00
 
@@ -103,37 +100,9 @@ type DijkstraBlockHeaderBody struct {
 }
 
 func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
-	var fields []cbor.RawMessage
-	if _, err := cbor.Decode(data, &fields); err != nil {
-		return err
-	}
-	if len(fields) != dijkstraHeaderBodyFieldCount {
-		return fmt.Errorf(
-			"unexpected Dijkstra block header body: expected %d fields, got %d",
-			dijkstraHeaderBodyFieldCount,
-			len(fields),
-		)
-	}
-	extension := fields[babbageHeaderBodyFieldCount:]
-	if err := validateLeiosHeaderExtension(extension); err != nil {
-		return err
-	}
-	praosCbor, err := cbor.Encode(fields[:babbageHeaderBodyFieldCount])
+	praos, extension, err := decodeDijkstraHeaderBody(data, true)
 	if err != nil {
 		return err
-	}
-	var praos babbage.BabbageBlockHeaderBody
-	if _, err := cbor.Decode(praosCbor, &praos); err != nil {
-		return err
-	}
-	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
-	// only the proof.
-	if len(praos.VrfResult.Output) != dijkstraVrfOutputSize {
-		return fmt.Errorf(
-			"vrf output must be %d bytes, got %d",
-			dijkstraVrfOutputSize,
-			len(praos.VrfResult.Output),
-		)
 	}
 	var announcement *DijkstraEbAnnouncement
 	if !isCborNull(extension[1]) {
@@ -142,13 +111,116 @@ func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 			return err
 		}
 	}
-	// The signature covers the original twelve-field bytes, not the ten-field
-	// re-encoding the Babbage decoder saw.
-	praos.SetCbor(data)
 	b.BabbageBlockHeaderBody = praos
 	b.LeiosCertified = extension[0][0] == 0xf5
 	b.EbAnnouncement = announcement
 	return nil
+}
+
+// decodeDijkstraHeaderBody decodes a header_body for both DijkstraBlockHeader
+// and DijkstraBlockHeaderBody, so the two accept the same bodies. It returns
+// the Babbage fields, with the wire bytes retained because the KES signature
+// covers them, and the Leios extension as received, which is nil for a
+// ten-field body. requireLeios refuses the ten-field body.
+func decodeDijkstraHeaderBody(
+	wireBody []byte,
+	requireLeios bool,
+) (babbage.BabbageBlockHeaderBody, []cbor.RawMessage, error) {
+	var body babbage.BabbageBlockHeaderBody
+	cborData, err := definiteLengthForm(wireBody)
+	if err != nil {
+		return body, nil, err
+	}
+	var bodyElems []cbor.RawMessage
+	if _, err := cbor.Decode(cborData, &bodyElems); err != nil {
+		return body, nil, err
+	}
+	switch {
+	case len(bodyElems) == dijkstraHeaderBodyFieldCount:
+		if err := validateLeiosHeaderExtension(
+			bodyElems[babbageHeaderBodyFieldCount:],
+		); err != nil {
+			return body, nil, err
+		}
+	case len(bodyElems) == babbageHeaderBodyFieldCount && !requireLeios:
+	case requireLeios:
+		return body, nil, fmt.Errorf(
+			"unexpected Dijkstra block header body: expected %d fields, got %d",
+			dijkstraHeaderBodyFieldCount,
+			len(bodyElems),
+		)
+	default:
+		return body, nil, fmt.Errorf(
+			"unexpected Dijkstra block header body: expected %d or %d fields, got %d",
+			babbageHeaderBodyFieldCount,
+			dijkstraHeaderBodyFieldCount,
+			len(bodyElems),
+		)
+	}
+	babbageElems := append(
+		[]cbor.RawMessage(nil),
+		bodyElems[:babbageHeaderBodyFieldCount]...,
+	)
+	// From protocol version 12 the VRF result may use an indefinite-length
+	// array, which the Babbage header body decoder refuses. Hand it the
+	// definite form; the stored body CBOR below keeps the wire bytes.
+	if len(babbageElems[headerVrfResultIndex]) > 0 &&
+		babbageElems[headerVrfResultIndex][0] == 0x9f {
+		if err := common.ValidateCBORArrayLength(
+			babbageElems[headerVrfResultIndex],
+			2,
+			"VRF result",
+		); err != nil {
+			return body, nil, err
+		}
+		var vrfResult []cbor.RawMessage
+		if _, err := cbor.Decode(
+			babbageElems[headerVrfResultIndex],
+			&vrfResult,
+		); err != nil {
+			return body, nil, err
+		}
+		definite, err := cbor.Encode(vrfResult)
+		if err != nil {
+			return body, nil, err
+		}
+		babbageElems[headerVrfResultIndex] = definite
+	}
+	babbageBodyCbor, err := cbor.Encode(babbageElems)
+	if err != nil {
+		return body, nil, err
+	}
+	if _, err := cbor.Decode(babbageBodyCbor, &body); err != nil {
+		return body, nil, err
+	}
+	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
+	// only the proof.
+	if len(body.VrfResult.Output) != vrfOutputSize {
+		return body, nil, fmt.Errorf(
+			"VRF output must be %d bytes, got %d",
+			vrfOutputSize,
+			len(body.VrfResult.Output),
+		)
+	}
+	// The KES signature covers the original body bytes, not the ten-field
+	// re-encoding the Babbage decoder saw -- see
+	// ledger.extractOriginalBodyCbor.
+	body.SetCbor(wireBody)
+	if len(bodyElems) != dijkstraHeaderBodyFieldCount {
+		return body, nil, nil
+	}
+	// The extension is retained as received, like the signed body.
+	wireElems := bodyElems
+	if len(cborData) > 0 && &cborData[0] != &wireBody[0] {
+		wireElems = nil
+		if _, err := cbor.Decode(wireBody, &wireElems); err != nil {
+			return body, nil, err
+		}
+		if len(wireElems) != dijkstraHeaderBodyFieldCount {
+			return body, nil, errors.New("unexpected Dijkstra block header body")
+		}
+	}
+	return body, wireElems[babbageHeaderBodyFieldCount:], nil
 }
 
 func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {

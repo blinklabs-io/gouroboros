@@ -349,6 +349,13 @@ type babbageBlockHeaderBodyWire struct {
 }
 
 func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
+	if err := common.ValidateDefiniteCBORArrayLength(
+		cborData,
+		10,
+		"header body",
+	); err != nil {
+		return err
+	}
 	var raw struct {
 		cbor.StructAsArray
 		BlockNumber   cbor.RawMessage
@@ -366,6 +373,13 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		return err
 	}
 	if err := validateFixedLengthByteString(raw.VrfKey, 32, "VRF verification key"); err != nil {
+		return err
+	}
+	if err := common.ValidateDefiniteCBORArrayLength(
+		raw.VrfResult,
+		2,
+		"VRF result",
+	); err != nil {
 		return err
 	}
 	var vrfResult struct {
@@ -472,6 +486,13 @@ type BabbageProtoVersion struct {
 }
 
 func (h *BabbageBlockHeader) UnmarshalCBOR(cborData []byte) error {
+	if err := common.ValidateDefiniteCBORArrayLength(
+		cborData,
+		2,
+		"header",
+	); err != nil {
+		return err
+	}
 	var raw struct {
 		cbor.StructAsArray
 		Body      cbor.RawMessage
