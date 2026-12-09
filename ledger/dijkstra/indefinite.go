@@ -61,9 +61,9 @@ var errIndefiniteFound = errors.New("indefinite-length item found")
 // value, such as a certificate or a governance action id, under Dijkstra
 // rules. The reference ledger reads these containers in either form from
 // protocol version 12, while the shared decoders of the earlier eras accept
-// only the definite form. Byte and text strings are left as written, because
-// the reference reads only definite ones; an indefinite string reaches the
-// decoder unchanged. raw is returned as is when it holds no indefinite
+// only the definite form. Byte and text strings are passed through as
+// written; whether an indefinite string is accepted is up to the decoder that
+// reads the result. raw is returned as is when it holds no indefinite
 // container.
 //
 // The result is for decoding only. A value whose hash covers its encoding
@@ -78,8 +78,9 @@ func DefiniteLengthContainers(raw []byte) ([]byte, error) {
 // these containers in either form from protocol version 12, while this
 // package's shared decoders accept only the definite form, so a Dijkstra
 // decoder normalizes its input once and decodes the result. Byte and text
-// strings are left as written: the reference accepts only definite ones. raw
-// is returned as is when it holds no indefinite-length container.
+// strings are passed through as written, and the destination decoder decides
+// whether an indefinite one is accepted. raw is returned as is when it holds
+// no indefinite-length container.
 //
 // The result is for decoding only: a value that is hashed or re-encoded from
 // its wire bytes must keep the original encoding.
@@ -192,8 +193,8 @@ func (n *definiteWalker) walkString(
 		}
 		return n.copyRange(raw, off, end, out)
 	}
-	// The reference decodes byte and text strings in definite form only, so
-	// an indefinite one stays as written for the decoder to refuse.
+	// An indefinite string stays as written; the destination decoder decides
+	// whether to accept it.
 	end, err := skipCBORItem(raw, off)
 	if err != nil {
 		return 0, err
@@ -211,17 +212,17 @@ func (n *definiteWalker) walkContainer(
 	out *[]byte,
 	depth int,
 ) (int, error) {
-	if indefinite && out == nil {
-		return 0, errIndefiniteFound
-	}
 	pos := off + headLen
-	headPos := 0
-	switch {
-	case indefinite:
-		headPos = len(*out)
-		*out = append(*out, 0)
-	case out != nil:
-		*out = append(*out, raw[off:pos]...)
+	headPos := -1
+	if out != nil {
+		if indefinite {
+			headPos = len(*out)
+			*out = append(*out, 0)
+		} else {
+			*out = append(*out, raw[off:pos]...)
+		}
+	} else if indefinite {
+		return 0, errIndefiniteFound
 	}
 	count := uint64(0)
 	for {
@@ -247,7 +248,7 @@ func (n *definiteWalker) walkContainer(
 		}
 		count++
 	}
-	if indefinite {
+	if out != nil && headPos >= 0 {
 		*out = patchCBORHead(*out, headPos, major, count)
 	}
 	return pos, nil
@@ -437,10 +438,16 @@ func skipCBORItem(raw []byte, off int) (int, error) {
 				pos = end
 			default:
 				items := arg
+				remaining := uint64(len(raw) - pos) //nolint:gosec // pos <= len(raw)
+				// Bound a map's pair count before doubling it, which could
+				// wrap to zero.
 				if major == 5 {
+					if items > remaining/2 {
+						return 0, errors.New("CBOR container exceeds data")
+					}
 					items *= 2
 				}
-				if items > uint64(len(raw)-pos) { //nolint:gosec // pos <= len(raw)
+				if items > remaining {
 					return 0, errors.New("CBOR container exceeds data")
 				}
 				if items > 0 {

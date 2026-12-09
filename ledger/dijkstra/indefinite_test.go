@@ -207,7 +207,8 @@ func TestDefiniteLengthFormRejectsMalformedIndefiniteInput(t *testing.T) {
 	for name, in := range map[string]string{
 		"unterminated array":  "9f01",
 		"unterminated string": "9f5f4101",
-		"truncated chunk":     "9f5f4201ffff",
+		"unterminated chunks": "9f5f4201ffff",
+		"truncated chunk":     "9f5f43ff",
 		"break outside item":  "9fffff",
 		"odd map items":       "bf01ff",
 		"trailing data":       "9f01ff00",
@@ -250,6 +251,8 @@ func TestSkipCBORItem(t *testing.T) {
 		"truncated head":  "19ff",
 		"stray break":     "ff",
 		"huge count":      "9bffffffffffffffff",
+		// Doubling 2^63 pairs wraps to zero items.
+		"huge map count": "bb8000000000000000",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

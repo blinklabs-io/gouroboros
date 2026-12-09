@@ -143,6 +143,7 @@ func TestDijkstraBlockHeaderDecodesIndefiniteEncodings(t *testing.T) {
 	var parts []cbor.RawMessage
 	_, err = cbor.Decode(wireCbor, &parts)
 	require.NoError(t, err)
+	require.Len(t, parts, 2)
 	assert.Equal(t, []byte(parts[0]), got.Body.Cbor())
 	assert.Equal(t, wireCbor, got.Cbor())
 	assert.Equal(t, blake2b256(wireCbor), got.Hash())
@@ -159,6 +160,35 @@ func TestDijkstraBlockHeaderDecodesIndefiniteEncodings(t *testing.T) {
 	assert.Equal(t, want.Body.VrfResult, got.Body.VrfResult)
 	assert.Equal(t, want.Body.OpCert, got.Body.OpCert)
 	assert.Equal(t, want.Signature, got.Signature)
+}
+
+// The Leios header extension is retained as received, like the signed body.
+func TestDijkstraBlockHeaderKeepsWireLeiosExtension(t *testing.T) {
+	t.Parallel()
+	announcement := []any{make([]byte, 32), uint64(5)}
+	definiteCbor := dijkstraHeaderWithBodyFields(t, true, announcement)
+	wireCbor := indefinitize(t, definiteCbor)
+
+	var got DijkstraBlockHeader
+	_, err := cbor.Decode(wireCbor, &got)
+	require.NoError(t, err)
+
+	var parts []cbor.RawMessage
+	_, err = cbor.Decode(wireCbor, &parts)
+	require.NoError(t, err)
+	require.Len(t, parts, 2)
+	var wireBody []cbor.RawMessage
+	_, err = cbor.Decode(parts[0], &wireBody)
+	require.NoError(t, err)
+	require.Len(t, wireBody, dijkstraHeaderBodyFieldCount)
+	assert.Equal(
+		t,
+		wireBody[babbageHeaderBodyFieldCount:],
+		got.LeiosHeaderExtension,
+	)
+	_, size, ok := got.LeiosAnnouncement()
+	require.True(t, ok)
+	assert.Equal(t, uint64(5), size)
 }
 
 func TestDijkstraTransactionOutputDecodesIndefiniteEncodings(t *testing.T) {
@@ -183,6 +213,33 @@ func TestDijkstraTransactionOutputDecodesIndefiniteEncodings(t *testing.T) {
 	assert.Equal(t, want.Assets(), got.Assets())
 	require.NotNil(t, got.Datum())
 	assert.Equal(t, []byte{0x01}, got.Datum().Cbor())
+	assertWireSize(t, wireCbor, got.Output)
+}
+
+// The minimum-coin rule sizes the output that the transaction body returns,
+// which is the inner output, so it must hold the received encoding.
+func TestDijkstraLegacyTransactionOutputKeepsWireSize(t *testing.T) {
+	t.Parallel()
+	// [address, coin]
+	address := "581d61" + strings.Repeat("11", 28)
+	definiteCbor := mustHex(t, "82"+address+"1a000f4240")
+	wireCbor := indefinitize(t, definiteCbor)
+
+	var got DijkstraTransactionOutput
+	_, err := cbor.Decode(wireCbor, &got)
+	require.NoError(t, err)
+	assertWireSize(t, wireCbor, got.Output)
+}
+
+func assertWireSize(
+	t *testing.T,
+	wireCbor []byte,
+	output common.TransactionOutput,
+) {
+	t.Helper()
+	size, err := common.TransactionOutputCborSize(output)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(len(wireCbor)), size)
 }
 
 func TestDijkstraProposalProcedureDecodesIndefiniteEncodings(t *testing.T) {
@@ -230,29 +287,90 @@ func TestDijkstraProtocolParameterUpdateDecodesIndefiniteEncodings(
 func TestDijkstraParameterChangePolicyHash(t *testing.T) {
 	t.Parallel()
 	update := "a1" + "00" + "182c"
+	hashBytes := mustHex(t, strings.Repeat("11", 28))
 	hash := "581c" + strings.Repeat("11", 28)
+	short := "4d" + strings.Repeat("11", 13)
 	chunk := "4e" + strings.Repeat("11", 14)
 	for _, tc := range []struct {
 		name  string
 		hex   string
 		valid bool
+		want  []byte
 	}{
-		{"null", "84" + "00" + "f6" + update + "f6", true},
-		{"28 bytes", "84" + "00" + "f6" + update + hash, true},
-		{"indefinite action", "9f" + "00" + "f6" + update + hash + "ff", true},
-		{"13 bytes", "9f" + "00" + "f6" + update + "4d" + strings.Repeat("11", 13) + "ff", false},
-		{"indefinite string", "9f" + "00" + "f6" + update + "5f" + chunk + chunk + "ff" + "ff", false},
-		{"undefined action id", "84" + "00" + "f7" + update + "f6", false},
+		{
+			name:  "null",
+			hex:   "84" + "00" + "f6" + update + "f6",
+			valid: true,
+		},
+		{
+			name:  "28 bytes",
+			hex:   "84" + "00" + "f6" + update + hash,
+			valid: true,
+			want:  hashBytes,
+		},
+		{
+			name:  "indefinite action",
+			hex:   "9f" + "00" + "f6" + update + hash + "ff",
+			valid: true,
+			want:  hashBytes,
+		},
+		{
+			name: "13 bytes",
+			hex:  "9f" + "00" + "f6" + update + short + "ff",
+		},
+		{
+			name: "indefinite string",
+			hex: "9f" + "00" + "f6" + update +
+				"5f" + chunk + chunk + "ff" + "ff",
+		},
+		{
+			name: "undefined action id",
+			hex:  "84" + "00" + "f7" + update + "f6",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var action DijkstraGovAction
 			_, err := cbor.Decode(mustHex(t, tc.hex), &action)
-			if tc.valid {
-				require.NoError(t, err)
+			if !tc.valid {
+				require.Error(t, err)
 				return
 			}
-			require.Error(t, err)
+			require.NoError(t, err)
+			change, ok := action.Action.(*DijkstraParameterChangeGovAction)
+			require.True(t, ok)
+			assert.Equal(t, tc.want, change.PolicyHash)
+		})
+	}
+}
+
+// A parameter change decoded on its own reads an indefinite-length previous
+// action id, as it does when decoded through DijkstraGovAction.
+func TestDijkstraParameterChangeDecodesIndefiniteActionId(t *testing.T) {
+	t.Parallel()
+	update := "a1" + "00" + "182c"
+	txId := strings.Repeat("66", 32)
+	for name, actionId := range map[string]string{
+		"definite":   "82" + "5820" + txId + "03",
+		"indefinite": "9f" + "5820" + txId + "03" + "ff",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			raw := mustHex(t, "84"+"00"+actionId+update+"f6")
+			var direct DijkstraParameterChangeGovAction
+			_, err := cbor.Decode(raw, &direct)
+			require.NoError(t, err)
+			require.NotNil(t, direct.ActionId)
+			assert.Equal(t, uint32(3), direct.ActionId.GovActionIdx)
+			assert.Equal(
+				t,
+				mustHex(t, txId),
+				direct.ActionId.TransactionId[:],
+			)
+			var wrapped DijkstraGovAction
+			_, err = cbor.Decode(raw, &wrapped)
+			require.NoError(t, err)
+			assert.Equal(t, &direct, wrapped.Action)
 		})
 	}
 }

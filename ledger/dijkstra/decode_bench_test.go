@@ -50,6 +50,7 @@ func BenchmarkDijkstraHeaderDecodeDefinite(b *testing.B) {
 	var top []cbor.RawMessage
 	_, err := cbor.Decode(blockCbor, &top)
 	require.NoError(b, err)
+	require.Len(b, top, 2)
 	b.SetBytes(int64(len(top[0])))
 	b.ReportAllocs()
 	for b.Loop() {

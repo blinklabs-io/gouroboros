@@ -613,23 +613,25 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	if _, err := cbor.Decode(cborData, &top); err != nil {
 		return err
 	}
-	// The body's KES signature covers the wire encoding, which differs from
-	// the decoded copy when the header used indefinite-length items.
-	wireTop := top
-	if len(cborData) > 0 && &cborData[0] != &wireCbor[0] {
-		wireTop = nil
-		if _, err := cbor.Decode(wireCbor, &wireTop); err != nil {
-			return err
-		}
-		if len(wireTop) != len(top) {
-			return errors.New("unexpected Dijkstra block header")
-		}
-	}
 	if len(top) != 2 {
 		return fmt.Errorf(
 			"unexpected Dijkstra block header: expected 2 elements, got %d",
 			len(top),
 		)
+	}
+	// The body's KES signature covers the wire encoding, which differs from
+	// the decoded copy when the header used indefinite-length items.
+	normalized := len(cborData) > 0 && &cborData[0] != &wireCbor[0]
+	wireBody := top[0]
+	if normalized {
+		var wireTop []cbor.RawMessage
+		if _, err := cbor.Decode(wireCbor, &wireTop); err != nil {
+			return err
+		}
+		if len(wireTop) != 2 {
+			return errors.New("unexpected Dijkstra block header")
+		}
+		wireBody = wireTop[0]
 	}
 	var bodyElems []cbor.RawMessage
 	if _, err := cbor.Decode(top[0], &bodyElems); err != nil {
@@ -663,7 +665,7 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	// fields. The body's stored CBOR must remain the ORIGINAL body bytes,
 	// because KES signature verification is computed over the original
 	// header-body encoding -- see ledger.extractOriginalBodyCbor.
-	body.SetCbor([]byte(wireTop[0]))
+	body.SetCbor([]byte(wireBody))
 	var signature []byte
 	if _, err := cbor.Decode(top[1], &signature); err != nil {
 		return err
@@ -672,7 +674,18 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	h.Signature = signature
 	h.LeiosHeaderExtension = nil
 	if len(bodyElems) == dijkstraHeaderBodyFieldCount {
-		h.LeiosHeaderExtension = bodyElems[babbageHeaderBodyFieldCount:]
+		// The extension is retained as received, like the signed body.
+		wireElems := bodyElems
+		if normalized {
+			wireElems = nil
+			if _, err := cbor.Decode(wireBody, &wireElems); err != nil {
+				return err
+			}
+			if len(wireElems) != dijkstraHeaderBodyFieldCount {
+				return errors.New("unexpected Dijkstra block header body")
+			}
+		}
+		h.LeiosHeaderExtension = wireElems[babbageHeaderBodyFieldCount:]
 	}
 	h.SetCbor(wireCbor)
 	h.ShareWithinCbor()
@@ -877,6 +890,9 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 		); err != nil {
 			return err
 		}
+		// Outputs and CollateralReturn return the inner output, and the
+		// minimum-coin rule sizes it, so it keeps the received bytes.
+		tmp.SetCborReference(wireCbor)
 		o.Output = &tmp
 	case cbor.CborTypeMap:
 		var tmp babbage.BabbageTransactionOutput
@@ -888,6 +904,7 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 		); err != nil {
 			return err
 		}
+		tmp.SetCborReference(wireCbor)
 		o.Output = &tmp
 	default:
 		return fmt.Errorf(

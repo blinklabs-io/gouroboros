@@ -187,7 +187,13 @@ type DijkstraParameterChangeGovAction struct {
 
 var _ common.ParameterChangeGovAction = (*DijkstraParameterChangeGovAction)(nil)
 
-func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(cborData []byte) error {
+func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
+	wireCbor []byte,
+) error {
+	cborData, err := definiteLengthForm(wireCbor)
+	if err != nil {
+		return err
+	}
 	if err := common.ValidateCBORArrayLength(
 		cborData,
 		4,
