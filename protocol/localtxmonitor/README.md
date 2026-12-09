@@ -161,8 +161,8 @@ The `GetSizes` query returns:
 - **Size**: Current mempool size in bytes. As in the reference Shelley
   mempool, each transaction of a Shelley-based era counts as its ledger size,
   which for Alonzo and later leaves out the IsValid flag, plus a 4-byte
-  per-transaction overhead. The transaction bytes measure of `GetMeasures`
-  counts the same way.
+  per-transaction overhead. A Byron transaction counts as its raw length.
+  The transaction bytes measure of `GetMeasures` counts the same way.
 - **NumTxs**: Number of transactions in mempool
 
 `GetMeasures` exists from node-to-client version 20. On an older version the
@@ -174,7 +174,7 @@ returned.
 
 | Measure | Size | Capacity |
 |---------|------|----------|
-| `transaction_bytes` | ledger size of `TxAndEraId.Tx` plus 4, as for `GetSizes` | capacity returned by `GetMempoolFunc` |
+| `transaction_bytes` | ledger size of `TxAndEraId.Tx` plus 4 for Shelley-based eras; raw length for Byron, as for `GetSizes` | capacity returned by `GetMempoolFunc` |
 | `ex_units_memory` | `TxAndEraId.ExUnitsMemory` | `MempoolCapacity.ExUnitsMemory` |
 | `ex_units_steps` | `TxAndEraId.ExUnitsSteps` | `MempoolCapacity.ExUnitsSteps` |
 | `reference_scripts_bytes` | `TxAndEraId.ReferenceScriptsBytes` | `MempoolCapacity.ReferenceScriptsBytes` |
