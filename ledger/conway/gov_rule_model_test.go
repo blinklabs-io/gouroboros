@@ -144,7 +144,10 @@ func TestGovVoterActionTableModel(t *testing.T) {
 			Action:     a.action,
 		}
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder().WithGovActions(govActions),
+		common.Blake2b224{0x01},
+	)
 
 	cells := 0
 	for _, phase := range phases {

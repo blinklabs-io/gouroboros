@@ -321,10 +321,7 @@ func UtxoValidateSupplementalDatums(
 	ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	if err := common.ValidateRequiredSpendingDatums(tx, ls); err != nil {
-		return err
-	}
-	return common.ValidateSupplementalDatums(tx, ls)
+	return common.ValidateSpendingDatums(tx, ls)
 }
 
 // UtxoValidateExtraneousRedeemers checks that all redeemers have valid

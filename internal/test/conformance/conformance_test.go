@@ -93,6 +93,22 @@ func (s epochAwareStateProvider) DRepDelegation(
 	return state.DRepDelegation(credential)
 }
 
+// StakeCredentialDeposit forwards the recorded stake deposits the embedded
+// provider holds; the embedded interface alone hides them, and certificate
+// deposit validation fails without them.
+func (s epochAwareStateProvider) StakeCredentialDeposit(
+	credential common.Credential,
+) (*uint64, error) {
+	state, ok := s.StateProvider.(common.StakeCredentialDepositState)
+	if !ok {
+		return nil, fmt.Errorf(
+			"conformance state provider %T does not record stake deposits",
+			s.StateProvider,
+		)
+	}
+	return state.StakeCredentialDeposit(credential)
+}
+
 // TestStateProviderExposesCommitteeCredentials pins the committee capability
 // the vector runs below depend on.
 //

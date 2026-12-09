@@ -1168,3 +1168,58 @@ func TestDijkstraBadInputsCoversCollateral(t *testing.T) {
 	require.Len(t, badErr.Inputs, 1)
 	require.Equal(t, missing.String(), badErr.Inputs[0].String())
 }
+
+// A wrong proposal deposit in a sub-transaction is reported by the deposit
+// rule, and value conservation counts the protocol-parameter deposit, so a
+// batch balanced against the supplied deposit does not conserve value.
+func TestDijkstraWrongProposalDepositFailsValueConservation(t *testing.T) {
+	t.Parallel()
+	const (
+		proposalDeposit = uint64(1_000_000)
+		wrongDeposit    = uint64(1)
+	)
+	input, utxo := dijkstraSubUtxoInput(0)
+	ls := mockledger.NewLedgerStateBuilder().WithUtxos([]common.Utxo{utxo}).
+		Build()
+	pp := &DijkstraProtocolParameters{}
+	pp.GovActionDeposit = proposalDeposit
+	tx := dijkstraSubUtxoSubTx(
+		[]shelley.ShelleyTransactionInput{input},
+		[]DijkstraTransactionOutput{
+			dijkstraSubUtxoOutput(t, dijkstraSubUtxoInputAmount-wrongDeposit),
+		},
+	)
+	subTxs := tx.Body.TxSubTransactions.Items()
+	subTxs[0].Body.TxProposalProcedures = []DijkstraProposalProcedure{{
+		PPDeposit: wrongDeposit,
+		PPGovAction: DijkstraGovAction{
+			Action: &common.InfoGovAction{},
+		},
+	}}
+	tx.Body.TxSubTransactions = cbor.NewSetType(subTxs, true)
+
+	var notConserved shelley.ValueNotConservedUtxoError
+	require.ErrorAs(
+		t,
+		dijkstraRule(t, common.UtxoValidationRuleValueNotConserved)(
+			tx, 0, ls, pp,
+		),
+		&notConserved,
+	)
+	require.Equal(
+		t,
+		new(big.Int).SetUint64(
+			dijkstraSubUtxoInputAmount-wrongDeposit+proposalDeposit,
+		),
+		notConserved.Produced,
+	)
+	var depositErr conway.ProposalDepositIncorrectError
+	require.ErrorAs(
+		t,
+		dijkstraRule(t, common.UtxoValidationRuleProposalDeposit)(
+			tx, 0, ls, pp,
+		),
+		&depositErr,
+	)
+	require.Equal(t, wrongDeposit, depositErr.Supplied)
+}

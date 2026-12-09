@@ -188,3 +188,105 @@ func TestRequiredSpendingDatumsValidatesPlutusV3DatumHash(t *testing.T) {
 	tx.WitnessSet.WsPlutusData = cbor.NewSetType([]common.Datum{datum}, true)
 	require.NoError(t, common.ValidateRequiredSpendingDatums(tx, state))
 }
+
+// Alonzo Rules/Utxow.hs missingRequiredDatums reports an input with no datum
+// hash (UnspendableUTxONoDatumHash) and a datum hash with no witness datum
+// (MissingRequiredDatums) as separate failures, so a transaction with one of
+// each reports both.
+func TestSupplementalDatumsReportsNoDatumHashAndMissingWitnessTogether(
+	t *testing.T,
+) {
+	t.Parallel()
+	v1 := common.PlutusV1Script{0x05}
+	noHashInput, noHashUtxo := datumSpendingFixture(t, v1, false)
+	missingInput, missingUtxo := datumSpendingFixture(t, v1, true)
+	missingInput.OutputIndex = 1
+	missingUtxo.Id = missingInput
+	tx := &ConwayTransaction{
+		TxIsValid: true,
+		Body: ConwayTransactionBody{
+			TxInputs: NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{noHashInput, missingInput},
+			),
+		},
+		WitnessSet: ConwayTransactionWitnessSet{
+			WsPlutusV1Scripts: cbor.NewSetType(
+				[]common.PlutusV1Script{v1},
+				true,
+			),
+		},
+	}
+	state := datumWitnessLedgerState{
+		utxos: map[string]common.Utxo{
+			noHashInput.String():  noHashUtxo,
+			missingInput.String(): missingUtxo,
+		},
+	}
+	err := UtxoValidateSupplementalDatums(tx, 0, state, nil)
+	require.Error(t, err)
+	var reported []string
+	pending := []error{err}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if joined, ok := next.(interface{ Unwrap() []error }); ok {
+			pending = append(pending, joined.Unwrap()...)
+			continue
+		}
+		var missing common.MissingDatumForSpendingScriptError
+		if errors.As(next, &missing) {
+			reported = append(reported, missing.Input.String())
+		}
+	}
+	require.ElementsMatch(
+		t,
+		[]string{noHashInput.String(), missingInput.String()},
+		reported,
+	)
+}
+
+// A single datum failure keeps its concrete error type, so a caller that
+// switches on the rule's result still sees it.
+func TestSupplementalDatumsSingleFailureIsNotJoined(t *testing.T) {
+	t.Parallel()
+	v1 := common.PlutusV1Script{0x06}
+	input, utxo := datumSpendingFixture(t, v1, true)
+	tx := &ConwayTransaction{
+		TxIsValid: true,
+		Body: ConwayTransactionBody{
+			TxInputs: NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{input},
+			),
+		},
+		WitnessSet: ConwayTransactionWitnessSet{
+			WsPlutusV1Scripts: cbor.NewSetType(
+				[]common.PlutusV1Script{v1},
+				true,
+			),
+		},
+	}
+	state := datumWitnessLedgerState{
+		utxos: map[string]common.Utxo{input.String(): utxo},
+	}
+	require.IsType(
+		t,
+		common.MissingDatumForSpendingScriptError{},
+		UtxoValidateSupplementalDatums(tx, 0, state, nil),
+	)
+
+	// The fixture's datum hash is that of a datum with no CBOR, so the
+	// unjustified datum needs CBOR of its own to hash differently.
+	matching := common.Datum{Data: data.NewInteger(big.NewInt(1))}
+	var unjustified common.Datum
+	require.NoError(t, unjustified.UnmarshalCBOR([]byte{0x02}))
+	require.NotEqual(t, matching.Hash(), unjustified.Hash())
+	tx.WitnessSet.WsPlutusData = cbor.NewSetType(
+		[]common.Datum{matching, unjustified},
+		true,
+	)
+	require.IsType(
+		t,
+		common.NotAllowedSupplementalDatumsError{},
+		UtxoValidateSupplementalDatums(tx, 0, state, nil),
+	)
+}

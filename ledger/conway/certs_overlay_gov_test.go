@@ -532,22 +532,17 @@ func TestUtxoValidateUnknownVotersSeesInTxCommitteeHotAuthorization(
 	require.NoError(t, runGovOverlayPipeline(t, tx, ls, pp))
 }
 
-func TestUtxoValidateUnknownVotersRequiresElectedCommitteeAtPV11(t *testing.T) {
+// Gov.hs resolves a committee voter against authorizedHotCommitteeCredentials,
+// which ignores election, and reports an authorized but unelected voter only
+// through UnelectedCommitteeVoters from PV11. Its votes still reach the vote
+// checks, so a vote on an action that does not exist is GovActionsDoNotExist.
+func TestUtxoValidateUnknownVotersAcceptsAuthorizedUnelectedCommitteeAtPV11(
+	t *testing.T,
+) {
 	t.Parallel()
 	hotHash := common.Blake2b224{0x42}
 	coldHash := common.Blake2b224{0x43}
 	hotKey := hotHash
-	base := mockledger.NewLedgerStateBuilder().Build()
-	pendingState := committeeCredentialLedgerState{
-		LedgerState: base,
-		available:   true,
-		hotLookup: func(common.Credential) (*common.CommitteeMember, error) {
-			return &common.CommitteeMember{
-				ColdKey: coldHash,
-				HotKey:  &hotKey,
-			}, nil
-		},
-	}
 	voter := common.Voter{
 		Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
 		Hash: hotHash,
@@ -555,80 +550,81 @@ func TestUtxoValidateUnknownVotersRequiresElectedCommitteeAtPV11(t *testing.T) {
 	tx := mkVoteTx(voter, common.GovActionId{}, common.GovVoteYes)
 	pv11 := govOverlayPparams()
 	pv11.ProtocolVersion.Major = common.ProtocolVersionVanRossem
-	var unknown conway.UnknownVoterError
-	err := conway.UtxoValidateUnknownVoters(tx, 0, pendingState, pv11)
-	require.ErrorAs(t, err, &unknown)
+	authorized := func(
+		committee []common.CommitteeMember,
+	) committeeCredentialLedgerState {
+		return committeeCredentialLedgerState{
+			LedgerState: mockledger.NewLedgerStateBuilder().
+				WithCommitteeMembers(committee).
+				Build(),
+			available: true,
+			hotLookup: func(common.Credential) (*common.CommitteeMember, error) {
+				return &common.CommitteeMember{
+					ColdKey: coldHash,
+					HotKey:  &hotKey,
+				}, nil
+			},
+			hotColdLookup: func(common.Credential) ([]common.Credential, error) {
+				return []common.Credential{{
+					CredType:   common.CredentialTypeAddrKeyHash,
+					Credential: coldHash,
+				}}, nil
+			},
+			electedLookup: func(common.Credential) (bool, error) {
+				return len(committee) != 0, nil
+			},
+		}
+	}
+
+	elected := authorized([]common.CommitteeMember{{
+		ColdKey: coldHash,
+		HotKey:  &hotKey,
+	}})
+	require.NoError(t, conway.UtxoValidateUnknownVoters(tx, 0, elected, pv11))
 	require.NoError(
 		t,
-		conway.UtxoValidateUnknownVoters(
-			tx,
-			0,
-			pendingState,
-			govOverlayPparams(),
-		),
+		conway.UtxoValidateUnelectedCommitteeVoters(tx, 0, elected, pv11),
 	)
 
-	electedState := committeeCredentialLedgerState{
-		LedgerState: mockledger.NewLedgerStateBuilder().
-			WithCommitteeMembers([]common.CommitteeMember{{
-				ColdKey: coldHash,
-				HotKey:  &hotKey,
-			}}).
-			Build(),
-		available: true,
-		hotLookup: func(common.Credential) (*common.CommitteeMember, error) {
-			return &common.CommitteeMember{
-				ColdKey: coldHash,
-				HotKey:  &hotKey,
-			}, nil
-		},
-		hotColdLookup: func(common.Credential) ([]common.Credential, error) {
-			return []common.Credential{{
-				CredType:   common.CredentialTypeAddrKeyHash,
-				Credential: coldHash,
-			}}, nil
-		},
-		electedLookup: func(common.Credential) (bool, error) {
-			return true, nil
-		},
+	// The cold credential has no enacted committee term, as for a member
+	// named only in a pending UpdateCommittee proposal.
+	unelected := authorized(nil)
+	for _, params := range []*conway.ConwayProtocolParameters{
+		pv11,
+		govOverlayPparams(),
+	} {
+		require.NoError(
+			t,
+			conway.UtxoValidateUnknownVoters(tx, 0, unelected, params),
+		)
+		var unknownAction conway.UnknownGovActionIdError
+		require.ErrorAs(
+			t,
+			conway.UtxoValidateUnknownGovActionIds(tx, 0, unelected, params),
+			&unknownAction,
+		)
 	}
-	require.NoError(
-		t,
-		conway.UtxoValidateUnknownVoters(tx, 0, electedState, pv11),
-	)
-
-	// An authorization can still be present when its cold credential has no
-	// elected committee term. PV11 resolves that hot credential as an unknown
-	// voter, matching Conway's VotersDoNotExist predicate.
-	noTermState := committeeCredentialLedgerState{
-		LedgerState: mockledger.NewLedgerStateBuilder().
-			WithCommitteeMembers([]common.CommitteeMember{{
-				ColdKey:     coldHash,
-				HotKey:      &hotKey,
-				ExpiryEpoch: 500,
-			}}).
-			Build(),
-		available: true,
-		hotLookup: func(common.Credential) (*common.CommitteeMember, error) {
-			return &common.CommitteeMember{
-				ColdKey: coldHash,
-				HotKey:  &hotKey,
-			}, nil
-		},
-		hotColdLookup: func(common.Credential) ([]common.Credential, error) {
-			return []common.Credential{{
-				CredType:   common.CredentialTypeAddrKeyHash,
-				Credential: coldHash,
-			}}, nil
-		},
-		electedLookup: func(common.Credential) (bool, error) {
-			return false, nil
-		},
-	}
+	var unelectedErr conway.UnelectedCommitteeVoterError
 	require.ErrorAs(
 		t,
-		conway.UtxoValidateUnknownVoters(tx, 0, noTermState, pv11),
+		conway.UtxoValidateUnelectedCommitteeVoters(tx, 0, unelected, pv11),
+		&unelectedErr,
+	)
+
+	// A hot credential no cold credential authorizes does not exist.
+	unauthorized := committeeCredentialLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().Build(),
+		available:   true,
+	}
+	var unknown conway.UnknownVoterError
+	require.ErrorAs(
+		t,
+		conway.UtxoValidateUnknownVoters(tx, 0, unauthorized, pv11),
 		&unknown,
+	)
+	require.NoError(
+		t,
+		conway.UtxoValidateUnknownGovActionIds(tx, 0, unauthorized, pv11),
 	)
 }
 
@@ -703,14 +699,10 @@ func TestUtxoValidateUnknownVotersAcceptsSharedHotKeyWithOneSeatedColdAtPV11(
 		conway.UtxoValidateUnelectedCommitteeVoters(tx, 0, ls, pv11),
 	)
 
-	// Neither authorization is seated: both rules reject.
+	// Neither authorization is seated: the voter is still authorized, so
+	// only the election rule rejects.
 	ls = stateWithCommittee(nil)
-	var unknown conway.UnknownVoterError
-	require.ErrorAs(
-		t,
-		conway.UtxoValidateUnknownVoters(tx, 0, ls, pv11),
-		&unknown,
-	)
+	require.NoError(t, conway.UtxoValidateUnknownVoters(tx, 0, ls, pv11))
 	var unelected conway.UnelectedCommitteeVoterError
 	require.ErrorAs(
 		t,

@@ -355,15 +355,6 @@ func TestConway_ScriptDataHash_ExtraneousScriptDataHashError_As(t *testing.T) {
 	}
 }
 
-func TestDuplicateVrfKeyError(t *testing.T) {
-	err := conway.DuplicateVrfKeyError{
-		VrfKeyHash:     common.Blake2b256{0x01},
-		NewPoolId:      common.PoolKeyHash{0x02},
-		ExistingPoolId: common.PoolKeyHash{0x03},
-	}
-	assert.Contains(t, err.Error(), "duplicate VRF key")
-}
-
 func TestCCVotingRestrictionError(t *testing.T) {
 	err := conway.CCVotingRestrictionError{
 		VoterId: common.Blake2b224{0x01},

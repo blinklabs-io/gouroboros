@@ -647,6 +647,78 @@ func mkVoteTx(
 	return tx
 }
 
+// registeredDRepVoter returns the DRep registration that makes voter, a DRep
+// key-hash voter, a known voter.
+func registeredDRepVoter(voter common.Voter) []common.DRepRegistration {
+	return []common.DRepRegistration{{
+		Credential: common.Credential{
+			CredType:   common.CredentialTypeAddrKeyHash,
+			Credential: common.Blake2b224(voter.Hash),
+		},
+	}}
+}
+
+// knownVotersState builds b into a ledger state in which every voter type
+// with one of hashes exists: a key and a script DRep, a pool, and a seated
+// committee member whose hot key is the hash. The voting restriction rules
+// skip the votes of voters that do not exist.
+func knownVotersState(
+	b *mockledger.LedgerStateBuilder,
+	hashes ...common.Blake2b224,
+) common.LedgerState {
+	var (
+		dreps   []common.DRepRegistration
+		pools   []*common.PoolRegistrationCertificate
+		members []common.CommitteeMember
+	)
+	for i, hash := range hashes {
+		for _, credType := range []uint{
+			common.CredentialTypeAddrKeyHash,
+			common.CredentialTypeScriptHash,
+		} {
+			dreps = append(dreps, common.DRepRegistration{
+				Credential: common.Credential{
+					CredType:   credType,
+					Credential: hash,
+				},
+			})
+		}
+		pools = append(pools, &common.PoolRegistrationCertificate{
+			Operator: common.PoolKeyHash(hash),
+		})
+		hot := hash
+		members = append(members, common.CommitteeMember{
+			ColdKey: common.Blake2b224{0xc0, byte(i)},
+			HotKey:  &hot,
+		})
+	}
+	state := authoritativeLegacyCommitteeState(
+		b.WithDRepRegistrations(dreps).
+			WithPools(pools).
+			WithCommitteeMembers(members).
+			Build(),
+	).(committeeCredentialLedgerState)
+	// From PV11 a committee voter must also be elected, or
+	// UtxoValidateUnelectedCommitteeVoters rejects it.
+	state.hotColdLookup = func(
+		hot common.Credential,
+	) ([]common.Credential, error) {
+		for _, member := range members {
+			if *member.HotKey == hot.Credential {
+				return []common.Credential{{
+					CredType:   common.CredentialTypeAddrKeyHash,
+					Credential: member.ColdKey,
+				}}, nil
+			}
+		}
+		return nil, nil
+	}
+	state.electedLookup = func(common.Credential) (bool, error) {
+		return true, nil
+	}
+	return state
+}
+
 // mkNilActionIdVoteTx builds a transaction with a voting procedure whose
 // governance action id key is nil, simulating a malformed vote entry.
 func mkNilActionIdVoteTx(
@@ -672,12 +744,15 @@ func TestUtxoValidateUnknownGovActionIds(t *testing.T) {
 			ActionType: common.GovActionTypeInfo,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
 	pp := mkConwayPp(common.ProtocolVersionConway, 0)
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
 	}
+	ls := mockledger.NewLedgerStateBuilder().
+		WithGovActions(govActions).
+		WithDRepRegistrations(registeredDRepVoter(voter)).
+		Build()
 
 	t.Run("known action id", func(t *testing.T) {
 		tx := mkVoteTx(voter, knownId, common.GovVoteYes)
@@ -966,11 +1041,14 @@ func TestUtxoValidateVotingOnExpiredGovAction(t *testing.T) {
 			ExpirySlot: 1000,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
 	}
+	ls := mockledger.NewLedgerStateBuilder().
+		WithGovActions(govActions).
+		WithDRepRegistrations(registeredDRepVoter(voter)).
+		Build()
 
 	t.Run("vote before expiry", func(t *testing.T) {
 		tx := mkVoteTx(voter, actionId, common.GovVoteYes)
@@ -1016,6 +1094,7 @@ func TestUtxoValidateVotingOnExpiredGovAction(t *testing.T) {
 		}
 		unexpiringLs := mockledger.NewLedgerStateBuilder().
 			WithGovActions(unexpiringGovActions).
+			WithDRepRegistrations(registeredDRepVoter(voter)).
 			Build()
 		tx := mkVoteTx(voter, unexpiringActionId, common.GovVoteYes)
 		err := conway.UtxoValidateVotingOnExpiredGovAction(
@@ -1070,7 +1149,10 @@ func TestUtxoValidateBootstrapVotingRestrictions(t *testing.T) {
 			ActionType: common.GovActionTypeTreasuryWithdrawal,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder().WithGovActions(govActions),
+		common.Blake2b224{0x01}, common.Blake2b224{0x02},
+	)
 
 	pv9 := mkConwayPp(common.ProtocolVersionConway, 0)
 	pv10 := mkConwayPp(common.ProtocolVersionPlomin, 0)
@@ -1171,7 +1253,10 @@ func TestUtxoValidateCCVotingRestrictionsSameTransactionProposal(
 	t *testing.T,
 ) {
 	pp := mkConwayPp(common.ProtocolVersionVanRossem, 0)
-	ls := mockledger.NewLedgerStateBuilder().Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder(),
+		common.Blake2b224{0x01},
+	)
 	ccVoter := common.Voter{
 		Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
 		Hash: common.Blake2b224{0x01},
@@ -1198,7 +1283,8 @@ func TestUtxoValidateCCVotingRestrictionsSameTransactionProposal(
 	})
 
 	// The same vote against another transaction's action id is not resolved
-	// from this transaction's proposals.
+	// from this transaction's proposals. The unknown action is reported once,
+	// by UtxoValidateUnknownGovActionIds.
 	t.Run("CC vote on another transaction's NoConfidence", func(t *testing.T) {
 		other := mkProposalsTx(t, &common.NoConfidenceGovAction{})
 		tx := mkProposalsTx(
@@ -1208,7 +1294,11 @@ func TestUtxoValidateCCVotingRestrictionsSameTransactionProposal(
 		)
 		requireDistinctTxIds(t, other, tx)
 		addVote(tx, ccVoter, selfActionId(other, 0), common.GovVoteYes)
-		err := conway.UtxoValidateCCVotingRestrictions(tx, 0, ls, pp)
+		require.NoError(
+			t,
+			conway.UtxoValidateCCVotingRestrictions(tx, 0, ls, pp),
+		)
+		err := conway.UtxoValidateUnknownGovActionIds(tx, 0, ls, pp)
 		var target conway.UnknownGovActionIdError
 		require.ErrorAs(t, err, &target)
 	})
@@ -1237,7 +1327,10 @@ func TestUtxoValidateStakePoolVotingRestrictions(t *testing.T) {
 			ActionType: common.GovActionTypeParameterChange,
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder().WithGovActions(govActions),
+		common.Blake2b224{0x01},
+	)
 	pp := mkConwayPp(common.ProtocolVersionConway, 0)
 	spoVoter := common.Voter{
 		Type: common.VoterTypeStakingPoolKeyHash,
@@ -1550,13 +1643,15 @@ func TestUtxoValidateUnknownGovActionIdsRefusesEnactedRoot(t *testing.T) {
 	// The reference looks a voted-on id up in the live proposals only, so a
 	// vote naming the enacted root of a purpose is GovActionsDoNotExist.
 	rootId := common.GovActionId{TransactionId: common.Blake2b256{0x33}}
-	ls := rootedLedgerState{
-		LedgerState: mockledger.NewLedgerStateBuilder().Build(),
-		roots:       &common.GovPurposeRoots{PParamUpdate: &rootId},
-	}
 	voter := common.Voter{
 		Type: common.VoterTypeDRepKeyHash,
 		Hash: common.Blake2b224{0x01},
+	}
+	ls := rootedLedgerState{
+		LedgerState: mockledger.NewLedgerStateBuilder().
+			WithDRepRegistrations(registeredDRepVoter(voter)).
+			Build(),
+		roots: &common.GovPurposeRoots{PParamUpdate: &rootId},
 	}
 	tx := mkVoteTx(voter, rootId, common.GovVoteYes)
 
@@ -1649,10 +1744,16 @@ func TestUtxoValidateProposalAncestryPurposeRoot(t *testing.T) {
 				Hash: common.Blake2b224{0x24},
 			}
 			vote := mkVoteTx(voter, expiredId, common.GovVoteYes)
+			voterState := mockledger.NewLedgerStateBuilder().
+				WithGovActions(govActions).
+				WithDRepRegistrations(registeredDRepVoter(voter)).
+				Build()
 			var expiredErr conway.VotingOnExpiredGovActionError
 			require.ErrorAs(
 				t,
-				conway.UtxoValidateVotingOnExpiredGovAction(vote, 50, base, pp),
+				conway.UtxoValidateVotingOnExpiredGovAction(
+					vote, 50, voterState, pp,
+				),
 				&expiredErr,
 			)
 		},
@@ -1788,7 +1889,10 @@ func TestUtxoValidateStakePoolVotingRestrictionsParameterChange(t *testing.T) {
 			Action:     &conway.ConwayParameterChangeGovAction{},
 		},
 	}
-	ls := mockledger.NewLedgerStateBuilder().WithGovActions(govActions).Build()
+	ls := knownVotersState(
+		mockledger.NewLedgerStateBuilder().WithGovActions(govActions),
+		common.Blake2b224{0x01}, common.Blake2b224{0x02},
+	)
 	spoVoter := common.Voter{
 		Type: common.VoterTypeStakingPoolKeyHash,
 		Hash: common.Blake2b224{0x01},
@@ -1884,7 +1988,11 @@ func TestUtxoValidateStakePoolVotingRestrictionsParameterChange(t *testing.T) {
 		requireDistinctTxIds(t, other, tx)
 		otherId := selfActionId(other, 0)
 		addVote(tx, spoVoter, otherId, common.GovVoteYes)
-		err := conway.UtxoValidateStakePoolVotingRestrictions(tx, 0, ls, pp)
+		require.NoError(
+			t,
+			conway.UtxoValidateStakePoolVotingRestrictions(tx, 0, ls, pp),
+		)
+		err := conway.UtxoValidateUnknownGovActionIds(tx, 0, ls, pp)
 		var target conway.UnknownGovActionIdError
 		require.ErrorAs(t, err, &target)
 	})

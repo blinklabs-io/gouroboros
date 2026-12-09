@@ -217,10 +217,15 @@ func TestUtxoValidateCertificateDepositsFollowEarlierLevelEffects(
 				},
 				DijkstraTransactionBody{TxCertificates: register(keyDeposit)},
 			)
+			// The deposit rule leaves the duplicate registration to the
+			// delegation rule.
+			require.NoError(t, UtxoValidateCertificateDeposits(
+				tx, 0, emptyLedger, pp,
+			))
 			var registeredErr conway.StakeCredentialAlreadyRegisteredError
 			require.ErrorAs(
 				t,
-				UtxoValidateCertificateDeposits(tx, 0, emptyLedger, pp),
+				UtxoValidateDelegation(tx, 0, emptyLedger, pp),
 				&registeredErr,
 			)
 			tx = crossLevelTx(

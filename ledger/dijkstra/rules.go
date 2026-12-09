@@ -1150,36 +1150,72 @@ func UtxoValidateUnknownGovActionIds(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateUnknownGovActionIds,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateUnknownGovActionIds(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateVotingOnExpiredGovAction(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateVotingOnExpiredGovAction,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateVotingOnExpiredGovAction(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateStakePoolVotingRestrictions(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateStakePoolVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateStakePoolVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateCCVotingRestrictions(
 	tx common.Transaction, slot uint64, ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp, conway.UtxoValidateCCVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateCCVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateDelegation(
@@ -1388,10 +1424,18 @@ func UtxoValidateBootstrapVotingRestrictions(
 	ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	return validateDijkstraConwayGovernanceLevels(
-		tx, slot, ls, pp,
-		conway.UtxoValidateBootstrapVotingRestrictions,
-	)
+	// The Conway rule skips the votes of voters that do not exist, so it
+	// needs the committee view UtxoValidateUnknownVoters resolves them in.
+	return validateDijkstraConwayGovernanceLevels(tx, slot, ls, pp, func(
+		level common.Transaction,
+		levelSlot uint64,
+		state common.LedgerState,
+		params common.ProtocolParameters,
+	) error {
+		return conway.UtxoValidateBootstrapVotingRestrictions(
+			level, levelSlot, dijkstraCommitteeCredentialState(state), params,
+		)
+	})
 }
 
 func UtxoValidateBootstrapAllowedGovActions(
@@ -4611,13 +4655,13 @@ func UtxoValidateSupplementalDatums(
 		return err
 	}
 	for idx, level := range levels {
-		if err := common.ValidateRequiredSpendingDatumsWithAvailableScripts(
+		// A missing datum and an unjustified one are reported together, as
+		// common.ValidateSpendingDatums does.
+		requiredErr := common.ValidateRequiredSpendingDatumsWithAvailableScripts(
 			level.tx,
 			ls,
 			level.view.Available,
-		); err != nil {
-			return err
-		}
+		)
 		// cardano-ledger getDijkstraSupplementalDataHashes: a top-level tx
 		// may also carry datums justified by any sub-transaction body
 		// (outputs and reference inputs), except in Plutus legacy mode,
@@ -4629,13 +4673,20 @@ func UtxoValidateSupplementalDatums(
 				extra = append(extra, sub.tx)
 			}
 		}
-		if err := common.ValidateSupplementalDatumsWithExtraBodies(
+		supplementalErr := common.ValidateSupplementalDatumsWithExtraBodies(
 			level.tx,
 			ls,
 			level.view.Available,
 			extra,
-		); err != nil {
-			return err
+		)
+		// A single failure keeps its concrete type.
+		switch {
+		case requiredErr != nil && supplementalErr != nil:
+			return errors.Join(requiredErr, supplementalErr)
+		case requiredErr != nil:
+			return requiredErr
+		case supplementalErr != nil:
+			return supplementalErr
 		}
 	}
 	return nil

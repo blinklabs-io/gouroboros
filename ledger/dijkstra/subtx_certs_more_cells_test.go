@@ -269,6 +269,7 @@ func TestSubTxCellsLegacyWithdrawalCertificates(t *testing.T) {
 		modelPhasedRule(t, common.UtxoValidationRuleBatchWithdrawals),
 		modelPhasedRule(t, common.UtxoValidationRuleAccountBalanceIntervals),
 		modelPhasedRule(t, common.UtxoValidationRuleWithdrawals),
+		modelPhasedRule(t, common.UtxoValidationRuleDelegation),
 		modelPhasedRule(t, common.UtxoValidationRuleCertificateDeposits),
 	}
 	pp := subCertPParams()

@@ -838,6 +838,27 @@ func (r *govActionResolver) resolveRequired(
 	return actionState.ActionType, actionState.Action, nil
 }
 
+// resolveVoted resolves the action a vote names for the vote restriction
+// rules. found is false for an action neither the transaction nor the ledger
+// state records: like checkBootstrapVotes and checkVotersAreValid
+// (Rules/Gov.hs), which see only votes on existing actions, those rules leave
+// it to UtxoValidateUnknownGovActionIds.
+func (r *govActionResolver) resolveVoted(
+	actionId common.GovActionId,
+) (
+	actionType common.GovActionType,
+	action common.GovAction,
+	found bool,
+	err error,
+) {
+	actionType, action, err = r.resolveRequired(actionId)
+	var unknown UnknownGovActionIdError
+	if errors.As(err, &unknown) {
+		return 0, nil, false, nil
+	}
+	return actionType, action, err == nil, err
+}
+
 // govActionValidationType classifies an action for shared governance rules.
 // Unlike the Conway wire constructor, validation accepts the era-independent
 // parameter-change action contract implemented by later eras.
@@ -2394,11 +2415,20 @@ func UtxoValidateBadInputsUtxo(
 	)
 }
 
-type valueConservationStakeState struct {
-	registered bool
-	deposit    uint64
-}
-
+// conwayValueConservationDeposits returns the certificate refunds and
+// deposits that value conservation counts, as the reference's
+// conwayTotalRefundsTxCerts and conwayTotalDepositsTxCerts do: deposits at
+// the protocol-parameter amounts, stake refunds at the recorded deposit, and
+// DRep refunds at the certificate's amount. It never judges a supplied
+// deposit or refund, nor the registration state a certificate needs: those
+// are the deposit and delegation rules' failures, and a wrong supplied amount
+// shows here only as the value mismatch it causes.
+//
+// Like shelleyTotalRefundsTxCerts, a stake deregistration refunds the key
+// deposit when this transaction registered the credential earlier, and
+// otherwise the deposit recorded before the transaction, if any. The recorded
+// deposit is not cleared by a deregistration, so a repeated deregistration
+// refunds it again; the certificate rules reject that transaction.
 func conwayValueConservationDeposits(
 	tx common.Transaction,
 	ls common.LedgerState,
@@ -2408,150 +2438,62 @@ func conwayValueConservationDeposits(
 	deposits := new(big.Int)
 	keyDeposit := uint64(pp.KeyDeposit)
 	drepDeposit := pp.DRepDeposit
-	stakeStates := make(
-		map[certificateStakeCredentialKey]valueConservationStakeState,
-	)
-	getStake := func(cred common.Credential) (valueConservationStakeState, error) {
+	registeredInTx := make(map[certificateStakeCredentialKey]struct{})
+	deregisterStake := func(cred common.Credential) error {
 		key := certificateStakeCredentialKey{
 			credType: cred.CredType,
 			hash:     cred.Credential,
 		}
-		if state, ok := stakeStates[key]; ok {
-			return state, nil
+		if _, ok := registeredInTx[key]; ok {
+			delete(registeredInTx, key)
+			refunds.Add(refunds, new(big.Int).SetUint64(keyDeposit))
+			return nil
 		}
-		state := valueConservationStakeState{
-			registered: ls.IsStakeCredentialRegistered(cred),
-			deposit:    keyDeposit,
+		if !ls.IsStakeCredentialRegistered(cred) {
+			return nil
 		}
-		if state.registered {
-			deposit, err := common.StakeCredentialDepositOrDefault(
-				ls,
-				cred,
-				keyDeposit,
-			)
-			if err != nil {
-				return state, err
-			}
-			state.deposit = deposit
+		deposit, err := common.StakeCredentialDepositOrDefault(
+			ls,
+			cred,
+			keyDeposit,
+		)
+		if err != nil {
+			return err
 		}
-		stakeStates[key] = state
-		return state, nil
-	}
-	setStake := func(cred common.Credential, state valueConservationStakeState) {
-		stakeStates[certificateStakeCredentialKey{credType: cred.CredType, hash: cred.Credential}] = state
-	}
-	checkDeposit := func(cert common.Certificate, amount uint64, expected uint64) error {
-		if amount != expected {
-			return CertificateDepositIncorrectError{
-				CertificateType: common.CertificateType(cert.Type()),
-				Supplied:        amount,
-				Expected:        expected,
-			}
-		}
+		refunds.Add(refunds, new(big.Int).SetUint64(deposit))
 		return nil
+	}
+	registerStake := func(cred common.Credential) {
+		deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
+		registeredInTx[certificateStakeCredentialKey{
+			credType: cred.CredType,
+			hash:     cred.Credential,
+		}] = struct{}{}
 	}
 	for _, wrapped := range tx.Certificates() {
 		switch cert := wrapped.(type) {
 		case *common.StakeDeregistrationCertificate:
-			state, err := getStake(cert.StakeCredential)
-			if err != nil {
+			if err := deregisterStake(cert.StakeCredential); err != nil {
 				return nil, nil, err
 			}
-			if !state.registered && tx.IsValid() {
-				return nil, nil, StakeCredentialNotRegisteredError{
-					Credential: cert.StakeCredential,
-				}
-			}
-			if !state.registered {
-				continue
-			}
-			refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
-			state.registered = false
-			state.deposit = 0
-			setStake(cert.StakeCredential, state)
 		case *common.DeregistrationCertificate:
-			var amount uint64
-			if tx.IsValid() {
-				amount = cert.Amount
-			}
-			state, err := getStake(cert.StakeCredential)
-			if err != nil {
+			if err := deregisterStake(cert.StakeCredential); err != nil {
 				return nil, nil, err
 			}
-			if !state.registered && tx.IsValid() {
-				return nil, nil, StakeCredentialNotRegisteredError{
-					Credential: cert.StakeCredential,
-				}
-			}
-			if !state.registered {
-				continue
-			}
-			if amount != state.deposit && tx.IsValid() {
-				return nil, nil, CertificateRefundIncorrectError{
-					CertificateType: common.CertificateType(cert.Type()),
-					Supplied:        cert.Amount,
-					Expected:        state.deposit,
-				}
-			}
-			refunds.Add(refunds, new(big.Int).SetUint64(state.deposit))
-			state.registered = false
-			state.deposit = 0
-			setStake(cert.StakeCredential, state)
 		case *common.DeregistrationDrepCertificate:
-			// DRep refunds use the certificate amount even when CERTS is
-			// skipped for a phase-2-invalid transaction. Registration and
-			// refund agreement are checked by the certificate deposit rule.
 			refunds.Add(refunds, new(big.Int).SetUint64(cert.Amount))
 		case *common.StakeRegistrationCertificate:
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.RegistrationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
-		case *common.RegistrationDrepCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, drepDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(drepDeposit))
+			registerStake(cert.StakeCredential)
 		case *common.StakeRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.StakeVoteRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
+			registerStake(cert.StakeCredential)
 		case *common.VoteRegistrationDelegationCertificate:
-			if tx.IsValid() {
-				if err := checkDeposit(cert, cert.Amount, keyDeposit); err != nil {
-					return nil, nil, err
-				}
-			}
-			deposits.Add(deposits, new(big.Int).SetUint64(keyDeposit))
-			setStake(cert.StakeCredential, valueConservationStakeState{registered: true, deposit: keyDeposit})
-		}
-	}
-	for _, proposal := range tx.ProposalProcedures() {
-		if tx.IsValid() && proposal.Deposit() != uint64(pp.GovActionDeposit) {
-			return nil, nil, ProposalDepositIncorrectError{
-				Supplied: proposal.Deposit(),
-				Expected: uint64(pp.GovActionDeposit),
-			}
+			registerStake(cert.StakeCredential)
+		case *common.RegistrationDrepCertificate:
+			deposits.Add(deposits, new(big.Int).SetUint64(drepDeposit))
 		}
 	}
 	return refunds, deposits, nil
@@ -3222,20 +3164,18 @@ func UtxoValidateMetadata(
 	)
 }
 
-// UtxoValidateSupplementalDatums checks that all datums in the witness set are
-// justified by being referenced by a datum hash in spent inputs, reference inputs,
-// or transaction outputs.
-// Inline datums are not considered - only non-inline datum hashes justify witness datums.
+// UtxoValidateSupplementalDatums checks that every Plutus V1/V2 spending input
+// has its datum, and that all datums in the witness set are justified by being
+// referenced by a datum hash in spent inputs, reference inputs, or transaction
+// outputs. Inline datums are not considered - only non-inline datum hashes
+// justify witness datums. When both checks fail, both errors are returned.
 func UtxoValidateSupplementalDatums(
 	tx common.Transaction,
 	slot uint64,
 	ls common.LedgerState,
 	pp common.ProtocolParameters,
 ) error {
-	if err := common.ValidateRequiredSpendingDatums(tx, ls); err != nil {
-		return err
-	}
-	return common.ValidateSupplementalDatums(tx, ls)
+	return common.ValidateSpendingDatums(tx, ls)
 }
 
 // UtxoValidatePlutusScripts executes all Plutus scripts and checks the result
@@ -3292,6 +3232,11 @@ func UtxoValidateNativeScripts(
 // It checks:
 // - Pool registration status for stake delegations
 // - Stake credential registration for non-registration delegations
+// - That a registration does not name an already registered stake credential
+//
+// Deposit amounts are UtxoValidateCertificateDeposits' to check and pool
+// registrations, VRF key hashes included, UtxoValidatePoolCertificates', so
+// that each certificate failure is reported once.
 //
 // The function tracks in-transaction registrations to handle cases where
 // registration and delegation are in the same transaction. Delegation state
@@ -3326,10 +3271,6 @@ func UtxoValidateDelegation(
 	// Keyed by the full DRep credential, not the bare hash: a key-hash and
 	// a script-hash DRep sharing a hash are distinct registrations.
 	inTxDRepRegs := make(map[stakeCredentialKey]bool)
-	// Track VRF keys seen in this transaction (for PV11+ duplicate detection)
-	inTxVrfKeys := make(map[common.Blake2b256]common.PoolKeyHash)
-	inTxPoolVrfKeys := make(map[common.PoolKeyHash]common.Blake2b256)
-	inTxPoolActiveVrfKeys := make(map[common.PoolKeyHash]common.Blake2b256)
 
 	// Helper to check if stake credential is registered (in state or in-tx)
 	isStakeRegistered := func(cred common.Credential) bool {
@@ -3452,46 +3393,6 @@ func UtxoValidateDelegation(
 
 		case *common.PoolRegistrationCertificate:
 			inTxPoolRegs[c.Operator] = true
-			// PV11+: Validate VRF key uniqueness for pool registrations
-			conwayPp, ok := pp.(*ConwayProtocolParameters)
-			if ok && common.IsProtocolVersionAtLeast(conwayPp.ProtocolVersion.Major, 0, common.ProtocolVersionVanRossem) {
-				if _, tracked := inTxPoolActiveVrfKeys[c.Operator]; !tracked {
-					current, _, err := ls.PoolCurrentState(c.Operator)
-					if err != nil {
-						return err
-					}
-					if current == nil {
-						inTxPoolActiveVrfKeys[c.Operator] = c.VrfKeyHash
-					} else {
-						inTxPoolActiveVrfKeys[c.Operator] = current.VrfKeyHash
-					}
-				}
-				if previousKey, exists := inTxPoolVrfKeys[c.Operator]; exists &&
-					previousKey != c.VrfKeyHash &&
-					previousKey != inTxPoolActiveVrfKeys[c.Operator] {
-					if inTxVrfKeys[previousKey] == c.Operator {
-						delete(inTxVrfKeys, previousKey)
-					}
-				}
-				// Check for in-tx VRF key duplicates first
-				if existingPoolId, exists := inTxVrfKeys[c.VrfKeyHash]; exists {
-					// Allow same pool to re-register with same VRF key
-					if existingPoolId != c.Operator {
-						return DuplicateVrfKeyError{
-							VrfKeyHash:     c.VrfKeyHash,
-							NewPoolId:      c.Operator,
-							ExistingPoolId: existingPoolId,
-						}
-					}
-				}
-				// Check against ledger state
-				if err := PoolValidateVrfKeyUniqueness(c, conwayPp.ProtocolVersion.Major, ls); err != nil {
-					return err
-				}
-				// Track this VRF key for subsequent pool registrations in this tx
-				inTxVrfKeys[c.VrfKeyHash] = c.Operator
-				inTxPoolVrfKeys[c.Operator] = c.VrfKeyHash
-			}
 
 		case *common.RegistrationDrepCertificate:
 			inTxDRepRegs[stakeKey(c.DrepCredential)] = true
@@ -3770,21 +3671,22 @@ func UtxoValidateCertificateDeposits(
 
 	// markStakeRegistered holds the registration transition itself. Legacy
 	// type-0 registration supplies no deposit to check, so it shares this
-	// rather than repeating the already-registered check and the state write.
-	markStakeRegistered := func(cred common.Credential) error {
+	// rather than repeating the state write. Registering a credential that is
+	// already registered is UtxoValidateDelegation's failure to report; here
+	// it leaves the recorded deposit in place for any later refund.
+	markStakeRegistered := func(cred common.Credential) {
 		key := stakeKey(cred)
 		state, found := stakeStates[key]
 		if !found {
 			state.registered = ls.IsStakeCredentialRegistered(cred)
 		}
 		if state.registered {
-			return StakeCredentialAlreadyRegisteredError{Credential: cred}
+			return
 		}
 		state.registered = true
 		state.deposit = keyDeposit
 		state.balance = 0
 		storeStakeState(cred, state)
-		return nil
 	}
 	registerStake := func(
 		cred common.Credential,
@@ -3798,7 +3700,8 @@ func UtxoValidateCertificateDeposits(
 				Expected:        keyDeposit,
 			}
 		}
-		return markStakeRegistered(cred)
+		markStakeRegistered(cred)
+		return nil
 	}
 	deregisterStake := func(
 		cred common.Credential,
@@ -3850,9 +3753,7 @@ func UtxoValidateCertificateDeposits(
 	for _, cert := range tx.Certificates() {
 		switch c := cert.(type) {
 		case *common.StakeRegistrationCertificate:
-			if err := markStakeRegistered(c.StakeCredential); err != nil {
-				return err
-			}
+			markStakeRegistered(c.StakeCredential)
 		case *common.RegistrationCertificate:
 			if err := registerStake(
 				c.StakeCredential,
@@ -4159,34 +4060,6 @@ func ValidateCommitteeTerm(
 	return nil
 }
 
-// PoolValidateVrfKeyUniqueness ensures no two pools use the same VRF key.
-// Enforced only for Protocol Version 11+.
-func PoolValidateVrfKeyUniqueness(
-	cert *common.PoolRegistrationCertificate,
-	protocolMajor uint,
-	ls common.LedgerState,
-) error {
-	if !common.IsProtocolVersionAtLeast(
-		protocolMajor,
-		0,
-		common.ProtocolVersionVanRossem,
-	) {
-		return nil
-	}
-	inUse, existingPoolId, err := ls.IsVrfKeyInUse(cert.VrfKeyHash)
-	if err != nil {
-		return err
-	}
-	if !inUse || existingPoolId == cert.Operator {
-		return nil
-	}
-	return DuplicateVrfKeyError{
-		VrfKeyHash:     cert.VrfKeyHash,
-		NewPoolId:      cert.Operator,
-		ExistingPoolId: existingPoolId,
-	}
-}
-
 // UtxoValidateUnknownGovActionIds rejects voting procedures that reference a
 // governance action id that neither the ledger state records nor the
 // transaction under validation proposes
@@ -4201,6 +4074,11 @@ func PoolValidateVrfKeyUniqueness(
 // also make the same-transaction resolution in
 // UtxoValidateStakePoolVotingRestrictions unreachable, since this rule runs
 // first in UtxoValidationRules.
+//
+// Votes cast by a voter UtxoValidateUnknownVoters rejects are not checked:
+// conwayGovTransition (Rules/Gov.hs) collects unknown action ids only from
+// the votes of known voters, so a vote by an unknown voter yields
+// VotersDoNotExist alone.
 func UtxoValidateUnknownGovActionIds(
 	tx common.Transaction,
 	slot uint64,
@@ -4208,8 +4086,12 @@ func UtxoValidateUnknownGovActionIds(
 	pp common.ProtocolParameters,
 ) error {
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls)
 	var unknown []common.GovActionId
-	for _, actionVotes := range tx.VotingProcedures() {
+	for voter, actionVotes := range tx.VotingProcedures() {
+		if voter != nil && !voters.knownVoterOrUnresolved(*voter) {
+			continue
+		}
 		for actionId := range actionVotes {
 			if actionId == nil {
 				// A nil action id cannot be looked up in the ledger
@@ -4296,8 +4178,9 @@ func electedCommitteeColdCredentials(
 
 // UtxoValidateUnknownVoters rejects votes cast by a voter that does not
 // exist in the ledger state: an unregistered DRep, an unregistered stake
-// pool, or a committee hot key that is not currently authorized and, from
-// PV11, elected (ConwayGovPredFailure.VotersDoNotExist).
+// pool, or a committee hot key that no cold credential currently authorizes
+// (ConwayGovPredFailure.VotersDoNotExist). Committee election is
+// UtxoValidateUnelectedCommitteeVoters' concern.
 func UtxoValidateUnknownVoters(
 	tx common.Transaction,
 	slot uint64,
@@ -4315,134 +4198,150 @@ func UtxoValidateUnknownVoters(
 		return nil
 	}
 
-	// The reference (conwayGovTransition, internVoter) resolves every
-	// voter type against certStateAfterCERTS, not against pre-transaction
-	// ledger state: a DRep, pool, or committee hot key this same
-	// transaction registers or authorizes via an earlier certificate is a
-	// known voter (gouroboros#2386).
-	overlay := newConwayCertsOverlay(tx, ls)
-	committeeStateChecked := false
-	var committeeStateAvailable bool
-	var committeeStateErr error
-
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter := range votes {
 		if voter == nil {
 			continue
 		}
-		switch voter.Type {
-		case common.VoterTypeDRepKeyHash, common.VoterTypeDRepScriptHash:
-			// The voter type fixes the DRep credential type, which is
-			// part of the DRep's identity. Resolving the bare hash
-			// would accept a key-hash voter against a script-hash DRep
-			// registration that happens to share the hash.
-			credentialType := uint(common.CredentialTypeAddrKeyHash)
-			if voter.Type == common.VoterTypeDRepScriptHash {
-				credentialType = common.CredentialTypeScriptHash
-			}
-			reg, err := overlay.DRepRegistration(common.Credential{
-				CredType:   credentialType,
-				Credential: common.Blake2b224(voter.Hash),
-			})
-			if err != nil {
-				return err
-			}
-			if reg == nil {
-				return UnknownVoterError{Voter: *voter}
-			}
-
-		case common.VoterTypeStakingPoolKeyHash:
-			registered, err := overlay.poolRegistered(
-				slot,
-				common.PoolKeyHash(voter.Hash),
-			)
-			if err != nil {
-				return err
-			}
-			if !registered {
-				return UnknownVoterError{Voter: *voter}
-			}
-
-		case common.VoterTypeConstitutionalCommitteeHotKeyHash,
-			common.VoterTypeConstitutionalCommitteeHotScriptHash:
-			credentialType := uint(common.CredentialTypeAddrKeyHash)
-			if voter.Type == common.VoterTypeConstitutionalCommitteeHotScriptHash {
-				credentialType = common.CredentialTypeScriptHash
-			}
-			hotCredential := common.Credential{
-				CredType:   credentialType,
-				Credential: common.Blake2b224(voter.Hash),
-			}
-			lookupError := func(err error) error {
-				return CommitteeMemberLookupError{
-					Credential:       hotCredential.Credential,
-					MemberCredential: hotCredential,
-					Err:              err,
-				}
-			}
-			if !committeeStateChecked {
-				committeeStateChecked = true
-				committeeStateAvailable, committeeStateErr = overlay.CommitteeStateAvailable()
-			}
-			if committeeStateErr != nil {
-				return lookupError(committeeStateErr)
-			}
-			if !committeeStateAvailable {
-				return lookupError(CommitteeStateUnavailableError{})
-			}
-			if params, ok := pp.(*ConwayProtocolParameters); ok &&
-				common.IsProtocolVersionAtLeast(
-					params.ProtocolVersion.Major, 0,
-					common.ProtocolVersionVanRossem,
-				) {
-				votingState, ok := common.CommitteeVotingStateFor(ls)
-				if !ok {
-					return lookupError(CommitteeStateUnavailableError{})
-				}
-				elected, err := electedCommitteeColdCredentials(
-					tx,
-					votingState,
-					hotCredential,
-				)
-				if err != nil {
-					return lookupError(err)
-				}
-				if len(elected) == 0 {
-					return UnknownVoterError{Voter: *voter}
-				}
-				continue
-			}
-			// A hot credential may be authorized by more than one cold
-			// credential at once (cardano-ledger-core's
-			// authorizedHotCommitteeCredentials: "there is no unique
-			// mapping from Hot to Cold credential"), so hot is a known,
-			// seated voter whenever *any* candidate qualifies, not merely
-			// whichever single witness an older provider happens to name.
-			members, err := overlay.CommitteeHotCredentialMembers(
-				hotCredential,
-			)
-			if err != nil {
-				return lookupError(err)
-			}
-			candidates := make([]*common.CommitteeMember, 0, len(members))
-			for _, member := range members {
-				if member != nil && !member.Resigned {
-					candidates = append(candidates, member)
-				}
-			}
-			if len(candidates) == 0 {
-				return UnknownVoterError{Voter: *voter}
-			}
-
-		default:
-			// Voter.Type is decoded from CBOR with no range check, so
-			// values outside the five defined VoterType* constants are
-			// possible on the wire. Reject them here rather than silently
-			// falling through unvalidated, since no other rule in
-			// UtxoValidationRules checks voter type validity.
+		exists, err := voters.exists(*voter)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			return UnknownVoterError{Voter: *voter}
 		}
 	}
 	return nil
+}
+
+// conwayVoterResolver decides whether a voter exists, for
+// UtxoValidateUnknownVoters and for the rules that, like the reference, only
+// look at the votes of voters that exist.
+type conwayVoterResolver struct {
+	slot                    uint64
+	ls                      common.LedgerState
+	overlay                 *conwayCertsOverlay
+	committeeStateChecked   bool
+	committeeStateAvailable bool
+	committeeStateErr       error
+}
+
+func newConwayVoterResolver(
+	tx common.Transaction,
+	slot uint64,
+	ls common.LedgerState,
+) *conwayVoterResolver {
+	// The reference (conwayGovTransition, internVoter) resolves every
+	// voter type against certStateAfterCERTS, not against pre-transaction
+	// ledger state: a DRep, pool, or committee hot key this same
+	// transaction registers or authorizes via an earlier certificate is a
+	// known voter.
+	return &conwayVoterResolver{
+		slot:    slot,
+		ls:      ls,
+		overlay: newConwayCertsOverlay(tx, ls),
+	}
+}
+
+// exists reports whether voter exists. An error means existence could not be
+// established.
+func (r *conwayVoterResolver) exists(voter common.Voter) (bool, error) {
+	switch voter.Type {
+	case common.VoterTypeDRepKeyHash, common.VoterTypeDRepScriptHash:
+		// The voter type fixes the DRep credential type, which is
+		// part of the DRep's identity. Resolving the bare hash
+		// would accept a key-hash voter against a script-hash DRep
+		// registration that happens to share the hash.
+		credentialType := uint(common.CredentialTypeAddrKeyHash)
+		if voter.Type == common.VoterTypeDRepScriptHash {
+			credentialType = common.CredentialTypeScriptHash
+		}
+		reg, err := r.overlay.DRepRegistration(common.Credential{
+			CredType:   credentialType,
+			Credential: common.Blake2b224(voter.Hash),
+		})
+		if err != nil {
+			return false, err
+		}
+		return reg != nil, nil
+
+	case common.VoterTypeStakingPoolKeyHash:
+		return r.overlay.poolRegistered(
+			r.slot,
+			common.PoolKeyHash(voter.Hash),
+		)
+
+	case common.VoterTypeConstitutionalCommitteeHotKeyHash,
+		common.VoterTypeConstitutionalCommitteeHotScriptHash:
+		credentialType := uint(common.CredentialTypeAddrKeyHash)
+		if voter.Type == common.VoterTypeConstitutionalCommitteeHotScriptHash {
+			credentialType = common.CredentialTypeScriptHash
+		}
+		hotCredential := common.Credential{
+			CredType:   credentialType,
+			Credential: common.Blake2b224(voter.Hash),
+		}
+		lookupError := func(err error) error {
+			return CommitteeMemberLookupError{
+				Credential:       hotCredential.Credential,
+				MemberCredential: hotCredential,
+				Err:              err,
+			}
+		}
+		if !r.committeeStateChecked {
+			r.committeeStateChecked = true
+			r.committeeStateAvailable, r.committeeStateErr = r.overlay.CommitteeStateAvailable()
+		}
+		if r.committeeStateErr != nil {
+			return false, lookupError(r.committeeStateErr)
+		}
+		if !r.committeeStateAvailable {
+			return false, lookupError(CommitteeStateUnavailableError{})
+		}
+		// A hot credential may be authorized by more than one cold
+		// credential at once (cardano-ledger-core's
+		// authorizedHotCommitteeCredentials: "there is no unique
+		// mapping from Hot to Cold credential"), so hot is a known voter
+		// whenever *any* authorization is unresigned, not merely
+		// whichever single witness an older provider happens to name.
+		// Election does not matter here: authorizedHotCommitteeCredentials
+		// ignores it, and from PV11 an unelected voter is
+		// UtxoValidateUnelectedCommitteeVoters' failure.
+		members, err := r.overlay.CommitteeHotCredentialMembers(
+			hotCredential,
+		)
+		if err != nil {
+			return false, lookupError(err)
+		}
+		for _, member := range members {
+			if member != nil && !member.Resigned {
+				return true, nil
+			}
+		}
+		return false, nil
+
+	default:
+		// Voter.Type is decoded from CBOR with no range check, so
+		// values outside the five defined VoterType* constants are
+		// possible on the wire. Reject them here rather than silently
+		// falling through unvalidated, since no other rule in
+		// UtxoValidationRules checks voter type validity.
+		return false, nil
+	}
+}
+
+// knownVoterOrUnresolved reports whether the votes of voter belong to the
+// rules that check votes. Like the reference, which partitions voters before
+// checking their votes, those rules skip a voter UtxoValidateUnknownVoters
+// rejects. A voter whose existence cannot be established is kept: the lookup
+// failure is UtxoValidateUnknownVoters' to report, and skipping the voter
+// would let its votes through the other rules.
+func (r *conwayVoterResolver) knownVoterOrUnresolved(voter common.Voter) bool {
+	if r.ls == nil {
+		return true
+	}
+	exists, err := r.exists(voter)
+	return err != nil || exists
 }
 
 // UtxoValidateVotingOnExpiredGovAction rejects votes cast on a governance
@@ -4452,6 +4351,11 @@ func UtxoValidateUnknownVoters(
 // not depend on running after UtxoValidateUnknownGovActionIds in the
 // pipeline for correctness, matching UtxoValidateCCVotingRestrictions's
 // convention of erroring on a nil action id.
+//
+// Like checkVotesAreNotForExpiredActions (Rules/Gov.hs), which sees only
+// votes by known voters on existing actions, this rule skips a voter
+// UtxoValidateUnknownVoters rejects and an action
+// UtxoValidateUnknownGovActionIds rejects, so each is reported once.
 func UtxoValidateVotingOnExpiredGovAction(
 	tx common.Transaction,
 	slot uint64,
@@ -4459,8 +4363,9 @@ func UtxoValidateVotingOnExpiredGovAction(
 	pp common.ProtocolParameters,
 ) error {
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range tx.VotingProcedures() {
-		if voter == nil {
+		if voter == nil || !voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 		for actionId := range actionVotes {
@@ -4487,9 +4392,8 @@ func UtxoValidateVotingOnExpiredGovAction(
 				}
 			}
 			if actionState == nil {
-				return UnknownGovActionIdError{
-					ActionIds: []common.GovActionId{*actionId},
-				}
+				// UtxoValidateUnknownGovActionIds reports the action.
+				continue
 			}
 			if actionState.ExpirySlot == 0 {
 				return GovernanceStateUnavailableError{
@@ -4521,6 +4425,10 @@ func UtxoValidateVotingOnExpiredGovAction(
 // The action type is resolved from the transaction's own proposals when the
 // vote names an action that transaction proposes, so a same-transaction
 // propose-and-vote does not escape the restriction.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateBootstrapVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4546,8 +4454,9 @@ func UtxoValidateBootstrapVotingRestrictions(
 		}
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range tx.VotingProcedures() {
-		if voter == nil {
+		if voter == nil || !voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 		for actionId := range actionVotes {
@@ -4558,9 +4467,12 @@ func UtxoValidateBootstrapVotingRestrictions(
 					Restriction: "nil action ID in voting procedures",
 				}
 			}
-			actionType, _, err := resolver.resolveRequired(*actionId)
+			actionType, _, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 			var allowed bool
 			switch voter.Type {
@@ -4602,6 +4514,10 @@ func UtxoValidateBootstrapVotingRestrictions(
 // same transaction, otherwise from common.GovActionState.Action. A ledger
 // state that does not record the action contents leaves the parameter-group
 // restriction unenforced rather than guessed at.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateStakePoolVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4613,8 +4529,10 @@ func UtxoValidateStakePoolVotingRestrictions(
 		return nil
 	}
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range votes {
-		if voter == nil || voter.Type != common.VoterTypeStakingPoolKeyHash {
+		if voter == nil || voter.Type != common.VoterTypeStakingPoolKeyHash ||
+			!voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 		for actionId := range actionVotes {
@@ -4625,9 +4543,12 @@ func UtxoValidateStakePoolVotingRestrictions(
 					Restriction: "nil action ID in voting procedures",
 				}
 			}
-			actionType, action, err := resolver.resolveRequired(*actionId)
+			actionType, action, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 			var restriction string
 			switch actionType {
@@ -4674,6 +4595,10 @@ func UtxoValidateStakePoolVotingRestrictions(
 // The action type is resolved from the transaction's own proposals when the
 // vote names an action that transaction proposes, so a same-transaction
 // propose-and-vote does not escape the restriction.
+//
+// Like the reference, which checks only the votes of known voters on
+// existing actions, this rule skips a voter UtxoValidateUnknownVoters rejects
+// and an action UtxoValidateUnknownGovActionIds rejects.
 func UtxoValidateCCVotingRestrictions(
 	tx common.Transaction,
 	slot uint64,
@@ -4689,11 +4614,13 @@ func UtxoValidateCCVotingRestrictions(
 	}
 
 	resolver := govActionResolver{tx: tx, ls: ls}
+	voters := newConwayVoterResolver(tx, slot, ls)
 	for voter, actionVotes := range votes {
 		// Only check CC voters
 		if voter == nil ||
 			(voter.Type != common.VoterTypeConstitutionalCommitteeHotKeyHash &&
-				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) {
+				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) ||
+			!voters.knownVoterOrUnresolved(*voter) {
 			continue
 		}
 
@@ -4710,9 +4637,12 @@ func UtxoValidateCCVotingRestrictions(
 			// Resolve the action type from the transaction's own proposals
 			// or, failing that, from governance state. An action neither
 			// names is reported by UtxoValidateUnknownGovActionIds.
-			actionType, _, err := resolver.resolveRequired(*actionId)
+			actionType, _, found, err := resolver.resolveVoted(*actionId)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 
 			// CC members cannot vote on NoConfidence or UpdateCommittee

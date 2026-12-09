@@ -1939,6 +1939,42 @@ func ValidateExactExtraneousRedeemers(
 	return nil
 }
 
+// ValidateSpendingDatums applies the UTXOW datum checks of Alonzo through
+// Conway: the datums Plutus spending inputs require, and the datums the
+// witness set may carry. Alonzo Rules/Utxow.hs reports a missing datum and an
+// unjustified one independently, so when both fail the result joins both
+// errors.
+func ValidateSpendingDatums(tx Transaction, ls LedgerState) error {
+	requiredErr := ValidateRequiredSpendingDatums(tx, ls)
+	var missing MissingDatumForSpendingScriptError
+	if requiredErr != nil && !errors.As(requiredErr, &missing) {
+		// The script requirements could not be derived, and the
+		// supplemental check would fail on the same derivation.
+		return requiredErr
+	}
+	return joinFailures(requiredErr, ValidateSupplementalDatums(tx, ls))
+}
+
+// joinFailures returns nil, the one non-nil error, or all of them joined. A
+// rule that reports independent failures keeps the concrete type of a single
+// failure, which callers may switch on.
+func joinFailures(errs ...error) error {
+	var failures []error
+	for _, err := range errs {
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	switch len(failures) {
+	case 0:
+		return nil
+	case 1:
+		return failures[0]
+	default:
+		return errors.Join(failures...)
+	}
+}
+
 // ValidateRequiredSpendingDatums checks datum-hash spending inputs locked by
 // Plutus scripts. These datums are required by UTXOW regardless of the
 // transaction's phase-2 validity flag.
@@ -1975,6 +2011,11 @@ func ValidateRequiredSpendingDatumsWithAvailableScripts(
 			witnessDatums[datum.Hash()] = struct{}{}
 		}
 	}
+	// Alonzo Rules/Utxow.hs missingRequiredDatums reports an input with no
+	// datum hash (UnspendableUTxONoDatumHash) and a datum hash with no
+	// witness datum (MissingRequiredDatums) as separate failures, so the
+	// first input of each kind is reported.
+	var noDatumHash, missingWitness error
 	for _, input := range tx.Inputs() {
 		utxo, err := ResolveInputUtxo(ls, input)
 		if err != nil || utxo.Output == nil {
@@ -1998,22 +2039,24 @@ func ValidateRequiredSpendingDatumsWithAvailableScripts(
 		}
 		datumHash := utxo.Output.DatumHash()
 		if datumHash == nil {
-			if version > 1 {
+			if version > 1 || noDatumHash != nil {
 				continue
 			}
-			return MissingDatumForSpendingScriptError{
+			noDatumHash = MissingDatumForSpendingScriptError{
 				ScriptHash: scriptHash,
 				Input:      input,
 			}
+			continue
 		}
-		if _, found := witnessDatums[*datumHash]; !found {
-			return MissingDatumForSpendingScriptError{
+		if _, found := witnessDatums[*datumHash]; !found &&
+			missingWitness == nil {
+			missingWitness = MissingDatumForSpendingScriptError{
 				ScriptHash: scriptHash,
 				Input:      input,
 			}
 		}
 	}
-	return nil
+	return joinFailures(noDatumHash, missingWitness)
 }
 
 // ValidateSupplementalDatums checks that witness datums are justified by a
