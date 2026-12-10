@@ -16,11 +16,14 @@ package blockfetch
 
 import (
 	"context"
+	"encoding/binary"
 	"testing"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/muxer"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,9 +56,18 @@ func TestRequestRangeTokenReportedBeforeReturn(t *testing.T) {
 	})
 	c := p.client
 	blockMsg, point := queueTestBlock(t, 100, lcommon.Blake2b256{})
+	requestData, err := cbor.Encode(NewMsgRequestRange(point, point))
+	require.NoError(t, err)
+	wantOutbound := p.outboundRead.value() +
+		binary.Size(muxer.SegmentHeader{}) + len(requestData)
 	returned := false
 	c.afterRangeSend = func() {
 		c.afterRangeSend = nil
+		// The hook runs once the request is queued, not once the send loop
+		// has moved the protocol to Busy. A peer answers only after it has
+		// read the request, and by then the state has moved, so wait for the
+		// same thing.
+		p.waitForOutboundBytes(t, wantOutbound)
 		p.send(t, NewMsgStartBatch())
 		p.send(t, blockMsg)
 		p.send(t, NewMsgBatchDone())
