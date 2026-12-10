@@ -156,8 +156,16 @@ id, err := client.RequestRange(ctx, blockfetch.RangeRequest{
     Start:         startPoint,
     End:           endPoint,
     ExpectedBytes: expectedRangeBytes, // from the chain-sync header sizes
+    Token:         token,              // optional, caller-chosen
 })
 ```
+
+A fast peer's blocks or completion can reach the callbacks before
+`RequestRange` returns the id. `RangeRequest.Token` lets the caller match them
+anyway: the client reports it in `CallbackContext.RequestToken` for every block
+of the range and for the `RangeDoneFunc` call that completes it. The token is
+opaque to the client, is not sent on the wire and is not checked for
+uniqueness; zero means no token, and callbacks then report zero.
 
 `RequestRange` returns after enqueue, before mux scheduling or the connection
 write. It can wait for byte admission, the range send token, or send-queue

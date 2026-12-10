@@ -97,8 +97,12 @@ const (
 // client's FIFO queue identifies the response it will receive; the head entry
 // owns the next MsgStartBatch, MsgNoBlocks, MsgBlock, and MsgBatchDone.
 type rangeRequest struct {
-	writeTrace   *muxer.WriteTrace
-	id           uint64
+	writeTrace *muxer.WriteTrace
+	id         uint64
+	// token is the caller's RangeRequest.Token, reported to callbacks as
+	// CallbackContext.RequestToken. It is set when the request is created, so
+	// no callback can run without it.
+	token        uint64
 	start        pcommon.Point
 	end          pcommon.Point
 	lastPoint    pcommon.Point
@@ -176,6 +180,16 @@ type RangeRequest struct {
 	// keep-alive timeout can lose the connection. Set ExpectedBytes to avoid
 	// it.
 	ExpectedBytes uint64
+	// Token is a caller-chosen identifier for this request, reported in
+	// CallbackContext.RequestToken for every block of the range and in the
+	// RangeDoneFunc call that completes it. It is known to the caller before
+	// RequestRange is called, so callbacks that run before RequestRange
+	// returns can be matched to the request.
+	//
+	// The client does not interpret the token, does not send it on the wire
+	// and does not check it for uniqueness: that is the caller's concern. Zero
+	// means no token.
+	Token uint64
 }
 
 // Client implements the Block Fetch protocol client, which requests blocks from a server.
@@ -807,6 +821,7 @@ func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
 		0,
 		false,
 		token,
+		0,
 	)
 	if err != nil {
 		c.releaseBusy(token)
@@ -850,6 +865,7 @@ func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
 		0,
 		false,
 		token,
+		0,
 	)
 	if err != nil {
 		c.releaseBusy(token)
@@ -960,6 +976,12 @@ func completedBlockOrShutdown(
 // RangeDoneFunc call that completes it. Blocks are delivered through the same
 // callbacks GetBlockRange uses.
 //
+// A fast peer's blocks or completion can reach the callbacks before
+// RequestRange returns the ID. To match them without it, set req.Token: the
+// client reports it in CallbackContext.RequestToken for the same callbacks,
+// from before anything is sent. The token is opaque to the client, is not sent
+// on the wire and is not checked for uniqueness; zero means no token.
+//
 // It blocks while the expected size of the outstanding requests would exceed
 // the configured MaxInFlightBytes, and returns the context's error if the
 // caller gives up first. A request larger than the whole bound is admitted
@@ -1011,6 +1033,7 @@ func (c *Client) RequestRange(
 		expectedBytes,
 		req.ExpectedBytes != 0,
 		0,
+		req.Token,
 	)
 	if err != nil {
 		return 0, err
@@ -1221,6 +1244,7 @@ func (c *Client) sendRequestRange(
 	expectedBytes uint64,
 	estimated bool,
 	busyToken uint64,
+	requestToken uint64,
 ) (_ *rangeRequest, retErr error) {
 	trace := c.observeRange(start, end)
 	defer func() {
@@ -1277,6 +1301,7 @@ func (c *Client) sendRequestRange(
 		req = &rangeRequest{
 			writeTrace:    trace,
 			id:            c.nextRequestId,
+			token:         requestToken,
 			start:         start,
 			end:           end,
 			protocol:      proto,
@@ -1713,6 +1738,7 @@ func (c *Client) failOutstandingOnProtocolDone(proto *protocol.Protocol) {
 func (c *Client) callbackContextFor(req *rangeRequest) CallbackContext {
 	ctx := c.callbackContext.withOwner(req.protocol)
 	ctx.RequestId = req.id
+	ctx.RequestToken = req.token
 	return ctx
 }
 
