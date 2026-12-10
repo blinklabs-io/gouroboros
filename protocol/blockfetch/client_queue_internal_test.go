@@ -814,6 +814,7 @@ func TestRangeDeadlineBoundsAdmissionWait(t *testing.T) {
 		1,
 		true,
 		0,
+		0,
 	)
 	require.ErrorIs(t, err, ErrRangeTimeout)
 	require.Less(t, time.Since(started), time.Second)

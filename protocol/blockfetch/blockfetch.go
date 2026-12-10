@@ -257,6 +257,13 @@ type CallbackContext struct {
 	// and completion to the MsgRequestRange that asked for it. It is zero
 	// for server-side callbacks.
 	RequestId uint64
+	// RequestToken is the RangeRequest.Token of the request that produced
+	// this callback, reported for every block of the range and for the
+	// RangeDoneFunc call that completes it. It is opaque to the client, not
+	// sent on the wire and not checked for uniqueness. It is zero for
+	// server-side callbacks, for requests made without a token and for
+	// ranges requested through GetBlockRange or GetBlock.
+	RequestToken uint64
 	// ReceiveObservationID joins this body callback to a ReceiveRecord. It is
 	// zero when receive recording is disabled or for non-body callbacks.
 	ReceiveObservationID uint64
