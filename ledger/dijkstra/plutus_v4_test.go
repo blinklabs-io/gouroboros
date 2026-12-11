@@ -100,6 +100,23 @@ func requireDijkstraV4Map(
 	return dataMap
 }
 
+// requireDijkstraV4AdaValue asserts that value is a CIP-0159 Phase 2 Value
+// (a one-entry map from the empty policy ID to a one-entry map from the
+// empty asset name to an integer) carrying exactly want lovelace and no
+// native assets.
+func requireDijkstraV4AdaValue(
+	t *testing.T,
+	value data.PlutusData,
+	want int64,
+) {
+	t.Helper()
+	valueMap := requireDijkstraV4Map(t, value, 1)
+	requireDijkstraV4Bytes(t, valueMap.Pairs()[0][0], []byte{})
+	assetMap := requireDijkstraV4Map(t, valueMap.Pairs()[0][1], 1)
+	requireDijkstraV4Bytes(t, assetMap.Pairs()[0][0], []byte{})
+	requireDijkstraV4Integer(t, assetMap.Pairs()[0][1], want)
+}
+
 func dijkstraV4TestLedgerState() common.LedgerState {
 	return mockledger.NewLedgerStateBuilder().
 		WithSlotToTime(func(slot uint64) (time.Time, error) {
@@ -391,9 +408,9 @@ func TestDijkstraRewardPurposeUsesCredentialOrder(t *testing.T) {
 	require.NoError(t, err)
 	tx := &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
-			TxWithdrawals: map[*common.Address]uint64{
-				&scriptAddress: 1,
-				&keyAddress:    2,
+			TxWithdrawals: map[*common.Address]DijkstraValue{
+				&scriptAddress: NewDijkstraCoinValue(1),
+				&keyAddress:    NewDijkstraCoinValue(2),
 			},
 		},
 		TxIsValid: true,

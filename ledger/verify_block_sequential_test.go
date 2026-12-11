@@ -766,14 +766,16 @@ func TestVerifyBlockTransactionsAppliesDijkstraLevels(t *testing.T) {
 	subTxWithdrawal.Body.TxSubTransactions = cbor.NewSetType(
 		[]dijkstra.DijkstraSubTransaction{{
 			Body: dijkstra.DijkstraSubTransactionBody{
-				TxWithdrawals: map[*common.Address]uint64{&rewardAddr: 1_000},
+				TxWithdrawals: map[*common.Address]dijkstra.DijkstraValue{
+					&rewardAddr: dijkstra.NewDijkstraCoinValue(1_000),
+				},
 			},
 		}},
 		true,
 	)
 	directDeposit := &dijkstra.DijkstraTransaction{TxIsValid: true}
 	directDeposit.Body.TxDirectDeposits = dijkstra.DijkstraDirectDeposits{
-		cbor.NewByteString(rewardAddrBytes): 500,
+		cbor.NewByteString(rewardAddrBytes): dijkstra.NewDijkstraCoinValue(500),
 	}
 
 	for _, test := range []struct {

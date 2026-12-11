@@ -96,6 +96,44 @@ func (e WithdrawalsExceedAccountBalanceError) Error() string {
 	)
 }
 
+// AssetNotWhitelistedError reports a CIP-0159 Phase 2 direct deposit or
+// withdrawal of a native asset that is not in the account's whitelist.
+type AssetNotWhitelistedError struct {
+	Credential common.Credential
+	PolicyId   common.Blake2b224
+	AssetName  []byte
+}
+
+func (e AssetNotWhitelistedError) Error() string {
+	return fmt.Sprintf(
+		"asset %x.%x is not whitelisted for account %x",
+		e.PolicyId[:],
+		e.AssetName,
+		e.Credential.Credential[:],
+	)
+}
+
+// InsufficientAccountAssetBalanceError reports a CIP-0159 Phase 2 native-asset
+// withdrawal that exceeds the account's current balance of that asset.
+type InsufficientAccountAssetBalanceError struct {
+	Credential common.Credential
+	PolicyId   common.Blake2b224
+	AssetName  []byte
+	Requested  uint64
+	Available  uint64
+}
+
+func (e InsufficientAccountAssetBalanceError) Error() string {
+	return fmt.Sprintf(
+		"asset %x.%x withdrawal of %d exceeds account %x balance of %d",
+		e.PolicyId[:],
+		e.AssetName,
+		e.Requested,
+		e.Credential.Credential[:],
+		e.Available,
+	)
+}
+
 func (e UnsupportedScriptInSubtransactionError) Error() string {
 	return fmt.Sprintf(
 		"PlutusV%d script is unsupported in Dijkstra subtransaction %d (%x)",

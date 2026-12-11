@@ -129,6 +129,128 @@ func TestUpdateDrepCertificateRejectsUndefinedAnchor(t *testing.T) {
 		"anchor cannot be CBOR undefined")
 }
 
+func whitelistTestAssets(
+	t *testing.T,
+	fill byte,
+	assetName string,
+	quantity int64,
+) MultiAsset[MultiAssetTypeOutput] {
+	t.Helper()
+	var policy Blake2b224
+	for i := range policy {
+		policy[i] = fill
+	}
+	return NewMultiAsset[MultiAssetTypeOutput](
+		map[Blake2b224]map[cbor.ByteString]MultiAssetTypeOutput{
+			policy: {
+				cbor.NewByteString([]byte(assetName)): big.NewInt(quantity),
+			},
+		},
+	)
+}
+
+func encodeWhitelistCertificate(
+	t *testing.T,
+	deltaCoin any,
+	add any,
+	remove any,
+) []byte {
+	t.Helper()
+	encoded, err := cbor.Encode([]any{
+		uint(CertificateTypeStakeCredentialAdjustWhitelist),
+		Credential{CredType: CredentialTypeAddrKeyHash},
+		deltaCoin,
+		add,
+		remove,
+	})
+	require.NoError(t, err)
+	return encoded
+}
+
+func TestStakeCredentialAdjustWhitelistCertificateRoundTrip(t *testing.T) {
+	add := whitelistTestAssets(t, 0x11, "add", 5)
+	remove := whitelistTestAssets(t, 0x22, "remove", 7)
+	encoded := encodeWhitelistCertificate(t, int64(-3), &add, &remove)
+
+	var decoded StakeCredentialAdjustWhitelistCertificate
+	_, err := cbor.Decode(encoded, &decoded)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		uint(CertificateTypeStakeCredentialAdjustWhitelist),
+		decoded.Type(),
+	)
+	require.Equal(t, big.NewInt(-3), decoded.DeltaCoin)
+	require.Equal(
+		t,
+		big.NewInt(5),
+		decoded.AddToWhitelist.Asset(add.Policies()[0], []byte("add")),
+	)
+	require.Equal(
+		t,
+		big.NewInt(7),
+		decoded.RemoveFromWhitelist.Asset(remove.Policies()[0], []byte("remove")),
+	)
+
+	reEncoded, err := cbor.Encode(&decoded)
+	require.NoError(t, err)
+	require.Equal(t, encoded, reEncoded)
+
+	var wrapper CertificateWrapper
+	_, err = cbor.Decode(encoded, &wrapper)
+	require.NoError(t, err)
+	require.IsType(t, &StakeCredentialAdjustWhitelistCertificate{}, wrapper.Certificate)
+}
+
+func TestStakeCredentialAdjustWhitelistCertificateRejectsMissingSets(t *testing.T) {
+	encoded := encodeWhitelistCertificate(t, int64(1), nil, nil)
+
+	var decoded StakeCredentialAdjustWhitelistCertificate
+	require.ErrorContains(
+		t,
+		decoded.UnmarshalCBOR(encoded),
+		"add to whitelist must not be empty",
+	)
+}
+
+func TestStakeCredentialAdjustWhitelistCertificateRejectsZeroQuantity(t *testing.T) {
+	add := whitelistTestAssets(t, 0x11, "add", 0)
+	remove := whitelistTestAssets(t, 0x22, "remove", 1)
+	encoded := encodeWhitelistCertificate(t, int64(1), &add, &remove)
+
+	var decoded StakeCredentialAdjustWhitelistCertificate
+	require.ErrorContains(
+		t,
+		decoded.UnmarshalCBOR(encoded),
+		"cannot contain zeros",
+	)
+}
+
+func TestStakeCredentialAdjustWhitelistCertificateRejectsOverlap(t *testing.T) {
+	add := whitelistTestAssets(t, 0x11, "same", 5)
+	remove := whitelistTestAssets(t, 0x11, "same", 1)
+	encoded := encodeWhitelistCertificate(t, int64(1), &add, &remove)
+
+	var decoded StakeCredentialAdjustWhitelistCertificate
+	require.ErrorContains(
+		t,
+		decoded.UnmarshalCBOR(encoded),
+		"must not overlap",
+	)
+}
+
+func TestStakeCredentialAdjustWhitelistCertificateRejectsWrongArity(t *testing.T) {
+	encoded, err := cbor.Encode([]any{
+		uint(CertificateTypeStakeCredentialAdjustWhitelist),
+		Credential{CredType: CredentialTypeAddrKeyHash},
+		int64(1),
+	})
+	require.NoError(t, err)
+
+	var decoded StakeCredentialAdjustWhitelistCertificate
+	require.Error(t, decoded.UnmarshalCBOR(encoded))
+}
+
 // TestDrepString tests CIP-0129 bech32 encoding for DRep identifiers.
 func TestDrepString(t *testing.T) {
 	zeroHash := make([]byte, 28)

@@ -183,6 +183,39 @@ type RewardState interface {
 	RewardAccountBalance(Credential) (*uint64, error)
 }
 
+// AccountAsset identifies one native asset entry in a CIP-0159 Phase 2
+// account whitelist/balance map.
+type AccountAsset struct {
+	PolicyId  Blake2b224
+	AssetName string
+}
+
+// AccountWhitelistState is CIP-0159 Phase 2's optional ledger-state
+// capability reporting a registered account's native-asset whitelist and
+// current per-asset balances, keyed by policy ID and asset name. An asset
+// absent from the returned map is not whitelisted for that account: direct
+// depositing or withdrawing it must fail Phase 1 validation, and a
+// stake_credential_adjust_whitelist certificate is required to initialize
+// its balance at zero before it can be deposited into or withdrawn from.
+//
+// NOTE: CIP-0159 Phase 2 has no reference ledger implementation yet
+// (https://github.com/blinklabs-io/gouroboros/issues/2669). Unlike
+// RewardAccountBalance, this capability is not folded through
+// BlockLedgerState: an implementation only sees the whitelist as of the
+// state ls was constructed from, not as adjusted by an earlier transaction
+// in the same block. Validation within one (possibly nested) transaction
+// still threads its own sub-transactions' effects in ledger order.
+type AccountWhitelistState interface {
+	AccountAssetBalances(cred Credential) (map[AccountAsset]uint64, error)
+}
+
+// AccountWhitelistStateFor returns ls's AccountWhitelistState, or false when
+// the provider does not implement it.
+func AccountWhitelistStateFor(ls LedgerState) (AccountWhitelistState, bool) {
+	state, ok := UnwrapLedgerState(ls).(AccountWhitelistState)
+	return state, ok
+}
+
 // LedgerState defines the interface for querying the ledger
 type LedgerState interface {
 	UtxoState

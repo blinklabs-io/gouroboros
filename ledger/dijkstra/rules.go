@@ -2372,12 +2372,12 @@ func dijkstraDirectDepositsTotal(tx common.Transaction) *big.Int {
 		return ret
 	}
 	for _, amount := range dijkstraTx.Body.TxDirectDeposits {
-		ret.Add(ret, new(big.Int).SetUint64(amount))
+		ret.Add(ret, new(big.Int).SetUint64(amount.Amount))
 	}
 	subTxs := dijkstraTx.Body.TxSubTransactions.Items()
 	for idx := range subTxs {
 		for _, amount := range subTxs[idx].Body.TxDirectDeposits {
-			ret.Add(ret, new(big.Int).SetUint64(amount))
+			ret.Add(ret, new(big.Int).SetUint64(amount.Amount))
 		}
 	}
 	return ret
@@ -2525,7 +2525,7 @@ func UtxoValidateValueNotConservedLegacyModeUtxo(
 	}
 	directDeposits := new(big.Int)
 	for _, amount := range dijkstraTx.Body.TxDirectDeposits {
-		directDeposits.Add(directDeposits, new(big.Int).SetUint64(amount))
+		directDeposits.Add(directDeposits, new(big.Int).SetUint64(amount.Amount))
 	}
 	donations := new(big.Int)
 	if donation := dijkstraTx.Body.Donation(); donation != nil {
@@ -2914,6 +2914,21 @@ type dijkstraAccountKey struct {
 type dijkstraAccountBalance struct {
 	registered bool
 	balance    uint64
+	// assets and whitelisted hold CIP-0159 Phase 2 native-asset account state
+	// threaded through this transaction's levels. assetsLoaded is false until
+	// the ledger state's whitelist has been consulted (or a
+	// whitelist-adjustment certificate in this transaction initialized it),
+	// distinguishing "never loaded" from "loaded but empty".
+	assets       map[dijkstraAssetKey]uint64
+	whitelisted  map[dijkstraAssetKey]struct{}
+	assetsLoaded bool
+}
+
+// dijkstraAssetKey identifies one native asset in a CIP-0159 account
+// whitelist/balance map.
+type dijkstraAssetKey struct {
+	policy common.Blake2b224
+	asset  string
 }
 
 type dijkstraAccountStateOverlay struct {
@@ -2958,6 +2973,26 @@ func (s *dijkstraAccountStateOverlay) account(
 		account.registered = true
 		account.balance = *balance
 	}
+	if whitelistState, ok := common.AccountWhitelistStateFor(s.ledgerState); ok {
+		assetBalances, err := whitelistState.AccountAssetBalances(credential)
+		if err != nil {
+			return dijkstraAccountBalance{}, err
+		}
+		account.assets = make(map[dijkstraAssetKey]uint64, len(assetBalances))
+		account.whitelisted = make(
+			map[dijkstraAssetKey]struct{},
+			len(assetBalances),
+		)
+		for asset, assetBalance := range assetBalances {
+			key := dijkstraAssetKey{
+				policy: asset.PolicyId,
+				asset:  asset.AssetName,
+			}
+			account.assets[key] = assetBalance
+			account.whitelisted[key] = struct{}{}
+		}
+	}
+	account.assetsLoaded = true
 	s.accounts[key] = account
 	return account, nil
 }
@@ -3093,6 +3128,14 @@ func dijkstraLevelDirectDeposits(
 	}
 }
 
+// dijkstraAssetWithdrawalsBody is the optional capability a Dijkstra
+// transaction body implements to expose the CIP-0159 Phase 2 native-asset
+// portion of its withdrawals, alongside the ADA-only Withdrawals() the
+// shared common.TransactionBody interface requires.
+type dijkstraAssetWithdrawalsBody interface {
+	WithdrawalAssets() map[*common.Address]*common.MultiAsset[common.MultiAssetTypeOutput]
+}
+
 func dijkstraApplyAccountWithdrawals(
 	body common.TransactionBody,
 	state *dijkstraAccountStateOverlay,
@@ -3119,13 +3162,40 @@ func dijkstraApplyAccountWithdrawals(
 		account.balance -= amount.Uint64()
 		state.set(credential, account)
 	}
+	assetBody, ok := body.(dijkstraAssetWithdrawalsBody)
+	if !ok {
+		return nil
+	}
+	for address, assets := range assetBody.WithdrawalAssets() {
+		credential, err := dijkstraAccountCredential(address)
+		if err != nil {
+			return err
+		}
+		account, err := state.account(credential)
+		if err != nil {
+			return err
+		}
+		if !account.registered {
+			continue
+		}
+		if err := dijkstraApplyAssetDelta(
+			&account,
+			credential,
+			assets,
+			false,
+		); err != nil {
+			return err
+		}
+		state.set(credential, account)
+	}
 	return nil
 }
 
 func dijkstraApplyAccountCertificates(
 	body common.TransactionBody,
 	state *dijkstraAccountStateOverlay,
-) {
+	pp *DijkstraProtocolParameters,
+) error {
 	for _, cert := range body.Certificates() {
 		var credential common.Credential
 		var registered bool
@@ -3145,6 +3215,11 @@ func dijkstraApplyAccountCertificates(
 			credential, changes = cert.StakeCredential, true
 		case *common.DeregistrationCertificate:
 			credential, changes = cert.StakeCredential, true
+		case *common.StakeCredentialAdjustWhitelistCertificate:
+			if err := dijkstraApplyWhitelistAdjustment(cert, state, pp); err != nil {
+				return err
+			}
+			continue
 		}
 		if changes {
 			state.set(
@@ -3153,6 +3228,164 @@ func dijkstraApplyAccountCertificates(
 			)
 		}
 	}
+	return nil
+}
+
+// dijkstraApplyWhitelistAdjustment applies a CIP-0159
+// stake_credential_adjust_whitelist certificate to the account overlay: it
+// requires the account to be registered, requires every removed asset's
+// current balance in this transaction to be zero (the asset must be
+// withdrawn in the same transaction before it can leave the whitelist, per
+// CIP-0159), checks the deposit delta against
+// accountWhitelistCostPerByte * the byte-size change of the whitelist, and
+// then idempotently inserts/removes the certificate's assets.
+func dijkstraApplyWhitelistAdjustment(
+	cert *common.StakeCredentialAdjustWhitelistCertificate,
+	state *dijkstraAccountStateOverlay,
+	pp *DijkstraProtocolParameters,
+) error {
+	credential := cert.StakeCredential
+	account, err := state.account(credential)
+	if err != nil {
+		return err
+	}
+	if !account.registered {
+		return errors.New(
+			"stake credential adjust whitelist certificate: account is not registered",
+		)
+	}
+	if account.assets == nil {
+		account.assets = make(map[dijkstraAssetKey]uint64)
+	}
+	if account.whitelisted == nil {
+		account.whitelisted = make(map[dijkstraAssetKey]struct{})
+	}
+	if cert.RemoveFromWhitelist != nil {
+		var rangeErr error
+		cert.RemoveFromWhitelist.RangeUnordered(
+			func(
+				policyId common.Blake2b224,
+				assetName []byte,
+				_ common.MultiAssetTypeOutput,
+			) bool {
+				key := dijkstraAssetKey{
+					policy: policyId,
+					asset:  string(assetName),
+				}
+				if balance := account.assets[key]; balance != 0 {
+					rangeErr = fmt.Errorf(
+						"stake credential adjust whitelist certificate: "+
+							"asset %x.%x has a non-zero balance of %d and "+
+							"must be withdrawn before removal",
+						policyId[:],
+						assetName,
+						balance,
+					)
+					return false
+				}
+				return true
+			},
+		)
+		if rangeErr != nil {
+			return rangeErr
+		}
+	}
+	requiredDelta, err := dijkstraWhitelistDepositDelta(cert, pp)
+	if err != nil {
+		return err
+	}
+	if cert.DeltaCoin == nil || cert.DeltaCoin.Cmp(requiredDelta) != 0 {
+		return fmt.Errorf(
+			"stake credential adjust whitelist certificate: delta coin %v "+
+				"does not match the required deposit delta %v",
+			cert.DeltaCoin,
+			requiredDelta,
+		)
+	}
+	if cert.AddToWhitelist != nil {
+		cert.AddToWhitelist.RangeUnordered(
+			func(
+				policyId common.Blake2b224,
+				assetName []byte,
+				_ common.MultiAssetTypeOutput,
+			) bool {
+				key := dijkstraAssetKey{
+					policy: policyId,
+					asset:  string(assetName),
+				}
+				account.whitelisted[key] = struct{}{}
+				if _, ok := account.assets[key]; !ok {
+					account.assets[key] = 0
+				}
+				return true
+			},
+		)
+	}
+	if cert.RemoveFromWhitelist != nil {
+		cert.RemoveFromWhitelist.RangeUnordered(
+			func(
+				policyId common.Blake2b224,
+				assetName []byte,
+				_ common.MultiAssetTypeOutput,
+			) bool {
+				key := dijkstraAssetKey{
+					policy: policyId,
+					asset:  string(assetName),
+				}
+				delete(account.whitelisted, key)
+				delete(account.assets, key)
+				return true
+			},
+		)
+	}
+	account.assetsLoaded = true
+	state.set(credential, account)
+	return nil
+}
+
+// dijkstraWhitelistDepositDelta computes the required protocol-deposit delta
+// for a whitelist adjustment: accountWhitelistCostPerByte multiplied by the
+// signed byte-size change the adjustment makes to the account's whitelist,
+// mirroring how minUTxOValue prices an output's multi-asset value. Checked
+// (non-overflowing) arithmetic is used throughout.
+//
+// NOTE: CIP-0159 does not specify this calculation and cardano-ledger has not
+// implemented accountWhitelistCostPerByte yet
+// (https://github.com/blinklabs-io/gouroboros/issues/2669); this mirrors the
+// existing minUTxOValue costing model as the closest documented analogue and
+// may need to change once an authoritative calculation exists.
+func dijkstraWhitelistDepositDelta(
+	cert *common.StakeCredentialAdjustWhitelistCertificate,
+	pp *DijkstraProtocolParameters,
+) (*big.Int, error) {
+	addSize, err := dijkstraMultiAssetByteSize(cert.AddToWhitelist)
+	if err != nil {
+		return nil, err
+	}
+	removeSize, err := dijkstraMultiAssetByteSize(cert.RemoveFromWhitelist)
+	if err != nil {
+		return nil, err
+	}
+	costPerByte := new(big.Int).SetUint64(pp.AccountWhitelistCostPerByte)
+	added := new(big.Int).Mul(new(big.Int).SetUint64(addSize), costPerByte)
+	removed := new(big.Int).Mul(new(big.Int).SetUint64(removeSize), costPerByte)
+	return new(big.Int).Sub(added, removed), nil
+}
+
+func dijkstraMultiAssetByteSize(
+	assets *common.MultiAsset[common.MultiAssetTypeOutput],
+) (uint64, error) {
+	if assets == nil {
+		return 0, nil
+	}
+	size, err := assets.EncodedSize()
+	if err != nil {
+		return 0, err
+	}
+	if size < 0 {
+		return 0, errors.New("multiasset encoded size is negative")
+	}
+	return uint64(size), nil // #nosec G115 -- checked non-negative above
 }
 
 func dijkstraApplyDirectDeposits(
@@ -3164,7 +3397,7 @@ func dijkstraApplyDirectDeposits(
 		return nil
 	}
 	if err := validateDijkstraAccountAddressNetwork(
-		map[cbor.ByteString]uint64(deposits),
+		map[cbor.ByteString]DijkstraValue(deposits),
 		"direct deposits",
 		networkID,
 	); err != nil {
@@ -3194,29 +3427,106 @@ func dijkstraApplyDirectDeposits(
 		slices.SortFunc(missing, dijkstraCompareCredentials)
 		return DirectDepositAccountsMissingError{Credentials: missing}
 	}
-	for addressKey, amount := range deposits {
+	for addressKey, value := range deposits {
 		credential := credentials[addressKey]
 		account, err := state.account(credential)
 		if err != nil {
 			return err
 		}
-		if amount > ^uint64(0)-account.balance {
+		if value.Amount > ^uint64(0)-account.balance {
 			return errors.New("direct deposit overflows reward account balance")
 		}
-		account.balance += amount
+		account.balance += value.Amount
+		if err := dijkstraApplyAssetDelta(
+			&account,
+			credential,
+			value.Assets,
+			true,
+		); err != nil {
+			return err
+		}
 		state.set(credential, account)
 	}
 	return nil
+}
+
+// dijkstraApplyAssetDelta credits (credit=true) or debits (credit=false)
+// assets to/from account's per-asset balances, rejecting an asset that is
+// not in the account's CIP-0159 whitelist, a quantity that overflows
+// uint64, and — when debiting — a quantity larger than the account's
+// current balance of that asset.
+func dijkstraApplyAssetDelta(
+	account *dijkstraAccountBalance,
+	credential common.Credential,
+	assets *common.MultiAsset[common.MultiAssetTypeOutput],
+	credit bool,
+) error {
+	if assets == nil || assets.PolicyCount() == 0 {
+		return nil
+	}
+	if account.assets == nil {
+		account.assets = make(map[dijkstraAssetKey]uint64)
+	}
+	var rangeErr error
+	assets.RangeUnordered(
+		func(
+			policyId common.Blake2b224,
+			assetName []byte,
+			quantity common.MultiAssetTypeOutput,
+		) bool {
+			if quantity == nil || !quantity.IsUint64() {
+				rangeErr = errors.New(
+					"account asset amount must be a non-negative uint64",
+				)
+				return false
+			}
+			key := dijkstraAssetKey{policy: policyId, asset: string(assetName)}
+			if _, ok := account.whitelisted[key]; !ok {
+				rangeErr = AssetNotWhitelistedError{
+					Credential: credential,
+					PolicyId:   policyId,
+					AssetName:  assetName,
+				}
+				return false
+			}
+			amount := quantity.Uint64()
+			current := account.assets[key]
+			if credit {
+				if amount > ^uint64(0)-current {
+					rangeErr = errors.New(
+						"direct deposit overflows account asset balance",
+					)
+					return false
+				}
+				account.assets[key] = current + amount
+				return true
+			}
+			if amount > current {
+				rangeErr = InsufficientAccountAssetBalanceError{
+					Credential: credential,
+					PolicyId:   policyId,
+					AssetName:  assetName,
+					Requested:  amount,
+					Available:  current,
+				}
+				return false
+			}
+			account.assets[key] = current - amount
+			return true
+		},
+	)
+	return rangeErr
 }
 
 func dijkstraApplyAccountLevel(
 	body common.TransactionBody,
 	state *dijkstraAccountStateOverlay,
 	networkID uint,
+	pp *DijkstraProtocolParameters,
 ) error {
 	deposits := dijkstraLevelDirectDeposits(body)
 	if err := validateDijkstraAccountAddressNetwork(
-		map[cbor.ByteString]uint64(deposits),
+		map[cbor.ByteString]DijkstraValue(deposits),
 		"direct deposits",
 		networkID,
 	); err != nil && len(deposits) > 0 {
@@ -3225,7 +3535,9 @@ func dijkstraApplyAccountLevel(
 	if err := dijkstraApplyAccountWithdrawals(body, state); err != nil {
 		return err
 	}
-	dijkstraApplyAccountCertificates(body, state)
+	if err := dijkstraApplyAccountCertificates(body, state, pp); err != nil {
+		return err
+	}
 	return dijkstraApplyDirectDeposits(deposits, state, networkID)
 }
 
@@ -3246,6 +3558,10 @@ func UtxoValidateAccountBalanceIntervals(
 	if ls != nil {
 		networkID = ls.NetworkId()
 	}
+	dijkstraParams, err := dijkstraPparams(pp)
+	if err != nil {
+		return err
+	}
 	state := newDijkstraAccountStateOverlay(ls)
 	subTxs := dijkstraTx.Body.TxSubTransactions.Items()
 	for idx := range subTxs {
@@ -3260,7 +3576,7 @@ func UtxoValidateAccountBalanceIntervals(
 		}
 		if len(body.TxDirectDeposits) > 0 {
 			if err := validateDijkstraAccountAddressNetwork(
-				map[cbor.ByteString]uint64(body.TxDirectDeposits),
+				map[cbor.ByteString]DijkstraValue(body.TxDirectDeposits),
 				"direct deposits",
 				networkID,
 			); err != nil {
@@ -3275,7 +3591,7 @@ func UtxoValidateAccountBalanceIntervals(
 		); err != nil {
 			return err
 		}
-		if err := dijkstraApplyAccountLevel(body, state, networkID); err != nil {
+		if err := dijkstraApplyAccountLevel(body, state, networkID, dijkstraParams); err != nil {
 			return err
 		}
 	}
@@ -3288,7 +3604,7 @@ func UtxoValidateAccountBalanceIntervals(
 	}
 	if len(dijkstraTx.Body.TxDirectDeposits) > 0 {
 		if err := validateDijkstraAccountAddressNetwork(
-			map[cbor.ByteString]uint64(dijkstraTx.Body.TxDirectDeposits),
+			map[cbor.ByteString]DijkstraValue(dijkstraTx.Body.TxDirectDeposits),
 			"direct deposits",
 			networkID,
 		); err != nil {
@@ -3311,7 +3627,7 @@ func UtxoValidateAccountBalanceIntervals(
 	); err != nil {
 		return err
 	}
-	return dijkstraApplyAccountLevel(&dijkstraTx.Body, state, networkID)
+	return dijkstraApplyAccountLevel(&dijkstraTx.Body, state, networkID, dijkstraParams)
 }
 
 func UtxoValidateUnelectedCommitteeVoters(
@@ -5106,6 +5422,10 @@ func UtxoValidateWithdrawals(
 	if err != nil {
 		return err
 	}
+	dijkstraParams, err := dijkstraPparams(pp)
+	if err != nil {
+		return err
+	}
 	state := newDijkstraAccountStateOverlay(ls)
 	networkID := uint(0)
 	if ls != nil {
@@ -5128,7 +5448,7 @@ func UtxoValidateWithdrawals(
 		); err != nil {
 			return err
 		}
-		if err := dijkstraApplyAccountLevel(level.body, state, networkID); err != nil {
+		if err := dijkstraApplyAccountLevel(level.body, state, networkID, dijkstraParams); err != nil {
 			return err
 		}
 	}

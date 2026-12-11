@@ -164,7 +164,7 @@ func TestUtxoValidateCertificateDepositsFollowEarlierLevelEffects(
 		t.Parallel()
 		tx := crossLevelTx(
 			DijkstraSubTransactionBody{
-				TxDirectDeposits: DijkstraDirectDeposits{key: 25},
+				TxDirectDeposits: DijkstraDirectDeposits{key: NewDijkstraCoinValue(25)},
 			},
 			DijkstraTransactionBody{TxCertificates: deregister(keyDeposit)},
 		)
@@ -188,7 +188,9 @@ func TestUtxoValidateCertificateDepositsFollowEarlierLevelEffects(
 	})
 	t.Run("earlier withdrawal drains the balance", func(t *testing.T) {
 		t.Parallel()
-		withdrawals := map[*common.Address]uint64{address: 100}
+		withdrawals := map[*common.Address]DijkstraValue{
+			address: NewDijkstraCoinValue(100),
+		}
 		tx := crossLevelTx(
 			DijkstraSubTransactionBody{TxWithdrawals: withdrawals},
 			DijkstraTransactionBody{TxCertificates: deregister(keyDeposit)},
@@ -261,7 +263,7 @@ func TestUtxoValidateCertificateDepositsFollowEarlierLevelEffects(
 			tx := crossLevelTx(
 				DijkstraSubTransactionBody{
 					TxCertificates:   register(keyDeposit),
-					TxDirectDeposits: DijkstraDirectDeposits{key: 7},
+					TxDirectDeposits: DijkstraDirectDeposits{key: NewDijkstraCoinValue(7)},
 				},
 				DijkstraTransactionBody{TxCertificates: deregister(keyDeposit)},
 			)
