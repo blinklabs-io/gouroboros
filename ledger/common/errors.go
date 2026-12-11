@@ -168,6 +168,9 @@ type PlutusScriptFailedError struct {
 	Tag        RedeemerTag
 	Index      uint32
 	Err        error
+	// Logs holds the messages the script emitted with the trace builtin
+	// before it failed, in emission order, or nil if it traced nothing.
+	Logs []string
 }
 
 // PlutusScriptResultNotUnitError indicates that a validator returned a value

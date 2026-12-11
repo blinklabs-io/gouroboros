@@ -22,19 +22,24 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 )
 
-// PlutusRedeemerEvaluation is the execution cost of one Plutus redeemer of a
-// Dijkstra transaction.
+// PlutusRedeemerEvaluation is the execution cost and trace messages of one
+// Plutus redeemer of a Dijkstra transaction.
 type PlutusRedeemerEvaluation struct {
 	// SubTransactionIndex is the position of the sub-transaction carrying the
 	// redeemer, or nil for a redeemer of the top-level transaction.
 	SubTransactionIndex *uint32
 	Key                 common.RedeemerKey
 	ExUnits             common.ExUnits
+	// Logs holds the messages the script emitted with the trace builtin, in
+	// emission order, or nil if it traced nothing.
+	Logs []string
 }
 
 // EvaluatePlutusScripts runs the Plutus script of every redeemer at every
 // level of tx, with budget as each script's execution limit, and returns the
-// execution units each one consumed.
+// execution units and trace messages of each one. A script failure is
+// returned as a conway.PlutusScriptFailedError carrying the messages traced
+// before it.
 //
 // It applies the structural checks and runs the scripts exactly as
 // UtxoValidatePlutusScripts does, except that the declared units and the
@@ -85,7 +90,7 @@ func evaluateDijkstraPlutusLevels(
 		if err != nil {
 			return nil, err
 		}
-		used, err := conway.EvaluatePlutusScripts(
+		used, err := conway.EvaluatePlutusScriptsWithLogs(
 			transactionWithoutRedeemers{
 				Transaction: transactionWithAvailablePlutusScripts{
 					Transaction: level.tx,
@@ -131,14 +136,15 @@ func evaluateDijkstraPlutusLevels(
 			continue
 		}
 		for key := range wits.Redeemers().Iter() {
-			units, ok := used[key]
+			result, ok := used[key]
 			if !ok {
 				continue
 			}
 			ret = append(ret, PlutusRedeemerEvaluation{
 				SubTransactionIndex: level.subTxIndex,
 				Key:                 key,
-				ExUnits:             units,
+				ExUnits:             result.ExUnits,
+				Logs:                result.Logs,
 			})
 		}
 	}

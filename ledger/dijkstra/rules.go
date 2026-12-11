@@ -16,6 +16,7 @@ package dijkstra
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"iter"
@@ -3516,8 +3517,8 @@ func validateDijkstraPlutusV4Scripts(
 	available map[common.ScriptHash]common.Script,
 	keys map[common.RedeemerKey]struct{},
 	budget *common.ExUnits,
-) (map[common.RedeemerKey]common.ExUnits, error) {
-	used := make(map[common.RedeemerKey]common.ExUnits)
+) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
+	used := make(map[common.RedeemerKey]common.PlutusScriptEvaluation)
 	if len(keys) == 0 {
 		return used, nil
 	}
@@ -3551,7 +3552,12 @@ func validateDijkstraPlutusV4Scripts(
 				ScriptHash: purpose.ScriptHash(),
 			}
 		}
-		context, err := dijkstraPlutusV4Context(level, purpose, key, value)
+		scriptContext, err := dijkstraPlutusV4Context(
+			level,
+			purpose,
+			key,
+			value,
+		)
 		if err != nil {
 			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
@@ -3559,16 +3565,25 @@ func validateDijkstraPlutusV4Scripts(
 		if budget != nil {
 			units = *budget
 		}
-		usedUnits, err := candidate.Evaluate(context, units, evalContext)
+		usedUnits, logs, err := candidate.EvaluateContextWithLogs(
+			context.Background(),
+			scriptContext,
+			units,
+			evalContext,
+		)
 		if err != nil {
 			return nil, conway.PlutusScriptFailedError{
 				ScriptHash: purpose.ScriptHash(),
 				Tag:        key.Tag,
 				Index:      key.Index,
 				Err:        err,
+				Logs:       logs,
 			}
 		}
-		used[key] = usedUnits
+		used[key] = common.PlutusScriptEvaluation{
+			ExUnits: usedUnits,
+			Logs:    logs,
+		}
 	}
 	return used, nil
 }
@@ -3822,8 +3837,8 @@ func validateGuardingPlutusScripts(
 	availableScripts map[common.ScriptHash]common.Script,
 	resolvedInputs []common.Utxo,
 	budget *common.ExUnits,
-) (map[common.RedeemerKey]common.ExUnits, error) {
-	used := make(map[common.RedeemerKey]common.ExUnits)
+) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
+	used := make(map[common.RedeemerKey]common.PlutusScriptEvaluation)
 	wits := tx.Witnesses()
 	if wits == nil || wits.Redeemers() == nil {
 		return used, nil
@@ -3868,6 +3883,7 @@ func validateGuardingPlutusScripts(
 		}
 		var execErr error
 		var usedUnits common.ExUnits
+		var logs []string
 		switch s := plutusScript.(type) {
 		case common.PlutusV4Script:
 			// V4 guarding scripts are evaluated with the Dijkstra V4 context by
@@ -3907,7 +3923,12 @@ func validateGuardingPlutusScripts(
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
-			usedUnits, execErr = s.Evaluate(ctx.ToPlutusData(), units, evalContext)
+			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
+				context.Background(),
+				ctx.ToPlutusData(),
+				units,
+				evalContext,
+			)
 		case common.PlutusV2Script:
 			if !txInfoV2Built {
 				var err error
@@ -3934,7 +3955,8 @@ func validateGuardingPlutusScripts(
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
 			var datum data.PlutusData
-			usedUnits, execErr = s.Evaluate(
+			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
+				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
 				ctx.ToPlutusData(),
@@ -3967,7 +3989,8 @@ func validateGuardingPlutusScripts(
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
 			var datum data.PlutusData
-			usedUnits, execErr = s.Evaluate(
+			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
+				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
 				ctx.ToPlutusData(),
@@ -3983,9 +4006,13 @@ func validateGuardingPlutusScripts(
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,
 				Err:        execErr,
+				Logs:       logs,
 			}
 		}
-		used[redeemerKey] = usedUnits
+		used[redeemerKey] = common.PlutusScriptEvaluation{
+			ExUnits: usedUnits,
+			Logs:    logs,
+		}
 	}
 	return used, nil
 }

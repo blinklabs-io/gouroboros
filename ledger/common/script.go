@@ -285,8 +285,31 @@ func (s PlutusV1Script) EvaluateContext(
 	budget ExUnits,
 	evalContext *cek.EvalContext,
 ) (ExUnits, error) {
+	usedExUnits, _, err := s.EvaluateContextWithLogs(
+		ctx,
+		datum,
+		redeemer,
+		scriptContext,
+		budget,
+		evalContext,
+	)
+	return usedExUnits, err
+}
+
+// EvaluateContextWithLogs is EvaluateContext that also returns the messages
+// the script emitted with the trace builtin, in emission order. The messages
+// are returned whether or not the script succeeds, and are nil when it traced
+// nothing.
+func (s PlutusV1Script) EvaluateContextWithLogs(
+	ctx context.Context,
+	datum data.PlutusData,
+	redeemer data.PlutusData,
+	scriptContext data.PlutusData,
+	budget ExUnits,
+	evalContext *cek.EvalContext,
+) (ExUnits, []string, error) {
 	if err := ctx.Err(); err != nil {
-		return ExUnits{}, err
+		return ExUnits{}, nil, err
 	}
 	// Normalize the script-visible arguments rather than trusting every
 	// caller to do it. Decode preserves each container's definite/indefinite
@@ -307,7 +330,7 @@ func (s PlutusV1Script) EvaluateContext(
 	// Decode raw script as bytestring to get actual script bytes
 	innerScript, err := decodePlutusScript([]byte(s), false)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode cbor: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode cbor: %w", err)
 	}
 	// Decode program
 	program, err = decodePreparedPlutusProgram(
@@ -316,7 +339,7 @@ func (s PlutusV1Script) EvaluateContext(
 		evalContext,
 	)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode script: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode script: %w", err)
 	}
 	// Apply ledger data as trusted arguments so it does not count against the
 	// structural limit on the UPLC program itself.
@@ -325,7 +348,7 @@ func (s PlutusV1Script) EvaluateContext(
 		trustedArguments = append(trustedArguments, datum)
 	}
 	trustedArguments = append(trustedArguments, redeemer, scriptContext)
-	consumedBudget, _, runErr := runPooledPreparedContext(
+	consumedBudget, logs, _, runErr := runPooledPreparedContext(
 		ctx,
 		cek.LanguageVersionV1,
 		evalContext,
@@ -336,9 +359,9 @@ func (s PlutusV1Script) EvaluateContext(
 	usedExUnits.Memory = consumedBudget.Mem
 	usedExUnits.Steps = consumedBudget.Cpu
 	if runErr != nil {
-		return usedExUnits, fmt.Errorf("execute script: %w", runErr)
+		return usedExUnits, logs, fmt.Errorf("execute script: %w", runErr)
 	}
-	return usedExUnits, nil
+	return usedExUnits, logs, nil
 }
 
 type PlutusV2Script []byte
@@ -384,8 +407,31 @@ func (s PlutusV2Script) EvaluateContext(
 	budget ExUnits,
 	evalContext *cek.EvalContext,
 ) (ExUnits, error) {
+	usedExUnits, _, err := s.EvaluateContextWithLogs(
+		ctx,
+		datum,
+		redeemer,
+		scriptContext,
+		budget,
+		evalContext,
+	)
+	return usedExUnits, err
+}
+
+// EvaluateContextWithLogs is EvaluateContext that also returns the messages
+// the script emitted with the trace builtin, in emission order. The messages
+// are returned whether or not the script succeeds, and are nil when it traced
+// nothing.
+func (s PlutusV2Script) EvaluateContextWithLogs(
+	ctx context.Context,
+	datum data.PlutusData,
+	redeemer data.PlutusData,
+	scriptContext data.PlutusData,
+	budget ExUnits,
+	evalContext *cek.EvalContext,
+) (ExUnits, []string, error) {
 	if err := ctx.Err(); err != nil {
-		return ExUnits{}, err
+		return ExUnits{}, nil, err
 	}
 	// Normalize the script-visible arguments rather than trusting every
 	// caller to do it. Decode preserves each container's definite/indefinite
@@ -406,7 +452,7 @@ func (s PlutusV2Script) EvaluateContext(
 	// Decode raw script as bytestring to get actual script bytes
 	innerScript, err := decodePlutusScript([]byte(s), false)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode cbor: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode cbor: %w", err)
 	}
 	// Decode program
 	program, err = decodePreparedPlutusProgram(
@@ -415,7 +461,7 @@ func (s PlutusV2Script) EvaluateContext(
 		evalContext,
 	)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode script: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode script: %w", err)
 	}
 	// Apply ledger data as trusted arguments so it does not count against the
 	// structural limit on the UPLC program itself.
@@ -424,7 +470,7 @@ func (s PlutusV2Script) EvaluateContext(
 		trustedArguments = append(trustedArguments, datum)
 	}
 	trustedArguments = append(trustedArguments, redeemer, scriptContext)
-	consumedBudget, _, runErr := runPooledPreparedContext(
+	consumedBudget, logs, _, runErr := runPooledPreparedContext(
 		ctx,
 		cek.LanguageVersionV2,
 		evalContext,
@@ -435,9 +481,9 @@ func (s PlutusV2Script) EvaluateContext(
 	usedExUnits.Memory = consumedBudget.Mem
 	usedExUnits.Steps = consumedBudget.Cpu
 	if runErr != nil {
-		return usedExUnits, fmt.Errorf("execute script: %w", runErr)
+		return usedExUnits, logs, fmt.Errorf("execute script: %w", runErr)
 	}
-	return usedExUnits, nil
+	return usedExUnits, logs, nil
 }
 
 type PlutusV3Script []byte
@@ -476,8 +522,27 @@ func (s PlutusV3Script) EvaluateContext(
 	budget ExUnits,
 	evalContext *cek.EvalContext,
 ) (ExUnits, error) {
+	usedExUnits, _, err := s.EvaluateContextWithLogs(
+		ctx,
+		scriptContext,
+		budget,
+		evalContext,
+	)
+	return usedExUnits, err
+}
+
+// EvaluateContextWithLogs is EvaluateContext that also returns the messages
+// the script emitted with the trace builtin, in emission order. The messages
+// are returned whether or not the script succeeds, and are nil when it traced
+// nothing.
+func (s PlutusV3Script) EvaluateContextWithLogs(
+	ctx context.Context,
+	scriptContext data.PlutusData,
+	budget ExUnits,
+	evalContext *cek.EvalContext,
+) (ExUnits, []string, error) {
 	if err := ctx.Err(); err != nil {
-		return ExUnits{}, err
+		return ExUnits{}, nil, err
 	}
 	var usedExUnits ExUnits
 	var err error
@@ -486,7 +551,7 @@ func (s PlutusV3Script) EvaluateContext(
 	// Decode raw script as bytestring to get actual script bytes
 	innerScript, err := decodePlutusScript([]byte(s), true)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode cbor: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode cbor: %w", err)
 	}
 	// Decode program
 	program, err = decodePreparedPlutusProgram(
@@ -495,11 +560,11 @@ func (s PlutusV3Script) EvaluateContext(
 		evalContext,
 	)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode script: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode script: %w", err)
 	}
 	// Execute the program with its ledger context as a trusted argument so it
 	// does not count against the structural limit on the UPLC program itself.
-	consumedBudget, isUnit, runErr := runPooledPreparedContext(
+	consumedBudget, logs, isUnit, runErr := runPooledPreparedContext(
 		ctx,
 		cek.LanguageVersionV3,
 		evalContext,
@@ -513,9 +578,9 @@ func (s PlutusV3Script) EvaluateContext(
 	usedExUnits.Memory = consumedBudget.Mem
 	usedExUnits.Steps = consumedBudget.Cpu
 	if runErr != nil {
-		return usedExUnits, fmt.Errorf("execute script: %w", runErr)
+		return usedExUnits, logs, fmt.Errorf("execute script: %w", runErr)
 	}
-	return usedExUnits, nil
+	return usedExUnits, logs, nil
 }
 
 type PlutusV4Script []byte
@@ -554,8 +619,27 @@ func (s PlutusV4Script) EvaluateContext(
 	budget ExUnits,
 	evalContext *cek.EvalContext,
 ) (ExUnits, error) {
+	usedExUnits, _, err := s.EvaluateContextWithLogs(
+		ctx,
+		scriptContext,
+		budget,
+		evalContext,
+	)
+	return usedExUnits, err
+}
+
+// EvaluateContextWithLogs is EvaluateContext that also returns the messages
+// the script emitted with the trace builtin, in emission order. The messages
+// are returned whether or not the script succeeds, and are nil when it traced
+// nothing.
+func (s PlutusV4Script) EvaluateContextWithLogs(
+	ctx context.Context,
+	scriptContext data.PlutusData,
+	budget ExUnits,
+	evalContext *cek.EvalContext,
+) (ExUnits, []string, error) {
 	if err := ctx.Err(); err != nil {
-		return ExUnits{}, err
+		return ExUnits{}, nil, err
 	}
 	var usedExUnits ExUnits
 	var err error
@@ -563,7 +647,7 @@ func (s PlutusV4Script) EvaluateContext(
 	machineBudget := exBudgetFromUnits(budget)
 	innerScript, err := decodePlutusScript([]byte(s), true)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode cbor: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode cbor: %w", err)
 	}
 	program, err = decodePreparedPlutusProgram(
 		innerScript,
@@ -571,9 +655,9 @@ func (s PlutusV4Script) EvaluateContext(
 		evalContext,
 	)
 	if err != nil {
-		return usedExUnits, fmt.Errorf("decode script: %w", err)
+		return usedExUnits, nil, fmt.Errorf("decode script: %w", err)
 	}
-	consumedBudget, isUnit, runErr := runPooledPreparedContext(
+	consumedBudget, logs, isUnit, runErr := runPooledPreparedContext(
 		ctx,
 		cek.LanguageVersionV4,
 		evalContext,
@@ -587,9 +671,17 @@ func (s PlutusV4Script) EvaluateContext(
 	usedExUnits.Memory = consumedBudget.Mem
 	usedExUnits.Steps = consumedBudget.Cpu
 	if runErr != nil {
-		return usedExUnits, fmt.Errorf("execute script: %w", runErr)
+		return usedExUnits, logs, fmt.Errorf("execute script: %w", runErr)
 	}
-	return usedExUnits, nil
+	return usedExUnits, logs, nil
+}
+
+// PlutusScriptEvaluation is the result of one successful Plutus script run.
+type PlutusScriptEvaluation struct {
+	ExUnits ExUnits
+	// Logs holds the messages the script emitted with the trace builtin, in
+	// emission order, or nil if it traced nothing.
+	Logs []string
 }
 
 func PlutusScriptVersion(script Script) (uint, bool) {
