@@ -342,6 +342,26 @@ func (c *Client) GetEraHistory() ([]EraHistoryResult, error) {
 	return result, nil
 }
 
+// GetEraStart returns the start of the era with the given index, or nil if
+// that era has not started.
+func (c *Client) GetEraStart(era uint) (*EraBound, error) {
+	c.Protocol.Logger().
+		Debug(fmt.Sprintf("calling GetEraStart(era: %d)", era),
+			"component", "network",
+			"protocol", ProtocolName,
+			"role", "client",
+			"connection_id", c.callbackContext.ConnectionId.String(),
+		)
+	c.busyMutex.Lock()
+	defer c.endCall()
+	query := buildAnytimeQuery(era, QueryTypeAnytimeEraStart)
+	var result EraStartResult
+	if err := c.runQuery(query, &result); err != nil {
+		return nil, err
+	}
+	return result.Bound, nil
+}
+
 // GetEpochNo returns the current epoch number
 func (c *Client) GetEpochNo() (int, error) {
 	c.Protocol.Logger().

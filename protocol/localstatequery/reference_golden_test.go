@@ -287,14 +287,16 @@ var referenceQueryReencodeDiffers = map[string]bool{
 }
 
 // referenceQueryUnsupported lists goldens gOuroboros does not decode: the
-// Byron era's own queries and the hard-fork combinator's QueryAnytime
-// (GetEraStart).
+// Byron era's own queries.
 func referenceQueryUnsupported(name string) bool {
-	switch name {
-	case "Query_Byron", "Query_AnytimeByron", "Query_AnytimeShelley":
-		return true
-	}
-	return false
+	return name == "Query_Byron"
+}
+
+// referenceAnytimeEras maps each QueryAnytime golden to the era index it
+// asks about.
+var referenceAnytimeEras = map[string]uint{
+	"AnytimeByron":   0,
+	"AnytimeShelley": 1,
 }
 
 // decodeReferenceQuery decodes a MsgQuery carrying the golden block query the
@@ -352,7 +354,13 @@ func TestReferenceQueryGoldensDecode(t *testing.T) {
 			require.Equal(t, full, wrapper.Cbor())
 			block, ok := wrapper.Query.(*localstatequery.BlockQuery)
 			require.True(t, ok, "%T", wrapper.Query)
-			if name == "Query_HardFork" {
+			anytimeEra, isAnytime := referenceAnytimeEras[strings.TrimPrefix(name, "Query_")]
+			if isAnytime {
+				anytime, ok := block.Query.(*localstatequery.AnytimeQuery)
+				require.True(t, ok, "%T", block.Query)
+				require.Equal(t, anytimeEra, anytime.Era)
+				require.IsType(t, &localstatequery.AnytimeEraStartQuery{}, anytime.Query)
+			} else if name == "Query_HardFork" {
 				hf, ok := block.Query.(*localstatequery.HardForkQuery)
 				require.True(t, ok, "%T", block.Query)
 				require.IsType(t, &localstatequery.HardForkEraHistoryQuery{}, hf.Query)
@@ -775,6 +783,119 @@ func TestReferenceClientEraHistoryQueryBytes(t *testing.T) {
 		return err
 	})
 	require.Equal(t, hex.EncodeToString(blockQueryGolden(raw)), hex.EncodeToString(sent))
+}
+
+// TestReferenceClientEraStartQueryBytes checks GetEraStart sends the
+// QueryAnytime GetEraStart goldens.
+func TestReferenceClientEraStartQueryBytes(t *testing.T) {
+	// Not t.Parallel: runTest checks goleak.VerifyNone, which is process-wide.
+	for name, era := range referenceAnytimeEras {
+		t.Run(name, func(t *testing.T) {
+			raw := readReferenceGolden(t, referenceCardanoN2C, "Query_"+name)
+			sent := captureTopLevelQuery(t, func(c *localstatequery.Client) error {
+				_, err := c.GetEraStart(era)
+				return err
+			})
+			require.Equal(t, hex.EncodeToString(blockQueryGolden(raw)), hex.EncodeToString(sent))
+		})
+	}
+}
+
+// runReferenceEraStart answers GetEraStart with result and returns what the
+// client call returned.
+func runReferenceEraStart(
+	t *testing.T,
+	era uint,
+	result []byte,
+) (*localstatequery.EraBound, error) {
+	t.Helper()
+	var got *localstatequery.EraBound
+	var gotErr error
+	runTest(
+		t,
+		append(
+			conversationEraQueryAt(referenceN2CVersion, 0, nil)[:4],
+			ouroboros_mock.ConversationEntryInput{
+				ProtocolId:  localstatequery.ProtocolId,
+				MessageType: localstatequery.MessageTypeQuery,
+			},
+			ouroboros_mock.ConversationEntryOutput{
+				ProtocolId: localstatequery.ProtocolId,
+				IsResponse: true,
+				Messages:   []protocol.Message{localstatequery.NewMsgResult(result)},
+			},
+		),
+		func(t *testing.T, oConn *ouroboros.Connection) {
+			got, gotErr = oConn.LocalStateQuery().Client.GetEraStart(era)
+		},
+	)
+	return got, gotErr
+}
+
+// TestReferenceEraStartResultGolden answers GetEraStart with the
+// QueryAnytime result goldens, a Just Bound for Byron at the origin and for
+// Shelley at the transition in epoch 10 (Test.Consensus.Cardano.Examples:
+// shelleyTransitionEpoch), and checks the result re-encodes to its bytes.
+func TestReferenceEraStartResultGolden(t *testing.T) {
+	// Not t.Parallel: runTest checks goleak.VerifyNone, which is process-wide.
+	tests := []struct {
+		name    string
+		era     uint
+		slotNo  int
+		epochNo int
+	}{
+		{name: "AnytimeByron", era: 0},
+		{name: "AnytimeShelley", era: 1, slotNo: 1000, epochNo: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := readReferenceGolden(t, referenceCardanoN2C, "Result_"+tt.name)
+			got, err := runReferenceEraStart(t, tt.era, raw)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.Equal(t, tt.slotNo, got.SlotNo)
+			require.Equal(t, tt.epochNo, got.EpochNo)
+
+			var result localstatequery.EraStartResult
+			_, err = cbor.Decode(raw, &result)
+			require.NoError(t, err)
+			require.Equal(t, got, result.Bound)
+			reencoded, err := cbor.Encode(result)
+			require.NoError(t, err)
+			require.Equal(t, hex.EncodeToString(raw), hex.EncodeToString(reencoded))
+		})
+	}
+}
+
+// TestEraStartResultNothing checks an era that has not started: the node
+// answers Nothing, an empty list, and GetEraStart returns no bound.
+func TestEraStartResultNothing(t *testing.T) {
+	// Not t.Parallel: runTest checks goleak.VerifyNone, which is process-wide.
+	got, err := runReferenceEraStart(t, 7, []byte{0x80})
+	require.NoError(t, err)
+	require.Nil(t, got)
+
+	reencoded, err := cbor.Encode(localstatequery.EraStartResult{})
+	require.NoError(t, err)
+	require.Equal(t, []byte{0x80}, reencoded)
+}
+
+// TestEraStartResultRejectsMalformed checks a Maybe Bound with more than one
+// element or a non-list is an error, not a bound.
+func TestEraStartResultRejectsMalformed(t *testing.T) {
+	t.Parallel()
+	for name, data := range map[string][]byte{
+		"two bounds": referenceHex(t, "8284000000008400000000"),
+		"null":       {0xf6},
+		"not a list": {0x00},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var result localstatequery.EraStartResult
+			_, err := cbor.Decode(data, &result)
+			require.Error(t, err)
+		})
+	}
 }
 
 // runReferenceResult answers a block query in era with the golden result and

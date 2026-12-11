@@ -37,7 +37,11 @@ const (
 
 	// Block query sub-types
 	QueryTypeShelley  = 0
+	QueryTypeAnytime  = 1
 	QueryTypeHardFork = 2
+
+	// Anytime query sub-types
+	QueryTypeAnytimeEraStart = 0
 
 	// Hard fork query sub-types
 	QueryTypeHardForkEraHistory = 0
@@ -189,6 +193,7 @@ func (q *BlockQuery) UnmarshalCBOR(data []byte) error {
 		"Block",
 		map[int]any{
 			QueryTypeShelley:  &ShelleyQuery{},
+			QueryTypeAnytime:  &AnytimeQuery{},
 			QueryTypeHardFork: &HardForkQuery{},
 		},
 	)
@@ -397,6 +402,53 @@ func (q *HardForkQuery) UnmarshalCBOR(data []byte) error {
 	}
 	q.Query = tmpQuery
 	return nil
+}
+
+// AnytimeQuery is the hard-fork combinator's QueryAnytime block query, which
+// asks about one era whatever the current era is. It is encoded
+// [1, query, era].
+type AnytimeQuery struct {
+	Era   uint
+	Query any
+}
+
+func (q *AnytimeQuery) MarshalCBOR() ([]byte, error) {
+	tmpData := []any{
+		QueryTypeAnytime,
+		q.Query,
+		q.Era,
+	}
+	return cbor.Encode(tmpData)
+}
+
+func (q *AnytimeQuery) UnmarshalCBOR(data []byte) error {
+	tmpData := struct {
+		cbor.StructAsArray
+		Type     int
+		SubQuery cbor.RawMessage
+		Era      uint
+	}{}
+	if _, err := cbor.Decode(data, &tmpData); err != nil {
+		return err
+	}
+	tmpQuery, err := decodeQuery(
+		tmpData.SubQuery,
+		"Anytime",
+		map[int]any{
+			QueryTypeAnytimeEraStart: &AnytimeEraStartQuery{},
+		},
+	)
+	if err != nil {
+		return err
+	}
+	q.Era = tmpData.Era
+	q.Query = tmpQuery
+	return nil
+}
+
+// AnytimeEraStartQuery is GetEraStart, answered with an EraStartResult.
+type AnytimeEraStartQuery struct {
+	simpleQueryBase
 }
 
 type ShelleyLedgerTipQuery struct {
@@ -763,6 +815,17 @@ func buildHardForkQuery(queryType int, params ...any) []any {
 	return ret
 }
 
+func buildAnytimeQuery(era uint, queryType int) []any {
+	return buildQuery(
+		QueryTypeBlock,
+		buildQuery(
+			QueryTypeAnytime,
+			buildQuery(queryType),
+			era,
+		),
+	)
+}
+
 func buildShelleyQuery(
 	era int,
 	queryType int,
@@ -946,6 +1009,41 @@ func (b eraHistoryResultBound) MarshalCBOR() ([]byte, error) {
 		fields = append(fields, *b.PerasRound)
 	}
 	return cbor.Encode(fields)
+}
+
+// EraBound is the start or end of an era: its relative time, slot, epoch and,
+// from the Peras era on, Peras round.
+type EraBound = eraHistoryResultBound
+
+// EraStartResult is the GetEraStart result, a Maybe Bound encoded as an empty
+// list for Nothing or a one-element list. Bound is nil when the era has not
+// started.
+type EraStartResult struct {
+	Bound *EraBound
+}
+
+func (r *EraStartResult) UnmarshalCBOR(data []byte) error {
+	items, err := decodeBoundedArray(data, 1, "era start")
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		*r = EraStartResult{}
+		return nil
+	}
+	var bound EraBound
+	if _, err := cbor.Decode(items[0], &bound); err != nil {
+		return fmt.Errorf("decode era start: %w", err)
+	}
+	*r = EraStartResult{Bound: &bound}
+	return nil
+}
+
+func (r EraStartResult) MarshalCBOR() ([]byte, error) {
+	if r.Bound == nil {
+		return cbor.Encode([]any{})
+	}
+	return cbor.Encode([]any{*r.Bound})
 }
 
 type eraHistoryResultEnd struct {
