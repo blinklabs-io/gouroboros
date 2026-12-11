@@ -15,6 +15,7 @@
 package localstatequery
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"testing"
@@ -391,4 +392,86 @@ func equalUint64Ptr(a, b *uint64) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+// TestEraHistoryRejectsNullCounters checks every era-history counter and tag
+// requires a CBOR value: the decoder leaves a scalar unchanged on null or
+// undefined, which would otherwise read as a valid zero.
+func TestEraHistoryRejectsNullCounters(t *testing.T) {
+	t.Parallel()
+	safeZone := []any{uint8(0), 42, []any{uint8(1), 9}}
+	params := func(fields ...any) []any {
+		out := []any{432000, 1000, safeZone, 129600, uint64(1800)}
+		for i := 0; i < len(fields); i += 2 {
+			out[fields[i].(int)] = fields[i+1]
+		}
+		return out
+	}
+	bound := func(pos int, missing any) []any {
+		out := []any{0, 7, 1, uint64(3)}
+		out[pos] = missing
+		return out
+	}
+	for missingName, missing := range map[string]any{
+		"null":      nil,
+		"undefined": cbor.RawMessage{0xf7},
+	} {
+		tests := map[string][]any{
+			"begin timespan":     {bound(0, missing), []any{0, 7, 1}, params()},
+			"begin slot":         {bound(1, missing), []any{0, 7, 1}, params()},
+			"begin epoch":        {bound(2, missing), []any{0, 7, 1}, params()},
+			"begin Peras round":  {bound(3, missing), []any{0, 7, 1}, params()},
+			"end timespan":       {[]any{0, 0, 0}, bound(0, missing), params()},
+			"end slot":           {[]any{0, 0, 0}, bound(1, missing), params()},
+			"end epoch":          {[]any{0, 0, 0}, bound(2, missing), params()},
+			"end Peras round":    {[]any{0, 0, 0}, bound(3, missing), params()},
+			"epoch length":       {[]any{0, 0, 0}, nil, params(0, missing)},
+			"slot length":        {[]any{0, 0, 0}, nil, params(1, missing)},
+			"genesis window":     {[]any{0, 0, 0}, nil, params(3, missing)},
+			"Peras round length": {[]any{0, 0, 0}, nil, params(4, missing)},
+			"safe zone tag":      {[]any{0, 0, 0}, nil, params(2, []any{missing})},
+			"safe-from-tip":      {[]any{0, 0, 0}, nil, params(2, []any{uint8(0), missing, []any{uint8(0)}})},
+			"safe-before tag":    {[]any{0, 0, 0}, nil, params(2, []any{uint8(0), 42, []any{missing}})},
+			"safe-before epoch":  {[]any{0, 0, 0}, nil, params(2, []any{uint8(0), 42, []any{uint8(1), missing}})},
+		}
+		for field, summary := range tests {
+			t.Run(missingName+" "+field, func(t *testing.T) {
+				t.Parallel()
+				wire, err := cbor.Encode(summary)
+				require.NoError(t, err)
+				var result EraHistoryResult
+				_, err = cbor.Decode(wire, &result)
+				require.Error(t, err, "decoded %x as %+v", wire, result)
+			})
+		}
+	}
+}
+
+// TestEraStartResultRejectsNullCounters checks a Just bound with null or
+// undefined in place of a counter is an error, while an integer zero bound
+// still decodes.
+func TestEraStartResultRejectsNullCounters(t *testing.T) {
+	t.Parallel()
+	for name, data := range map[string]string{
+		"null timespan":    "8183f60000",
+		"null slot":        "818300f600",
+		"null epoch":       "81830000f6",
+		"null Peras round": "8184000000f6",
+		"undefined slot":   "818300f700",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			data, err := hex.DecodeString(data)
+			require.NoError(t, err)
+			var result EraStartResult
+			_, err = cbor.Decode(data, &result)
+			require.Error(t, err, "decoded %x as %+v", data, result.Bound)
+		})
+	}
+	var result EraStartResult
+	_, err := cbor.Decode([]byte{0x81, 0x83, 0x00, 0x00, 0x00}, &result)
+	require.NoError(t, err)
+	require.NotNil(t, result.Bound)
+	require.Zero(t, result.Bound.SlotNo)
+	require.Zero(t, result.Bound.EpochNo)
 }

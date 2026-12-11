@@ -967,6 +967,9 @@ func (b *eraHistoryResultBound) UnmarshalCBOR(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if isEraHistoryNull(fields[0]) {
+		return errors.New("decode era history bound timespan: null")
+	}
 	var relativeTime big.Int
 	if _, err := cbor.Decode(fields[0], &relativeTime); err != nil {
 		return fmt.Errorf("decode era history bound timespan: %w", err)
@@ -985,9 +988,9 @@ func (b *eraHistoryResultBound) UnmarshalCBOR(data []byte) error {
 	}
 	var perasRound *uint64
 	if len(fields) == 4 {
-		var value uint64
-		if _, err := cbor.Decode(fields[3], &value); err != nil {
-			return fmt.Errorf("decode era history bound Peras round: %w", err)
+		value, err := decodeEraHistoryUint(fields[3], "bound Peras round")
+		if err != nil {
+			return err
 		}
 		perasRound = &value
 	}
@@ -1101,9 +1104,9 @@ func (s *eraHistorySafeZone) UnmarshalCBOR(data []byte) error {
 	if len(fields) == 0 {
 		return errors.New("decode era history safe zone: empty array")
 	}
-	var tag uint8
-	if _, err := cbor.Decode(fields[0], &tag); err != nil {
-		return fmt.Errorf("decode era history safe zone tag: %w", err)
+	tag, err := decodeEraHistoryUint(fields[0], "safe zone tag")
+	if err != nil {
+		return err
 	}
 	switch tag {
 	case 0:
@@ -1113,9 +1116,12 @@ func (s *eraHistorySafeZone) UnmarshalCBOR(data []byte) error {
 				len(fields),
 			)
 		}
-		var safeFromTip uint64
-		if _, err := cbor.Decode(fields[1], &safeFromTip); err != nil {
-			return fmt.Errorf("decode safe-from-tip slot count: %w", err)
+		safeFromTip, err := decodeEraHistoryUint(
+			fields[1],
+			"safe-from-tip slot count",
+		)
+		if err != nil {
+			return err
 		}
 		safeBeforeEpoch, err := decodeSafeBeforeEpoch(fields[2])
 		if err != nil {
@@ -1169,17 +1175,17 @@ func decodeSafeBeforeEpoch(data []byte) (*uint64, error) {
 	if len(fields) == 0 {
 		return nil, errors.New("decode safe-before-epoch: empty array")
 	}
-	var tag uint8
-	if _, err := cbor.Decode(fields[0], &tag); err != nil {
-		return nil, fmt.Errorf("decode safe-before-epoch tag: %w", err)
+	tag, err := decodeEraHistoryUint(fields[0], "safe-before-epoch tag")
+	if err != nil {
+		return nil, err
 	}
 	if len(fields) == 1 && tag == 0 {
 		return nil, nil
 	}
 	if len(fields) == 2 && tag == 1 {
-		var epochNo uint64
-		if _, err := cbor.Decode(fields[1], &epochNo); err != nil {
-			return nil, fmt.Errorf("decode safe-before epoch number: %w", err)
+		epochNo, err := decodeEraHistoryUint(fields[1], "safe-before epoch number")
+		if err != nil {
+			return nil, err
 		}
 		return &epochNo, nil
 	}
@@ -1216,15 +1222,15 @@ func (p *eraHistoryResultParams) UnmarshalCBOR(data []byte) error {
 	if _, err := cbor.Decode(fields[2], &safeZone); err != nil {
 		return fmt.Errorf("decode era history parameters safe zone: %w", err)
 	}
-	var genesisWindow uint64
-	if _, err := cbor.Decode(fields[3], &genesisWindow); err != nil {
-		return fmt.Errorf("decode genesis window: %w", err)
+	genesisWindow, err := decodeEraHistoryUint(fields[3], "genesis window")
+	if err != nil {
+		return err
 	}
 	var perasRoundLength *uint64
 	if len(fields) == 5 {
-		var value uint64
-		if _, err := cbor.Decode(fields[4], &value); err != nil {
-			return fmt.Errorf("decode Peras round length: %w", err)
+		value, err := decodeEraHistoryUint(fields[4], "Peras round length")
+		if err != nil {
+			return err
 		}
 		perasRoundLength = &value
 	}
@@ -1320,15 +1326,39 @@ func decodeEraHistoryArrayOneOf(
 }
 
 func decodeEraHistoryInt(data []byte, name string) (int, error) {
-	var value uint64
-	if _, err := cbor.Decode(data, &value); err != nil {
-		return 0, fmt.Errorf("decode era history %s: %w", name, err)
+	value, err := decodeEraHistoryUint(data, name)
+	if err != nil {
+		return 0, err
 	}
 	maxInt := uint64(^uint(0) >> 1)
 	if value > maxInt {
 		return 0, fmt.Errorf("decode era history %s: overflows int", name)
 	}
 	return int(value), nil
+}
+
+// decodeEraHistoryUint decodes an era-history counter or tag, which the node
+// encodes as a CBOR unsigned integer. The major type is checked first because
+// decoding null or undefined into a uint64 succeeds and leaves zero, which
+// would pass for a valid zero counter.
+func decodeEraHistoryUint(data []byte, name string) (uint64, error) {
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != 0 {
+		return 0, fmt.Errorf(
+			"decode era history %s: not an unsigned integer",
+			name,
+		)
+	}
+	var value uint64
+	if _, err := cbor.Decode(data, &value); err != nil {
+		return 0, fmt.Errorf("decode era history %s: %w", name, err)
+	}
+	return value, nil
+}
+
+// isEraHistoryNull reports whether data is CBOR null or undefined, which
+// decode into a big.Int or any without error.
+func isEraHistoryNull(data []byte) bool {
+	return len(data) == 1 && (data[0] == 0xf6 || data[0] == 0xf7)
 }
 
 // StakeCredential represents a stake credential as [tag, bytes]
