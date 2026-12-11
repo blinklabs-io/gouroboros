@@ -2542,7 +2542,8 @@ func ValidateTreasuryDonationScriptCompatibility(
 // needed scripts include Plutus V1 or V2. cardano-ledger raises the donation
 // failure while translating the script context (UTXOS), separately from the
 // UTXO balance check, so both are reported together rather than the donation
-// failure hiding an imbalance.
+// failure hiding an imbalance. The joined order follows cardano-node, which
+// reports UTXO failures before those of its UTXOS sub-rule.
 func UtxoValidateValueNotConservedUtxo(
 	tx common.Transaction,
 	slot uint64,
@@ -2559,7 +2560,7 @@ func UtxoValidateValueNotConservedUtxo(
 	case valueErr == nil:
 		return donationErr
 	}
-	return errors.Join(donationErr, valueErr)
+	return errors.Join(valueErr, donationErr)
 }
 
 func conwayValidateValueConserved(

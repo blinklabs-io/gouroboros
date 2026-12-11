@@ -148,5 +148,12 @@ func TestConwayDonationWithPlutusV1V2StillChecksValueConservation(t *testing.T) 
 		require.ErrorAs(t, err, &donationErr)
 		var valueErr shelley.ValueNotConservedUtxoError
 		require.ErrorAs(t, err, &valueErr)
+		joined, ok := err.(interface{ Unwrap() []error })
+		require.True(t, ok, "both failures must be joined")
+		children := joined.Unwrap()
+		require.Len(t, children, 2)
+		require.IsType(t, shelley.ValueNotConservedUtxoError{}, children[0],
+			"the UTXO balance failure precedes the UTXOS translation failure")
+		require.IsType(t, conway.TreasuryDonationWithPlutusV1V2Error{}, children[1])
 	}
 }
