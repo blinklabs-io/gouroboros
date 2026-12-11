@@ -2537,7 +2537,33 @@ func ValidateTreasuryDonationScriptCompatibility(
 	}
 }
 
+// UtxoValidateValueNotConservedUtxo checks that consumed value equals
+// produced value, and rejects a treasury donation in a transaction whose
+// needed scripts include Plutus V1 or V2. cardano-ledger raises the donation
+// failure while translating the script context (UTXOS), separately from the
+// UTXO balance check, so both are reported together rather than the donation
+// failure hiding an imbalance. The joined order follows cardano-node, which
+// reports UTXO failures before those of its UTXOS sub-rule.
 func UtxoValidateValueNotConservedUtxo(
+	tx common.Transaction,
+	slot uint64,
+	ls common.LedgerState,
+	pp common.ProtocolParameters,
+) error {
+	valueErr := conwayValidateValueConserved(tx, slot, ls, pp)
+	donationErr := ValidateTreasuryDonationScriptCompatibility(tx, ls)
+	// errors.Join would wrap a lone error and break callers that
+	// type-assert it.
+	switch {
+	case donationErr == nil:
+		return valueErr
+	case valueErr == nil:
+		return donationErr
+	}
+	return errors.Join(valueErr, donationErr)
+}
+
+func conwayValidateValueConserved(
 	tx common.Transaction,
 	slot uint64,
 	ls common.LedgerState,
@@ -2620,11 +2646,7 @@ func UtxoValidateValueNotConservedUtxo(
 		)
 	}
 	// Add treasury donation - value leaving the transaction to go to the treasury.
-	donation := tx.Donation()
-	if donation != nil && donation.Sign() > 0 {
-		if err := ValidateTreasuryDonationScriptCompatibility(tx, ls); err != nil {
-			return err
-		}
+	if donation := tx.Donation(); donation != nil && donation.Sign() > 0 {
 		producedValue.Add(producedValue, donation)
 	}
 	if consumedValue.Cmp(producedValue) != 0 {
