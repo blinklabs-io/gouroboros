@@ -125,35 +125,41 @@ func TestConwayDonationRestrictionUsesNeededPlutusScripts(t *testing.T) {
 
 func TestConwayDonationWithPlutusV1V2StillChecksValueConservation(t *testing.T) {
 	t.Parallel()
-	for _, script := range []common.Script{
-		common.PlutusV1Script{0x44, 0x01},
-		common.PlutusV2Script{0x45, 0x01},
+	for _, test := range []struct {
+		name   string
+		script common.Script
+	}{
+		{name: "PlutusV1", script: common.PlutusV1Script{0x44, 0x01}},
+		{name: "PlutusV2", script: common.PlutusV2Script{0x45, 0x01}},
 	} {
-		// No inputs: the donation and the minted asset are produced from
-		// nothing, so the transaction does not balance.
-		tx := &conway.ConwayTransaction{
-			Body: conway.ConwayTransactionBody{
-				TxMint:     conwayTreasuryMint(script),
-				TxDonation: 1,
-			},
-			WitnessSet: conwayTreasuryWitnessSet(t, script),
-		}
-		err := conway.UtxoValidateValueNotConservedUtxo(
-			tx,
-			0,
-			mockledger.NewLedgerStateBuilder().Build(),
-			&conway.ConwayProtocolParameters{},
-		)
-		var donationErr conway.TreasuryDonationWithPlutusV1V2Error
-		require.ErrorAs(t, err, &donationErr)
-		var valueErr shelley.ValueNotConservedUtxoError
-		require.ErrorAs(t, err, &valueErr)
-		joined, ok := err.(interface{ Unwrap() []error })
-		require.True(t, ok, "both failures must be joined")
-		children := joined.Unwrap()
-		require.Len(t, children, 2)
-		require.IsType(t, shelley.ValueNotConservedUtxoError{}, children[0],
-			"the UTXO balance failure precedes the UTXOS translation failure")
-		require.IsType(t, conway.TreasuryDonationWithPlutusV1V2Error{}, children[1])
+		t.Run(test.name, func(t *testing.T) {
+			script := test.script
+			// No inputs: the donation and the minted asset are produced from
+			// nothing, so the transaction does not balance.
+			tx := &conway.ConwayTransaction{
+				Body: conway.ConwayTransactionBody{
+					TxMint:     conwayTreasuryMint(script),
+					TxDonation: 1,
+				},
+				WitnessSet: conwayTreasuryWitnessSet(t, script),
+			}
+			err := conway.UtxoValidateValueNotConservedUtxo(
+				tx,
+				0,
+				mockledger.NewLedgerStateBuilder().Build(),
+				&conway.ConwayProtocolParameters{},
+			)
+			var donationErr conway.TreasuryDonationWithPlutusV1V2Error
+			require.ErrorAs(t, err, &donationErr)
+			var valueErr shelley.ValueNotConservedUtxoError
+			require.ErrorAs(t, err, &valueErr)
+			joined, ok := err.(interface{ Unwrap() []error })
+			require.True(t, ok, "both failures must be joined")
+			children := joined.Unwrap()
+			require.Len(t, children, 2)
+			require.IsType(t, shelley.ValueNotConservedUtxoError{}, children[0],
+				"the UTXO balance failure precedes the UTXOS translation failure")
+			require.IsType(t, conway.TreasuryDonationWithPlutusV1V2Error{}, children[1])
+		})
 	}
 }
