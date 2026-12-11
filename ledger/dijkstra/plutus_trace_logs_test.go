@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"math/big"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -72,47 +73,87 @@ func dijkstraTraceTestPlutus(
 	}
 }
 
+// evaluateTestSubTxMintTx mints under plutusScript in the only
+// sub-transaction of a transaction whose top level runs no script.
+func evaluateTestSubTxMintTx(
+	t *testing.T,
+	plutusScript common.Script,
+) (*DijkstraTransaction, common.LedgerState) {
+	t.Helper()
+	mint := common.NewMultiAsset(
+		map[common.Blake2b224]map[cbor.ByteString]*big.Int{
+			plutusScript.Hash(): {cbor.NewByteString(nil): big.NewInt(1)},
+		},
+	)
+	witnesses := testDijkstraWitnessSet(t, plutusScript)
+	witnesses.WsRedeemers = evaluateTestRedeemers(
+		common.RedeemerKey{Tag: common.RedeemerTagMint},
+	)
+	return &DijkstraTransaction{
+		Body: DijkstraTransactionBody{
+			TxSubTransactions: cbor.NewSetType(
+				[]DijkstraSubTransaction{{
+					Body:       DijkstraSubTransactionBody{TxMint: &mint},
+					WitnessSet: witnesses,
+				}},
+				true,
+			),
+		},
+		TxIsValid: true,
+	}, mockledger.NewLedgerStateBuilder().Build()
+}
+
 func TestEvaluatePlutusScriptsReturnsTraceLogs(t *testing.T) {
 	t.Parallel()
+	topLevel := func(
+		build func(*testing.T, common.Script) *DijkstraTransaction,
+	) func(*testing.T, common.Script) (*DijkstraTransaction, common.LedgerState) {
+		return func(
+			t *testing.T,
+			s common.Script,
+		) (*DijkstraTransaction, common.LedgerState) {
+			return build(t, s), mockledger.NewLedgerStateBuilder().Build()
+		}
+	}
+	subTxGuard := func(
+		t *testing.T,
+		s common.Script,
+	) (*DijkstraTransaction, common.LedgerState) {
+		return dijkstraSubtransactionPlutusGuardTx(t, s, false)
+	}
 	cases := []struct {
 		name    string
 		version [3]uint32
-		build   func(*testing.T, common.Script) *DijkstraTransaction
+		build   func(
+			*testing.T,
+			common.Script,
+		) (*DijkstraTransaction, common.LedgerState)
+		subTx bool
 	}{
-		{"Plutus V3 mint", lang.LanguageVersionV3, evaluateTestMintTx},
-		{"Plutus V4 mint", lang.LanguageVersionV4, evaluateTestMintTx},
-		{
-			"Plutus V4 guard",
-			lang.LanguageVersionV4,
-			evaluateTestTopLevelGuardTx,
-		},
+		{"Plutus V3 mint", lang.LanguageVersionV3, topLevel(evaluateTestMintTx), false},
+		{"Plutus V4 mint", lang.LanguageVersionV4, topLevel(evaluateTestMintTx), false},
+		{"Plutus V4 guard", lang.LanguageVersionV4, topLevel(evaluateTestTopLevelGuardTx), false},
+		{"sub-transaction Plutus V4 mint", lang.LanguageVersionV4, evaluateTestSubTxMintTx, true},
+		{"sub-transaction Plutus V4 guard", lang.LanguageVersionV4, subTxGuard, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ls := mockledger.NewLedgerStateBuilder().Build()
 			pp := dijkstraGuardTestPParams()
 
-			results, err := EvaluatePlutusScripts(
-				tc.build(t, dijkstraTraceTestPlutus(
-					t, tc.version, "hello-trace", false,
-				)),
-				ls,
-				pp,
-				evaluateTestBudget,
-			)
+			tx, ls := tc.build(t, dijkstraTraceTestPlutus(
+				t, tc.version, "hello-trace", false,
+			))
+			results, err := EvaluatePlutusScripts(tx, ls, pp, evaluateTestBudget)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
+			require.Equal(t, tc.subTx, results[0].SubTransactionIndex != nil)
 			require.Equal(t, []string{"hello-trace"}, results[0].Logs)
 
-			_, err = EvaluatePlutusScripts(
-				tc.build(t, dijkstraTraceTestPlutus(
-					t, tc.version, "about-to-fail", true,
-				)),
-				ls,
-				pp,
-				evaluateTestBudget,
-			)
+			tx, ls = tc.build(t, dijkstraTraceTestPlutus(
+				t, tc.version, "about-to-fail", true,
+			))
+			_, err = EvaluatePlutusScripts(tx, ls, pp, evaluateTestBudget)
 			var scriptErr conway.PlutusScriptFailedError
 			require.ErrorAs(t, err, &scriptErr)
 			require.Equal(t, []string{"about-to-fail"}, scriptErr.Logs)
