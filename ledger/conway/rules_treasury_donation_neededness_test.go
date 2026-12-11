@@ -122,3 +122,31 @@ func TestConwayDonationRestrictionUsesNeededPlutusScripts(t *testing.T) {
 		})
 	}
 }
+
+func TestConwayDonationWithPlutusV1V2StillChecksValueConservation(t *testing.T) {
+	t.Parallel()
+	for _, script := range []common.Script{
+		common.PlutusV1Script{0x44, 0x01},
+		common.PlutusV2Script{0x45, 0x01},
+	} {
+		// No inputs: the donation and the minted asset are produced from
+		// nothing, so the transaction does not balance.
+		tx := &conway.ConwayTransaction{
+			Body: conway.ConwayTransactionBody{
+				TxMint:     conwayTreasuryMint(script),
+				TxDonation: 1,
+			},
+			WitnessSet: conwayTreasuryWitnessSet(t, script),
+		}
+		err := conway.UtxoValidateValueNotConservedUtxo(
+			tx,
+			0,
+			mockledger.NewLedgerStateBuilder().Build(),
+			&conway.ConwayProtocolParameters{},
+		)
+		var donationErr conway.TreasuryDonationWithPlutusV1V2Error
+		require.ErrorAs(t, err, &donationErr)
+		var valueErr shelley.ValueNotConservedUtxoError
+		require.ErrorAs(t, err, &valueErr)
+	}
+}
