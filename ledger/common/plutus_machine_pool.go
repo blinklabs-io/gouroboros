@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/binary"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"weak"
@@ -324,7 +325,8 @@ func releaseMachine(
 // runPooledPreparedContext is runPooledMachineContext for a prepared program:
 // cek.RunPreparedScriptContext evaluates it exactly like RunScriptContext but
 // skips the structure walk of the program, which was checked when it was
-// prepared.
+// prepared. It also returns the program's trace messages, or nil when it
+// traced none.
 func runPooledPreparedContext(
 	ctx context.Context,
 	version lang.LanguageVersion,
@@ -332,7 +334,7 @@ func runPooledPreparedContext(
 	budget cek.ExBudget,
 	program *cek.PreparedProgram,
 	trustedDataArguments ...data.PlutusData,
-) (cek.ExBudget, bool, error) {
+) (cek.ExBudget, []string, bool, error) {
 	machine := checkoutMachineWithBudget(version, evalContext, budget)
 	isUnit, runErr := cek.RunPreparedScriptContext(
 		ctx,
@@ -341,6 +343,12 @@ func runPooledPreparedContext(
 		trustedDataArguments...,
 	)
 	consumed := budget.Sub(&machine.ExBudget)
+	// Copied before release: the next Run on this Machine truncates and
+	// reuses the Logs backing array.
+	var logs []string
+	if len(machine.Logs) > 0 {
+		logs = slices.Clone(machine.Logs)
+	}
 	releaseMachine(version, evalContext, machine)
-	return consumed, isUnit, runErr
+	return consumed, logs, isUnit, runErr
 }

@@ -3237,6 +3237,26 @@ func EvaluatePlutusScripts(
 	)
 }
 
+// EvaluatePlutusScriptsWithLogs is EvaluatePlutusScripts that also returns
+// each script's trace messages. A script failure is returned as a
+// PlutusScriptFailedError carrying the messages traced before it.
+func EvaluatePlutusScriptsWithLogs(
+	tx common.Transaction,
+	ls common.LedgerState,
+	conwayPparams *ConwayProtocolParameters,
+	budget *common.ExUnits,
+) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
+	return script.EvaluatePlutusScriptsWithLogs(
+		tx,
+		ls,
+		conwayPparams.ProtocolVersion.Major,
+		conwayPparams.CostModels,
+		3,
+		EraNameConway,
+		budget,
+	)
+}
+
 // UtxoValidateNativeScripts evaluates the native scripts this transaction has
 // to satisfy. Conway inherits Babbage's rule unchanged: the scripts to
 // evaluate are the needed ones the resolved transaction view provides, from
