@@ -153,13 +153,44 @@ func (s *Server) Start() {
 }
 
 // RequestTxIds requests the next set of TX identifiers from the remote node's
-// mempool. Each request acknowledges every identifier the previous reply
-// announced, so nothing is left unacknowledged and the protocol requires a
-// blocking request for at least one identifier: a non-blocking request, or a
-// request for none, is refused without being sent.
+// mempool. Each request acknowledges every identifier the server holds
+// unacknowledged, the previous reply's included, so nothing is left
+// unacknowledged and the protocol requires a blocking request for at least
+// one identifier: a non-blocking request, or a request for none, is refused
+// without being sent. Use RequestTxIdsWithAck to acknowledge only a prefix.
 func (s *Server) RequestTxIds(
 	blocking bool,
 	reqCount int,
+) ([]TxIdAndSize, error) {
+	return s.requestTxIds(blocking, reqCount, nil)
+}
+
+// RequestTxIdsWithAck is RequestTxIds with an explicit acknowledgement:
+// ackCount is the number of identifiers, counted from the oldest the server
+// holds unacknowledged, that this request acknowledges. A caller that fetched
+// bodies for only a prefix of a reply acknowledges that prefix and leaves the
+// rest announced and unacknowledged, to fetch later or acknowledge in a later
+// request.
+//
+// The request is refused without being sent when ackCount is negative or
+// exceeds the identifiers held, when the identifiers left unacknowledged and
+// requested would exceed MaxUnackedTxIds, or when its style is illegal. A
+// blocking request must leave nothing unacknowledged and so must acknowledge
+// every identifier held; a non-blocking request must leave at least one.
+func (s *Server) RequestTxIdsWithAck(
+	blocking bool,
+	ackCount int,
+	reqCount int,
+) ([]TxIdAndSize, error) {
+	return s.requestTxIds(blocking, reqCount, &ackCount)
+}
+
+// requestTxIds sends a MsgRequestTxIds. A nil explicitAck acknowledges every
+// identifier held, as RequestTxIds does.
+func (s *Server) requestTxIds(
+	blocking bool,
+	reqCount int,
+	explicitAck *int,
 ) ([]TxIdAndSize, error) {
 	s.requestMu.Lock()
 	defer s.requestMu.Unlock()
@@ -203,6 +234,9 @@ func (s *Server) RequestTxIds(
 		return nil, invalidTxSubmissionMessage("a request is already pending")
 	}
 	ackCount := s.ackCount
+	if explicitAck != nil {
+		ackCount = *explicitAck
+	}
 	unackedCount := len(s.outstandingTxIds)
 	if ackCount < 0 {
 		p.Logger().
@@ -451,7 +485,9 @@ func (s *Server) handleReplyTxIds(msg protocol.Message) error {
 	s.pendingTxIds = nil
 	if err == nil {
 		s.outstandingTxIds = nextOutstanding
-		s.ackCount = len(msgReplyTxIds.TxIds)
+		// RequestTxIds acknowledges everything held, which is more than
+		// this reply when an earlier request left a prefix unacknowledged.
+		s.ackCount = len(nextOutstanding)
 	}
 	s.stateMu.Unlock()
 	result := requestTxIdsResult{err: err}
