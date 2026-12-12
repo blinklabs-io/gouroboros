@@ -167,9 +167,12 @@ func (s *Server) RequestTxIds(
 
 // RequestTxIdsWithAck is RequestTxIds with an explicit acknowledgement:
 // ackCount is the number of identifiers, counted from the oldest the server
-// holds unacknowledged, that this request acknowledges. A caller that fetched
-// bodies for only a prefix of a reply acknowledges that prefix and leaves the
-// rest announced and unacknowledged, to fetch later or acknowledge in a later
+// holds unacknowledged, that this request acknowledges. The count always covers
+// the oldest outstanding identifiers, which can span more than one reply once
+// an earlier acknowledgement was partial, so a caller must acknowledge only an
+// oldest-first prefix it has finished with: acknowledging an identifier whose
+// body was not fetched makes it unavailable to RequestTxs. The rest stay
+// announced and unacknowledged, to fetch later or acknowledge in a later
 // request.
 //
 // The request is refused without being sent when ackCount is negative or
