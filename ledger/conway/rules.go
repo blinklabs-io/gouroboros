@@ -3239,7 +3239,8 @@ func EvaluatePlutusScripts(
 
 // EvaluatePlutusScriptsWithLogs is EvaluatePlutusScripts that also returns
 // each script's trace messages. A script failure is returned as a
-// PlutusScriptFailedError carrying the messages traced before it.
+// PlutusScriptFailedError carrying the messages traced before it, together
+// with the results of the scripts that succeeded before it.
 func EvaluatePlutusScriptsWithLogs(
 	tx common.Transaction,
 	ls common.LedgerState,

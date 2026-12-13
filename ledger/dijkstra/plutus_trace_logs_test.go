@@ -15,6 +15,8 @@
 package dijkstra
 
 import (
+	"bytes"
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -157,6 +159,195 @@ func TestEvaluatePlutusScriptsReturnsTraceLogs(t *testing.T) {
 			var scriptErr conway.PlutusScriptFailedError
 			require.ErrorAs(t, err, &scriptErr)
 			require.Equal(t, []string{"about-to-fail"}, scriptErr.Logs)
+		})
+	}
+}
+
+// evaluateTestMultiScriptWitnesses witnesses scripts, with a redeemer of tag
+// for each one at its position in scripts.
+func evaluateTestMultiScriptWitnesses(
+	t *testing.T,
+	tag common.RedeemerTag,
+	scripts []common.Script,
+) DijkstraTransactionWitnessSet {
+	t.Helper()
+	var witnesses DijkstraTransactionWitnessSet
+	var v3 []common.PlutusV3Script
+	var v4 []common.PlutusV4Script
+	keys := make([]common.RedeemerKey, 0, len(scripts))
+	for idx, s := range scripts {
+		switch s := s.(type) {
+		case common.PlutusV3Script:
+			v3 = append(v3, s)
+		case common.PlutusV4Script:
+			v4 = append(v4, s)
+		default:
+			t.Fatalf("unsupported script type %T", s)
+		}
+		keys = append(keys, common.RedeemerKey{
+			Tag:   tag,
+			Index: uint32(idx), //nolint:gosec // a handful of test scripts
+		})
+	}
+	if len(v3) > 0 {
+		witnesses.WsPlutusV3Scripts = cbor.NewSetType(v3, false)
+	}
+	if len(v4) > 0 {
+		witnesses.WsPlutusV4Scripts = cbor.NewSetType(v4, false)
+	}
+	witnesses.WsRedeemers = evaluateTestRedeemers(keys...)
+	return witnesses
+}
+
+// evaluateTestMultiMintTx mints one token under each of scripts in the top
+// level of a transaction, the mint redeemer index of each script being its
+// position in scripts. Callers pass scripts in policy ID order.
+func evaluateTestMultiMintTx(
+	t *testing.T,
+	scripts ...common.Script,
+) *DijkstraTransaction {
+	t.Helper()
+	policies := make(map[common.Blake2b224]map[cbor.ByteString]*big.Int)
+	for _, s := range scripts {
+		policies[s.Hash()] = map[cbor.ByteString]*big.Int{
+			cbor.NewByteString(nil): big.NewInt(1),
+		}
+	}
+	mint := common.NewMultiAsset(policies)
+	return &DijkstraTransaction{
+		Body: DijkstraTransactionBody{TxMint: &mint},
+		WitnessSet: evaluateTestMultiScriptWitnesses(
+			t, common.RedeemerTagMint, scripts,
+		),
+		TxIsValid: true,
+	}
+}
+
+func TestEvaluatePlutusScriptsKeepsResultsBeforeFailure(t *testing.T) {
+	t.Parallel()
+	zero := uint32(0)
+	mint0 := common.RedeemerKey{Tag: common.RedeemerTagMint}
+	// ordered returns a succeeding and a failing script of version whose
+	// hashes sort in that order, so the succeeding one has redeemer index 0
+	// and runs first.
+	ordered := func(t *testing.T, version [3]uint32) []common.Script {
+		ok := dijkstraTraceTestPlutus(t, version, "ok", false)
+		okHash := ok.Hash()
+		for i := range 64 {
+			fail := dijkstraTraceTestPlutus(
+				t, version, fmt.Sprintf("fail-%d", i), true,
+			)
+			failHash := fail.Hash()
+			if bytes.Compare(okHash[:], failHash[:]) < 0 {
+				return []common.Script{ok, fail}
+			}
+		}
+		t.Fatal("no failing script sorts after the succeeding one")
+		return nil
+	}
+	sameLevel := func(
+		build func(*testing.T, ...common.Script) *DijkstraTransaction,
+		version [3]uint32,
+	) func(*testing.T) (*DijkstraTransaction, common.LedgerState) {
+		return func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
+			return build(t, ordered(t, version)...),
+				mockledger.NewLedgerStateBuilder().Build()
+		}
+	}
+	cases := []struct {
+		name      string
+		build     func(*testing.T) (*DijkstraTransaction, common.LedgerState)
+		subTx     *uint32
+		failLog   string
+		succeeded []PlutusRedeemerEvaluation
+	}{
+		{
+			name: "top-level failure after a sub-transaction",
+			build: func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
+				tx, ls := evaluateTestSubTxMintTx(t, dijkstraTraceTestPlutus(
+					t, lang.LanguageVersionV4, "sub-ok", false,
+				))
+				top := evaluateTestMintTx(t, dijkstraTraceTestPlutus(
+					t, lang.LanguageVersionV4, "top-fail", true,
+				))
+				tx.Body.TxMint = top.Body.TxMint
+				tx.WitnessSet = top.WitnessSet
+				return tx, ls
+			},
+			failLog: "top-fail",
+			succeeded: []PlutusRedeemerEvaluation{{
+				SubTransactionIndex: &zero,
+				Key:                 mint0,
+				Logs:                []string{"sub-ok"},
+			}},
+		},
+		{
+			name: "sub-transaction failure with the same redeemer key",
+			build: func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
+				tx, ls := evaluateTestSubTxMintTx(t, dijkstraTraceTestPlutus(
+					t, lang.LanguageVersionV4, "sub-fail", true,
+				))
+				top := evaluateTestMintTx(t, dijkstraTraceTestPlutus(
+					t, lang.LanguageVersionV4, "top-ok", false,
+				))
+				tx.Body.TxMint = top.Body.TxMint
+				tx.WitnessSet = top.WitnessSet
+				return tx, ls
+			},
+			subTx:   &zero,
+			failLog: "sub-fail",
+		},
+		{
+			name: "V4 failure after a V3 script at the same level",
+			build: func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
+				return evaluateTestMultiMintTx(
+					t,
+					dijkstraTraceTestPlutus(t, lang.LanguageVersionV3, "v3-ok", false),
+					dijkstraTraceTestPlutus(t, lang.LanguageVersionV4, "v4-fail", true),
+				), mockledger.NewLedgerStateBuilder().Build()
+			},
+			failLog: "v4-fail",
+			succeeded: []PlutusRedeemerEvaluation{{
+				Logs: []string{"v3-ok"},
+			}},
+		},
+		{
+			name:      "V3 mint failure after a V3 mint at the same level",
+			build:     sameLevel(evaluateTestMultiMintTx, lang.LanguageVersionV3),
+			failLog:   "fail-",
+			succeeded: []PlutusRedeemerEvaluation{{Key: mint0, Logs: []string{"ok"}}},
+		},
+		{
+			name:      "V4 mint failure after a V4 mint at the same level",
+			build:     sameLevel(evaluateTestMultiMintTx, lang.LanguageVersionV4),
+			failLog:   "fail-",
+			succeeded: []PlutusRedeemerEvaluation{{Key: mint0, Logs: []string{"ok"}}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tx, ls := tc.build(t)
+			results, err := EvaluatePlutusScripts(
+				tx, ls, dijkstraGuardTestPParams(), evaluateTestBudget,
+			)
+			var levelErr PlutusScriptLevelFailedError
+			require.ErrorAs(t, err, &levelErr)
+			require.Equal(t, tc.subTx, levelErr.SubTransactionIndex)
+			var scriptErr conway.PlutusScriptFailedError
+			require.ErrorAs(t, err, &scriptErr)
+			require.Len(t, scriptErr.Logs, 1)
+			require.Contains(t, scriptErr.Logs[0], tc.failLog)
+			require.Len(t, results, len(tc.succeeded))
+			for idx, want := range tc.succeeded {
+				got := results[idx]
+				require.Equal(t, want.SubTransactionIndex, got.SubTransactionIndex)
+				require.Equal(t, want.Logs, got.Logs)
+				require.NotZero(t, got.ExUnits.Steps)
+				if want.Key != (common.RedeemerKey{}) {
+					require.Equal(t, want.Key, got.Key)
+				}
+			}
 		})
 	}
 }

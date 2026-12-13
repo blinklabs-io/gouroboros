@@ -38,8 +38,10 @@ type PlutusRedeemerEvaluation struct {
 // EvaluatePlutusScripts runs the Plutus script of every redeemer at every
 // level of tx, with budget as each script's execution limit, and returns the
 // execution units and trace messages of each one. A script failure is
-// returned as a conway.PlutusScriptFailedError carrying the messages traced
-// before it.
+// returned as a PlutusScriptLevelFailedError naming the failing level and
+// wrapping a conway.PlutusScriptFailedError that carries the messages traced
+// before it; the results of the scripts that succeeded before it are returned
+// with it. Evaluation stops at the first failure.
 //
 // It applies the structural checks and runs the scripts exactly as
 // UtxoValidatePlutusScripts does, except that the declared units and the
@@ -72,11 +74,10 @@ func EvaluatePlutusScripts(
 	return evaluateDijkstraPlutusLevels(levels, available, ls, params, &budget)
 }
 
-// evaluateDijkstraPlutusLevels runs every level's Plutus redeemers: V1-V3
-// redeemers other than guards through the Conway rule, top-level V1-V3
-// guards with guarding redeemers omitted from TxInfo, and V4 redeemers with
-// the Dijkstra V4 context. A nil budget limits each script to its declared
-// units.
+// evaluateDijkstraPlutusLevels runs every level's Plutus redeemers. On a
+// script failure it returns the results of the scripts that succeeded and a
+// PlutusScriptLevelFailedError; on any other error it returns no results. A
+// nil budget limits each script to its declared units.
 func evaluateDijkstraPlutusLevels(
 	levels []dijkstraScriptLevel,
 	available map[common.ScriptHash]common.Script,
@@ -86,67 +87,96 @@ func evaluateDijkstraPlutusLevels(
 ) ([]PlutusRedeemerEvaluation, error) {
 	var ret []PlutusRedeemerEvaluation
 	for _, level := range levels {
-		v4Keys, err := dijkstraPlutusV4RedeemerKeys(level, available)
-		if err != nil {
-			return nil, err
-		}
-		used, err := conway.EvaluatePlutusScriptsWithLogs(
-			transactionWithoutRedeemers{
-				Transaction: transactionWithAvailablePlutusScripts{
-					Transaction: level.tx,
-					available:   available,
-				},
-				excluded: v4Keys,
-				guarding: true,
-			},
+		used, err := evaluateDijkstraPlutusLevel(
+			level,
+			available,
 			ls,
 			pp,
 			budget,
 		)
 		if err != nil {
-			return nil, err
-		}
-		if level.subTxIndex == nil {
-			guards, err := validateGuardingPlutusScripts(
-				level.tx,
-				ls,
-				pp,
-				available,
-				level.resolved,
-				budget,
-			)
-			if err != nil {
+			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
 				return nil, err
 			}
-			maps.Copy(used, guards)
-		}
-		v4, err := validateDijkstraPlutusV4Scripts(
-			level,
-			pp,
-			available,
-			v4Keys,
-			budget,
-		)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(used, v4)
-		wits := level.tx.Witnesses()
-		if wits == nil || wits.Redeemers() == nil {
-			continue
-		}
-		for key := range wits.Redeemers().Iter() {
-			result, ok := used[key]
-			if !ok {
-				continue
-			}
-			ret = append(ret, PlutusRedeemerEvaluation{
+			err = PlutusScriptLevelFailedError{
 				SubTransactionIndex: level.subTxIndex,
-				Key:                 key,
-				ExUnits:             result.ExUnits,
-				Logs:                result.Logs,
-			})
+				Err:                 err,
+			}
+		}
+		if wits := level.tx.Witnesses(); wits != nil && wits.Redeemers() != nil {
+			for key := range wits.Redeemers().Iter() {
+				result, ok := used[key]
+				if !ok {
+					continue
+				}
+				ret = append(ret, PlutusRedeemerEvaluation{
+					SubTransactionIndex: level.subTxIndex,
+					Key:                 key,
+					ExUnits:             result.ExUnits,
+					Logs:                result.Logs,
+				})
+			}
+		}
+		if err != nil {
+			return ret, err
 		}
 	}
 	return ret, nil
+}
+
+// evaluateDijkstraPlutusLevel runs one level's Plutus redeemers: V1-V3
+// redeemers other than guards through the Conway rule, top-level V1-V3
+// guards with guarding redeemers omitted from TxInfo, and V4 redeemers with
+// the Dijkstra V4 context. On a script failure it returns the results of the
+// level's scripts that succeeded before it.
+func evaluateDijkstraPlutusLevel(
+	level dijkstraScriptLevel,
+	available map[common.ScriptHash]common.Script,
+	ls common.LedgerState,
+	pp *conway.ConwayProtocolParameters,
+	budget *common.ExUnits,
+) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
+	v4Keys, err := dijkstraPlutusV4RedeemerKeys(level, available)
+	if err != nil {
+		return nil, err
+	}
+	used, err := conway.EvaluatePlutusScriptsWithLogs(
+		transactionWithoutRedeemers{
+			Transaction: transactionWithAvailablePlutusScripts{
+				Transaction: level.tx,
+				available:   available,
+			},
+			excluded: v4Keys,
+			guarding: true,
+		},
+		ls,
+		pp,
+		budget,
+	)
+	if err != nil {
+		return used, err
+	}
+	if level.subTxIndex == nil {
+		guards, err := validateGuardingPlutusScripts(
+			level.tx,
+			ls,
+			pp,
+			available,
+			level.resolved,
+			budget,
+		)
+		maps.Copy(used, guards)
+		if err != nil {
+			return used, err
+		}
+	}
+	v4, err := validateDijkstraPlutusV4Scripts(
+		level,
+		pp,
+		available,
+		v4Keys,
+		budget,
+	)
+	maps.Copy(used, v4)
+	return used, err
 }
