@@ -279,6 +279,13 @@ always asks for at least one ID that fits, and its reply is never empty.
 `Server.RequestTxIds` refuses a request past `MaxUnackedTxIds` before putting
 it on the wire, with `ErrProtocolViolationRequestExceeded`, in every version.
 
+`Server.RequestTxIds` acknowledges every identifier the server holds. A caller
+that processed only a prefix of a reply uses `Server.RequestTxIdsWithAck` to
+acknowledge that prefix; it refuses, before sending, an acknowledgement larger
+than the identifiers held (`ErrProtocolViolationRequestExceeded`), a blocking
+request that leaves identifiers unacknowledged, and a non-blocking request
+that leaves none (`ErrProtocolViolationInvalidMessage`).
+
 A request for transaction bodies is bounded the same way: `Server.RequestTxs`
 and the client's request handler both reject more than `MaxUnackedTxIds`
 transaction IDs. A peer may only request transactions it has left

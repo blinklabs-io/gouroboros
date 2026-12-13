@@ -59,6 +59,8 @@ The TxSubmission protocol propagates transactions between nodes. It uses a pull-
 
 A server may pipeline `RequestTxIds` (non-blocking) and `RequestTxs` behind a request the client has not answered yet, so the client can receive them while in `TxIdsNonblocking` or `Txs`. The client queues each one until the protocol returns to `Idle`, then processes it. A blocking `RequestTxIds` is never pipelined.
 
+`Server.RequestTxIds` acknowledges every identifier the server holds. `Server.RequestTxIdsWithAck` acknowledges a chosen number of the oldest outstanding identifiers instead, for a server that finished with only an oldest-first prefix of what it holds; that prefix can span several replies after an earlier partial acknowledgement, and acknowledging an identifier whose body was not fetched makes it unavailable to `RequestTxs`. A blocking request must still acknowledge everything held.
+
 ## Messages
 
 | Message | Type ID | Direction | Description |
