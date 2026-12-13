@@ -3572,7 +3572,7 @@ func validateDijkstraPlutusV4Scripts(
 			evalContext,
 		)
 		if err != nil {
-			return nil, conway.PlutusScriptFailedError{
+			return used, conway.PlutusScriptFailedError{
 				ScriptHash: purpose.ScriptHash(),
 				Tag:        key.Tag,
 				Index:      key.Index,
@@ -4001,7 +4001,7 @@ func validateGuardingPlutusScripts(
 			continue
 		}
 		if execErr != nil {
-			return nil, conway.PlutusScriptFailedError{
+			return used, conway.PlutusScriptFailedError{
 				ScriptHash: scriptHash,
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,

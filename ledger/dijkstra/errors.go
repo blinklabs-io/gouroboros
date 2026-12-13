@@ -75,6 +75,33 @@ func (e *MalformedGuardDatums) Error() string {
 	return sb.String()
 }
 
+// PlutusScriptLevelFailedError is a Plutus script failure in a Dijkstra
+// transaction, naming the level whose redeemer failed. A
+// sub-transaction and the top-level transaction can carry redeemers with the
+// same tag and index, so the redeemer key alone does not identify the script.
+type PlutusScriptLevelFailedError struct {
+	// SubTransactionIndex is the position of the sub-transaction whose script
+	// failed, or nil for the top-level transaction.
+	SubTransactionIndex *uint32
+	// Err is the failure, a conway.PlutusScriptFailedError.
+	Err error
+}
+
+func (e PlutusScriptLevelFailedError) Error() string {
+	if e.SubTransactionIndex == nil {
+		return "top-level transaction: " + e.Err.Error()
+	}
+	return fmt.Sprintf(
+		"sub-transaction %d: %v",
+		*e.SubTransactionIndex,
+		e.Err,
+	)
+}
+
+func (e PlutusScriptLevelFailedError) Unwrap() error {
+	return e.Err
+}
+
 // UnsupportedScriptInSubtransactionError reports the Dijkstra rule that
 // Plutus V1 through V3 scripts cannot be required by a subtransaction.
 type UnsupportedScriptInSubtransactionError struct {
