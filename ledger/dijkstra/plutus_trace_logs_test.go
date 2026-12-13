@@ -227,15 +227,18 @@ func TestEvaluatePlutusScriptsKeepsResultsBeforeFailure(t *testing.T) {
 	t.Parallel()
 	zero := uint32(0)
 	mint0 := common.RedeemerKey{Tag: common.RedeemerTagMint}
-	// ordered returns a succeeding and a failing script of version whose
-	// hashes sort in that order, so the succeeding one has redeemer index 0
-	// and runs first.
-	ordered := func(t *testing.T, version [3]uint32) []common.Script {
-		ok := dijkstraTraceTestPlutus(t, version, "ok", false)
+	// ordered returns a succeeding script of okVersion and a failing script
+	// of failVersion whose hashes sort in that order, so the succeeding one
+	// has redeemer index 0.
+	ordered := func(
+		t *testing.T,
+		okVersion, failVersion [3]uint32,
+	) []common.Script {
+		ok := dijkstraTraceTestPlutus(t, okVersion, "ok", false)
 		okHash := ok.Hash()
 		for i := range 64 {
 			fail := dijkstraTraceTestPlutus(
-				t, version, fmt.Sprintf("fail-%d", i), true,
+				t, failVersion, fmt.Sprintf("fail-%d", i), true,
 			)
 			failHash := fail.Hash()
 			if bytes.Compare(okHash[:], failHash[:]) < 0 {
@@ -250,7 +253,7 @@ func TestEvaluatePlutusScriptsKeepsResultsBeforeFailure(t *testing.T) {
 		version [3]uint32,
 	) func(*testing.T) (*DijkstraTransaction, common.LedgerState) {
 		return func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
-			return build(t, ordered(t, version)...),
+			return build(t, ordered(t, version, version)...),
 				mockledger.NewLedgerStateBuilder().Build()
 		}
 	}
@@ -300,16 +303,12 @@ func TestEvaluatePlutusScriptsKeepsResultsBeforeFailure(t *testing.T) {
 		{
 			name: "V4 failure after a V3 script at the same level",
 			build: func(t *testing.T) (*DijkstraTransaction, common.LedgerState) {
-				return evaluateTestMultiMintTx(
-					t,
-					dijkstraTraceTestPlutus(t, lang.LanguageVersionV3, "v3-ok", false),
-					dijkstraTraceTestPlutus(t, lang.LanguageVersionV4, "v4-fail", true),
-				), mockledger.NewLedgerStateBuilder().Build()
+				return evaluateTestMultiMintTx(t, ordered(
+					t, lang.LanguageVersionV3, lang.LanguageVersionV4,
+				)...), mockledger.NewLedgerStateBuilder().Build()
 			},
-			failLog: "v4-fail",
-			succeeded: []PlutusRedeemerEvaluation{{
-				Logs: []string{"v3-ok"},
-			}},
+			failLog:   "fail-",
+			succeeded: []PlutusRedeemerEvaluation{{Key: mint0, Logs: []string{"ok"}}},
 		},
 		{
 			name:      "V3 mint failure after a V3 mint at the same level",
@@ -344,9 +343,7 @@ func TestEvaluatePlutusScriptsKeepsResultsBeforeFailure(t *testing.T) {
 				require.Equal(t, want.SubTransactionIndex, got.SubTransactionIndex)
 				require.Equal(t, want.Logs, got.Logs)
 				require.NotZero(t, got.ExUnits.Steps)
-				if want.Key != (common.RedeemerKey{}) {
-					require.Equal(t, want.Key, got.Key)
-				}
+				require.Equal(t, want.Key, got.Key)
 			}
 		})
 	}

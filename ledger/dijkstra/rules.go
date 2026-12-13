@@ -4001,7 +4001,7 @@ func validateGuardingPlutusScripts(
 			continue
 		}
 		if execErr != nil {
-			return nil, conway.PlutusScriptFailedError{
+			return used, conway.PlutusScriptFailedError{
 				ScriptHash: scriptHash,
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,
