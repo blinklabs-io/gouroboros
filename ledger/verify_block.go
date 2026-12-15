@@ -897,11 +897,11 @@ func verifyPQVrf(
 
 func isPQVrfCertificate(vrfKey []byte, result common.VrfResult) bool {
 	key, err := pqcrypto.DecodeAs(vrfKey, pqcrypto.KindPublicKey)
-	if err != nil || key.Alg != pqcrypto.AlgLaV128 {
+	if err != nil || key.Alg != pqcrypto.AlgLaV128FS {
 		return false
 	}
 	proof, err := pqcrypto.DecodeAs(result.Proof, pqcrypto.KindVRFProof)
-	return err == nil && proof.Alg == pqcrypto.AlgLaV128 &&
+	return err == nil && proof.Alg == pqcrypto.AlgLaV128FS &&
 		len(result.Output) == pqcrypto.VRFOutputSize
 }
 

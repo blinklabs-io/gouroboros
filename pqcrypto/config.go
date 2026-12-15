@@ -82,5 +82,5 @@ func IsSignatureObject(b []byte) bool {
 // object of a signature scheme.
 func IsSignaturePublicKeyObject(b []byte) bool {
 	obj, err := DecodeAs(b, KindPublicKey)
-	return err == nil && obj.Alg != AlgLaV128
+	return err == nil && obj.Alg != AlgLaV128FS
 }

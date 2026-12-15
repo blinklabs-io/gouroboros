@@ -10,7 +10,6 @@ require (
 	github.com/cloudflare/circl v1.6.5
 	github.com/consensys/gnark-crypto v0.22.0
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/iqlusioninc/lav-go v0.0.0-20261208022653-eaf5b3ef6fde
 	github.com/jinzhu/copier v0.4.0
 	github.com/klauspost/compress v1.20.5
 	github.com/pornin/go-fn-dsa v0.3.0

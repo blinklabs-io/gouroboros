@@ -17,8 +17,7 @@ package pqcrypto
 import (
 	"fmt"
 
-	lav "github.com/iqlusioninc/lav-go"
-	"github.com/iqlusioninc/lav-go/experimental/packed"
+	"github.com/blinklabs-io/gouroboros/internal/lav"
 )
 
 // VRFSeedSize is the LaV proving key seed size, and also the size of the
@@ -32,7 +31,8 @@ const VRFOutputSize = lav.OutputSize
 // A verifier needs it to decode keys and proofs, so a network fixes the seed
 // in genesis.
 //
-// LaV's implementation here is unaudited. The output is a deterministic
+// Proofs use the vendored Lav128FS profile, whose inner challenges come from
+// the transcript. The security of Lav128FS has not been analysed. The output is a deterministic
 // function of the key and message; the proof is randomised.
 type VRFParams struct {
 	pp *lav.PublicParams
@@ -47,18 +47,18 @@ func NewVRFParams(seed [VRFSeedSize]byte) *VRFParams {
 // returns it as a versioned object.
 func (p *VRFParams) PublicKeyObject(seed [VRFSeedSize]byte) ([]byte, error) {
 	sk := p.pp.NewProvingKey(seed)
-	return Encode(AlgLaV128, KindPublicKey, sk.VerifyingKey().Bytes())
+	return Encode(AlgLaV128FS, KindPublicKey, sk.VerifyingKey().Bytes())
 }
 
 // Prove evaluates the VRF on msg. It returns the output and the proof as a
 // versioned object, using fresh randomness from crypto/rand for the proof.
 func (p *VRFParams) Prove(seed [VRFSeedSize]byte, msg []byte) ([]byte, []byte, error) {
 	sk := p.pp.NewProvingKey(seed)
-	out, proof, err := packed.Prove(sk, msg)
+	out, proof, err := sk.Prove(msg)
 	if err != nil {
 		return nil, nil, err
 	}
-	proofObj, err := Encode(AlgLaV128, KindVRFProof, proof.Bytes())
+	proofObj, err := Encode(AlgLaV128FS, KindVRFProof, proof.Bytes())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,8 +77,8 @@ func (p *VRFParams) Verify(pkObj, msg, output, proofObj []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if pk.Alg != AlgLaV128 || pr.Alg != AlgLaV128 {
-		return false, fmt.Errorf("%w: key is %s, proof is %s, want %s", ErrMalformed, pk.Alg, pr.Alg, AlgLaV128)
+	if pk.Alg != AlgLaV128FS || pr.Alg != AlgLaV128FS {
+		return false, fmt.Errorf("%w: key is %s, proof is %s, want %s", ErrMalformed, pk.Alg, pr.Alg, AlgLaV128FS)
 	}
 	vk, err := p.pp.ParseVerifyingKey(pk.Body)
 	if err != nil {
@@ -88,9 +88,9 @@ func (p *VRFParams) Verify(pkObj, msg, output, proofObj []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
-	proof, err := packed.ParseProof(pr.Body)
+	proof, err := lav.ParseProof(pr.Body)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
-	return packed.Verify(vk, msg, value, proof), nil
+	return vk.Verify(msg, value, proof), nil
 }

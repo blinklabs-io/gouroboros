@@ -177,7 +177,7 @@ func TestPQHeaderGateOnAccepts(t *testing.T) {
 	require.True(t, res.Valid)
 	require.Len(t, res.VrfOutput, pqcrypto.VRFOutputSize)
 	// The header is the size the experiment budgets for.
-	require.Greater(t, len(f.bodyCbor)+len(f.header.Signature), 25000)
+	require.Greater(t, len(f.bodyCbor)+len(f.header.Signature), 20000)
 }
 
 func TestPQHeaderGateOnRejectsClassical(t *testing.T) {

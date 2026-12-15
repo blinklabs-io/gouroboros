@@ -359,12 +359,12 @@ func validateFixedOrObjectByteString(
 
 func isLaVKeyObject(b []byte) bool {
 	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindPublicKey)
-	return err == nil && obj.Alg == pqcrypto.AlgLaV128
+	return err == nil && obj.Alg == pqcrypto.AlgLaV128FS
 }
 
 func isLaVProofObject(b []byte) bool {
 	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindVRFProof)
-	return err == nil && obj.Alg == pqcrypto.AlgLaV128
+	return err == nil && obj.Alg == pqcrypto.AlgLaV128FS
 }
 
 func isKESSignatureObject(b []byte) bool {

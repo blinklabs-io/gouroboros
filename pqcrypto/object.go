@@ -55,9 +55,11 @@ const (
 	// AlgSum6KESFNDSA512 is Sum6KES over an FN-DSA-512 leaf. Local
 	// identifier.
 	AlgSum6KESFNDSA512 AlgID = 0xF101
-	// AlgLaV128 is the LaV lattice VRF at its 128-bit parameter set, with
-	// RustCrypto's packed proof encoding. Local identifier.
-	AlgLaV128 AlgID = 0xF201
+	// AlgLaV128FS is the LaV lattice VRF at its 128-bit parameter set, with
+	// inner challenges derived from the transcript (Lav128FS v1). Local
+	// identifier. It replaces the 0xF201 identifier of an earlier prototype,
+	// which is no longer accepted.
+	AlgLaV128FS AlgID = 0xF202
 )
 
 // Kind says what an object's body holds.
@@ -112,10 +114,9 @@ var algSpecs = map[AlgID]algSpec{
 	AlgSum6KESFNDSA512: {"Sum6KES-FN-DSA-512", map[Kind]bodySize{
 		KindPublicKey: exact(32), KindSignature: exact(2780),
 	}},
-	// Packed LaV proofs vary in length; the reference proofs pack to about
-	// 16.7 KB. The bound only limits allocation: ParseProof enforces the
-	// canonical encoding.
-	AlgLaV128: {"LaV-128", map[Kind]bodySize{
+	// Lav128FS proofs vary in length, about 14 KB. The bound only limits
+	// allocation: ParseProof enforces the canonical encoding.
+	AlgLaV128FS: {"LaV-128-FS", map[Kind]bodySize{
 		KindPublicKey: exact(6144), KindVRFProof: {1, 24 * 1024},
 	}},
 }

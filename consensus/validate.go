@@ -547,7 +547,7 @@ func (v *HeaderValidator) verifyPQVRF(
 		)
 	}
 	key, err := pqcrypto.DecodeAs(input.VrfKey, pqcrypto.KindPublicKey)
-	if err != nil || key.Alg != pqcrypto.AlgLaV128 {
+	if err != nil || key.Alg != pqcrypto.AlgLaV128FS {
 		return nil, fmt.Errorf(
 			"VRF key at slot %d is not a LaV object: %w",
 			input.Slot,
@@ -882,7 +882,7 @@ func (v *HeaderValidator) validateVRFKeyRegistration(
 	if v.pq.Active() {
 		if key, err := pqcrypto.DecodeAs(
 			input.VrfKey, pqcrypto.KindPublicKey,
-		); err != nil || key.Alg != pqcrypto.AlgLaV128 {
+		); err != nil || key.Alg != pqcrypto.AlgLaV128FS {
 			return fmt.Errorf(
 				"VRF key is not a LaV object: %w", pqcrypto.ErrLegacyRejected,
 			)

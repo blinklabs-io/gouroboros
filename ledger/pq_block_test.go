@@ -187,7 +187,7 @@ func TestVerifyBlockPQGateOnAccepts(t *testing.T) {
 	t.Parallel()
 	k := pqTestKeys(t)
 	block := buildPQBlock(t, k, k.parts)
-	require.Greater(t, len(block.Header().Cbor()), 25000)
+	require.Greater(t, len(block.Header().Cbor()), 20000)
 	vrfHex, err := verifyPQBlock(block, pqVerifyConfig(k.cfg))
 	require.NoError(t, err)
 	require.Equal(t, hex.EncodeToString(k.parts.vrfOutput), vrfHex)

@@ -77,6 +77,8 @@ linters:
       - docs
       - third_party$
       - builtin$
+      - internal/lav$
+      - internal/lav/
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
@@ -92,3 +94,5 @@ formatters:
       - docs
       - third_party$
       - builtin$
+      - internal/lav$
+      - internal/lav/
