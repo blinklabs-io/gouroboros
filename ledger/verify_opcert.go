@@ -32,6 +32,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/dijkstra"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 // OpCert represents an Operational Certificate used in Cardano consensus.
@@ -57,8 +58,27 @@ func (e *OpCertError) Error() string {
 // The signature covers the raw OCertSignable representation
 // (KES vkey || issue number || KES period); see common.OpCertSignableBytes.
 func VerifyOpCertSignature(opCert *OpCert, coldVkey []byte) error {
+	return VerifyOpCertSignatureWithConfig(opCert, coldVkey, nil)
+}
+
+// VerifyOpCertSignatureWithConfig is VerifyOpCertSignature for a network with
+// the given post-quantum setting. When pq is enabled the cold verification key
+// and the cold signature must be pqcrypto objects, of any signature scheme,
+// and the KES verification key stays the raw 32 bytes. When pq is nil or
+// disabled, a pqcrypto object is rejected with pqcrypto.ErrNotEnabled.
+func VerifyOpCertSignatureWithConfig(
+	opCert *OpCert,
+	coldVkey []byte,
+	pq *pqcrypto.Config,
+) error {
 	if opCert == nil {
 		return errors.New("opcert is nil")
+	}
+	if pq.Active() {
+		return verifyOpCertSignaturePQ(opCert, coldVkey)
+	}
+	if pqcrypto.IsObject(coldVkey) || pqcrypto.IsObject(opCert.ColdSignature) {
+		return fmt.Errorf("opcert cold key: %w", pqcrypto.ErrNotEnabled)
 	}
 
 	// Validate field sizes
@@ -109,6 +129,42 @@ func VerifyOpCertSignature(opCert *OpCert, coldVkey []byte) error {
 		}
 	}
 
+	return nil
+}
+
+func verifyOpCertSignaturePQ(opCert *OpCert, coldVkey []byte) error {
+	if len(opCert.KesVkey) != kes.PublicKeySize {
+		return &OpCertError{
+			Field: "kes_vkey",
+			Message: fmt.Sprintf(
+				"must be %d bytes, got %d",
+				kes.PublicKeySize,
+				len(opCert.KesVkey),
+			),
+		}
+	}
+	if !pqcrypto.IsSignaturePublicKeyObject(coldVkey) ||
+		!pqcrypto.IsSignatureObject(opCert.ColdSignature) {
+		return fmt.Errorf(
+			"opcert cold key is not a post-quantum object: %w",
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	signable := common.OpCertSignableBytes(
+		opCert.KesVkey,
+		opCert.IssueNumber,
+		opCert.KesPeriod,
+	)
+	ok, err := pqcrypto.VerifyObject(coldVkey, signable, opCert.ColdSignature)
+	if err != nil {
+		return &OpCertError{Field: "cold_signature", Message: err.Error()}
+	}
+	if !ok {
+		return &OpCertError{
+			Field:   "cold_signature",
+			Message: "signature verification failed",
+		}
+	}
 	return nil
 }
 
@@ -356,4 +412,42 @@ func CreateOpCert(
 		KesPeriod:     kesPeriod,
 		ColdSignature: signature,
 	}, nil
+}
+
+// CreateOpCertPQ creates an operational certificate whose cold signature is a
+// pqcrypto object, for a network with post-quantum cryptography enabled. It
+// returns the certificate and the cold verification key object, which is the
+// header's issuer key. The KES verification key stays the raw 32 bytes.
+func CreateOpCertPQ(
+	kesVkey []byte,
+	issueNumber uint64,
+	kesPeriod uint64,
+	alg pqcrypto.AlgID,
+	coldSeed []byte,
+) (*OpCert, []byte, error) {
+	if len(kesVkey) != kes.PublicKeySize {
+		return nil, nil, fmt.Errorf(
+			"kesVkey must be %d bytes, got %d",
+			kes.PublicKeySize,
+			len(kesVkey),
+		)
+	}
+	coldVkey, err := pqcrypto.PublicKeyObject(alg, coldSeed)
+	if err != nil {
+		return nil, nil, err
+	}
+	signature, err := pqcrypto.SignObject(
+		alg,
+		coldSeed,
+		common.OpCertSignableBytes(kesVkey, issueNumber, kesPeriod),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &OpCert{
+		KesVkey:       kesVkey,
+		IssueNumber:   issueNumber,
+		KesPeriod:     kesPeriod,
+		ColdSignature: signature,
+	}, coldVkey, nil
 }

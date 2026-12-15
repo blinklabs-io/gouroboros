@@ -21,6 +21,7 @@ import (
 	"math/big"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -107,6 +108,11 @@ type VerifyConfig struct {
 	// This is for callers that need to distinguish a representable block from
 	// a validation failure before applying their own validation.
 	SkipHeaderValidation bool
+	// PQ is the network's post-quantum setting. When it is enabled, block
+	// and transaction validation accept only pqcrypto objects and reject
+	// classical Ed25519, Byron bootstrap, Ed25519 KES and ECVRF values.
+	// When it is nil or disabled, a pqcrypto object is rejected.
+	PQ *pqcrypto.Config
 	// SkipBodyHashValidation disables block body integrity verification in
 	// VerifyBlock(), including the signed body size and body hash checks. When
 	// false (default), full block CBOR must be available for validation. Useful

@@ -21,6 +21,7 @@ import (
 	"math/bits"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 // ConsensusMode represents the consensus protocol variant.
@@ -252,6 +253,29 @@ func (e *LeaderEligibility) CheckVRFOutput(output []byte) (bool, error) {
 	} else {
 		natural.SetBytes(output)
 	}
+	return e.CheckCertifiedNatural(&natural)
+}
+
+// CheckLaVOutput evaluates exactly 128 raw LaV VRF output bytes. It applies
+// the CPraos rule to the larger output: the 256-bit natural is
+// BLAKE2b-256("L" || output). TPraos has no LaV form. This method does not
+// verify a VRF proof.
+func (e *LeaderEligibility) CheckLaVOutput(output []byte) (bool, error) {
+	if err := e.initialized(); err != nil {
+		return false, err
+	}
+	if e.state.mode != ConsensusModeCPraos {
+		return false, errors.New("LaV VRF output requires CPraos")
+	}
+	if len(output) != pqcrypto.VRFOutputSize {
+		return false, fmt.Errorf(
+			"LaV VRF output: expected %d bytes, got %d",
+			pqcrypto.VRFOutputSize,
+			len(output),
+		)
+	}
+	var natural big.Int
+	natural.SetBytes(VrfLeaderValue(output))
 	return e.CheckCertifiedNatural(&natural)
 }
 

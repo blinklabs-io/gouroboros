@@ -29,6 +29,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
@@ -657,7 +658,7 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	if _, err := cbor.Decode(top[1], &signature); err != nil {
 		return err
 	}
-	if len(signature) != kesSignatureSize {
+	if len(signature) != kesSignatureSize && !isPQKESSignature(signature) {
 		return fmt.Errorf(
 			"header body signature must be %d bytes, got %d",
 			kesSignatureSize,
@@ -670,6 +671,11 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	h.SetCbor(wireCbor)
 	h.ShareWithinCbor()
 	return nil
+}
+
+func isPQKESSignature(b []byte) bool {
+	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindSignature)
+	return err == nil && obj.Alg == pqcrypto.AlgSum6KESFNDSA512
 }
 
 // validateLeiosHeaderExtension checks leios_certified is a CBOR bool and

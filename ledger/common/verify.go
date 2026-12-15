@@ -291,6 +291,16 @@ func UtxoValidateSignatures(
 	ls LedgerState,
 	pp ProtocolParameters,
 ) error {
+	if PQConfigOf(ls).Active() {
+		// Preverified results are classical; verify inline.
+		if err := ValidatePQWitnesses(tx); err != nil {
+			return err
+		}
+		return ValidateInputVKeyWitnesses(tx, ls)
+	}
+	if err := rejectPQWitnesses(tx); err != nil {
+		return err
+	}
 	_, byron := tx.(ByronVKeyWitnessVerifier)
 	if cached, ok := ls.(*cachedLedgerState); ok &&
 		!byron &&

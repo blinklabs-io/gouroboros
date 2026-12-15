@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 // VRFSigner produces VRF proofs for leader election
@@ -78,6 +79,11 @@ type NetworkConfig struct {
 	EpochLength       uint64            `json:"epochLength"`
 	SlotsPerKESPeriod uint64            `json:"slotsPerKESPeriod"`
 	MaxKESEvolutions  uint64            `json:"maxKESEvolutions"`
+	// PQ is the network's post-quantum setting, supplied by the consumer
+	// rather than read from Shelley genesis. When it is enabled, header
+	// validation accepts only pqcrypto objects; when it is nil or disabled,
+	// header validation rejects them.
+	PQ *pqcrypto.Config `json:"-"`
 }
 
 // ActiveSlotCoeffRat returns the active slot coefficient as a *big.Rat.

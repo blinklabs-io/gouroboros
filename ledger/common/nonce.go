@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 const (
@@ -104,19 +105,23 @@ func NonceFromTPraosVRF(output []byte) (Nonce, error) {
 }
 
 // NonceFromPraosVRF derives a nonce contribution from the raw 64-byte unified
-// VRF output used from Babbage onward. It implements
+// VRF output used from Babbage onward, or the 128-byte LaV output of a
+// post-quantum network. It implements
 // Cardano.Protocol.Praos.VRF.vrfNonceValue: H(H("N" || output)), with
 // Blake2b-256 for both hashes.
 func NonceFromPraosVRF(output []byte) (Nonce, error) {
-	if len(output) != 64 {
+	if len(output) != 64 && len(output) != pqcrypto.VRFOutputSize {
 		return Nonce{}, fmt.Errorf(
-			"invalid Praos VRF output length: %d, expected 64", len(output),
+			"invalid Praos VRF output length: %d, expected 64 or %d",
+			len(output), pqcrypto.VRFOutputSize,
 		)
 	}
-	var input [65]byte
-	input[0] = 'N'
-	copy(input[1:], output)
-	rangeExtended := Blake2b256Hash(input[:])
+	// The 128-byte LaV output of a post-quantum network takes the same
+	// range extension as the 64-byte ECVRF output.
+	input := make([]byte, 0, 1+len(output))
+	input = append(input, 'N')
+	input = append(input, output...)
+	rangeExtended := Blake2b256Hash(input)
 	return Nonce{
 		Type: NonceTypeNonce, Value: Blake2b256Hash(rangeExtended[:]),
 	}, nil

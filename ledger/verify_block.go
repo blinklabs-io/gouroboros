@@ -37,6 +37,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/leios"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/gouroboros/vrf"
 )
 
@@ -695,11 +696,11 @@ func extractHeaderFields(
 	case *alonzo.AlonzoBlockHeader:
 		return h.Body.IssuerVkey[:], h.Body.VrfKey, nil
 	case *babbage.BabbageBlockHeader:
-		return h.Body.IssuerVkey[:], h.Body.VrfKey, nil
+		return h.Body.IssuerVkeyBytes(), h.Body.VrfKey, nil
 	case *conway.ConwayBlockHeader:
-		return h.Body.IssuerVkey[:], h.Body.VrfKey, nil
+		return h.Body.IssuerVkeyBytes(), h.Body.VrfKey, nil
 	case *dijkstra.DijkstraBlockHeader:
-		return h.Body.IssuerVkey[:], h.Body.VrfKey, nil
+		return h.Body.IssuerVkeyBytes(), h.Body.VrfKey, nil
 	default:
 		return nil, nil, common.NewValidationError(
 			common.ValidationErrorTypeProtocol,
@@ -869,6 +870,39 @@ func sumBlockExUnits(txs []common.Transaction) (common.ExUnits, error) {
 		}
 	}
 	return common.ExUnits{Memory: totalMemory, Steps: totalSteps}, nil
+}
+
+// verifyPQVrf verifies a LaV certificate against the key object. A TPraos
+// header, which also carries an ECVRF nonce certificate, is rejected.
+func verifyPQVrf(
+	cfg *pqcrypto.Config,
+	isTPraos bool,
+	vrfKey []byte,
+	result common.VrfResult,
+	msg []byte,
+) (bool, error) {
+	if isTPraos {
+		return false, fmt.Errorf(
+			"TPraos header: %w", pqcrypto.ErrLegacyRejected,
+		)
+	}
+	if !isPQVrfCertificate(vrfKey, result) {
+		return false, fmt.Errorf(
+			"VRF certificate is not a LaV object: %w",
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	return cfg.VRFParams().Verify(vrfKey, msg, result.Output, result.Proof)
+}
+
+func isPQVrfCertificate(vrfKey []byte, result common.VrfResult) bool {
+	key, err := pqcrypto.DecodeAs(vrfKey, pqcrypto.KindPublicKey)
+	if err != nil || key.Alg != pqcrypto.AlgLaV128 {
+		return false
+	}
+	proof, err := pqcrypto.DecodeAs(result.Proof, pqcrypto.KindVRFProof)
+	return err == nil && proof.Alg == pqcrypto.AlgLaV128 &&
+		len(result.Output) == pqcrypto.VRFOutputSize
 }
 
 func verifyNonceVrf(
@@ -1124,12 +1158,27 @@ func verifyBlock(
 			err,
 		)
 	}
-	vrfValid, err = vrf.Verify(
-		vrfKey,
-		vrfResult.Proof,
-		vrfResult.Output,
-		vrfMsg,
-	)
+	if config.PQ.Active() {
+		vrfValid, err = verifyPQVrf(
+			config.PQ, isTPraos, vrfKey, vrfResult, vrfMsg,
+		)
+	} else {
+		if pqcrypto.IsObject(vrfKey) || pqcrypto.IsObject(vrfResult.Proof) ||
+			len(vrfResult.Output) == pqcrypto.VRFOutputSize {
+			return false, "", 0, 0, common.NewValidationError(
+				common.ValidationErrorTypeVRF,
+				"post-quantum VRF rejected: not enabled on this network",
+				map[string]any{"slot": slot, "block_number": blockNo},
+				pqcrypto.ErrNotEnabled,
+			)
+		}
+		vrfValid, err = vrf.Verify(
+			vrfKey,
+			vrfResult.Proof,
+			vrfResult.Output,
+			vrfMsg,
+		)
+	}
 	if err != nil {
 		return false, "", 0, 0, common.NewValidationError(
 			common.ValidationErrorTypeVRF,
@@ -1239,7 +1288,9 @@ func verifyBlock(
 		if err != nil {
 			return false, "", 0, 0, err
 		}
-		if err := VerifyOpCertSignature(opCert, issuerVkey); err != nil {
+		if err := VerifyOpCertSignatureWithConfig(
+			opCert, issuerVkey, config.PQ,
+		); err != nil {
 			return false, "", 0, 0, common.NewValidationError(
 				common.ValidationErrorTypeOpCert,
 				"operational certificate cold signature invalid",
@@ -1301,13 +1352,14 @@ func verifyBlock(
 		}
 	}
 
-	kesValid, err = VerifyKesComponents(
+	kesValid, err = VerifyKesComponentsWithConfig(
 		bodyCbor,
 		signature,
 		hotVkey,
 		kesPeriod,
 		slot,
 		slotsPerKesPeriod,
+		config.PQ,
 	)
 	if err != nil {
 		return false, "", 0, 0, common.NewValidationError(
@@ -1917,7 +1969,7 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		if idx, err := verifyBlockTransactions(
 			block.Transactions(),
 			txSlot,
-			config.LedgerState,
+			common.WithPQConfig(config.LedgerState, config.PQ),
 			config.ProtocolParameters,
 			validationRules,
 		); err != nil {

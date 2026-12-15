@@ -15,7 +15,11 @@
 package common
 
 import (
+	"crypto/ed25519"
+	"fmt"
+
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 type VkeyWitness struct {
@@ -25,9 +29,28 @@ type VkeyWitness struct {
 }
 
 func (w *VkeyWitness) UnmarshalCBOR(data []byte) error {
-	fields, err := decodeByteStringArray(data, []int{32, 64}, "vkey witness")
+	// Decoding is context-free: each field is either the legacy Ed25519
+	// length or a well-formed pqcrypto object. Whether a network accepts
+	// the object is decided during validation.
+	fields, err := decodeByteStringArray(data, []int{-1, -1}, "vkey witness")
 	if err != nil {
 		return err
+	}
+	if len(fields[0]) != ed25519.PublicKeySize &&
+		!pqcrypto.IsSignaturePublicKeyObject(fields[0]) {
+		return fmt.Errorf(
+			"vkey witness vkey must be %d bytes or a post-quantum key object, got %d bytes",
+			ed25519.PublicKeySize,
+			len(fields[0]),
+		)
+	}
+	if len(fields[1]) != ed25519.SignatureSize &&
+		!pqcrypto.IsSignatureObject(fields[1]) {
+		return fmt.Errorf(
+			"vkey witness signature must be %d bytes or a post-quantum signature object, got %d bytes",
+			ed25519.SignatureSize,
+			len(fields[1]),
+		)
 	}
 	*w = VkeyWitness{Vkey: fields[0], Signature: fields[1]}
 	return nil

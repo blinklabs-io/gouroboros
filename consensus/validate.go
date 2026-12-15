@@ -24,6 +24,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/internal/ed25519strict"
 	"github.com/blinklabs-io/gouroboros/kes"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/gouroboros/vrf"
 )
 
@@ -34,6 +35,7 @@ type HeaderValidator struct {
 	activeSlotCoeff   *big.Rat
 	mode              ConsensusMode
 	tachys            *TachysLeaderSelector
+	pq                *pqcrypto.Config
 }
 
 // NewTachysHeaderValidator creates a CPraos-format header validator using a
@@ -71,6 +73,7 @@ func NewHeaderValidatorWithMode(
 		maxKESEvolutions:  config.MaxKESEvolutions,
 		activeSlotCoeff:   config.ActiveSlotCoeffRat(),
 		mode:              mode,
+		pq:                config.PQ,
 	}
 }
 
@@ -501,6 +504,17 @@ func (v *HeaderValidator) verifyCertifiedVRF(
 func (v *HeaderValidator) validateVRFProof(
 	input *ValidateHeaderInput,
 ) ([]byte, error) {
+	if v.pq.Active() {
+		return v.verifyPQVRF(input)
+	}
+	if pqcrypto.IsObject(input.VrfKey) || pqcrypto.IsObject(input.VrfProof) ||
+		len(input.VrfOutput) == pqcrypto.VRFOutputSize {
+		return nil, fmt.Errorf(
+			"VRF certificate at slot %d: %w",
+			input.Slot,
+			pqcrypto.ErrNotEnabled,
+		)
+	}
 	return v.verifyCertifiedVRF(
 		input.Slot,
 		input.EpochNonce,
@@ -511,6 +525,61 @@ func (v *HeaderValidator) validateVRFProof(
 		false,
 		"",
 	)
+}
+
+// verifyPQVRF verifies the leader VRF certificate on a network that has
+// enabled post-quantum cryptography: a LaV key object, a 128-byte output and
+// a LaV proof object over the same CPraos input an ECVRF header signs.
+func (v *HeaderValidator) verifyPQVRF(
+	input *ValidateHeaderInput,
+) ([]byte, error) {
+	if v.mode != ConsensusModeCPraos {
+		return nil, fmt.Errorf(
+			"TPraos header at slot %d: %w",
+			input.Slot,
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	if len(input.EpochNonce) != 32 {
+		return nil, fmt.Errorf(
+			"epoch nonce must be 32 bytes, got %d",
+			len(input.EpochNonce),
+		)
+	}
+	key, err := pqcrypto.DecodeAs(input.VrfKey, pqcrypto.KindPublicKey)
+	if err != nil || key.Alg != pqcrypto.AlgLaV128 {
+		return nil, fmt.Errorf(
+			"VRF key at slot %d is not a LaV object: %w",
+			input.Slot,
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	nonce, err := epochNonceFromBytes(input.EpochNonce)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"invalid VRF input parameters at slot %d: %w", input.Slot, err,
+		)
+	}
+	vrfInput, err := vrf.MkInputVrfFromNonce(input.Slot, nonce)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"invalid VRF input parameters at slot %d: %w", input.Slot, err,
+		)
+	}
+	valid, err := v.pq.VRFParams().Verify(
+		input.VrfKey, vrfInput, input.VrfOutput, input.VrfProof,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"VRF verification failed at slot %d: %w", input.Slot, err,
+		)
+	}
+	if !valid {
+		return nil, fmt.Errorf(
+			"VRF proof verification returned false at slot %d", input.Slot,
+		)
+	}
+	return input.VrfOutput, nil
 }
 
 // validateNonceVRFProof verifies the TPraos-only nonce VRF proof
@@ -585,7 +654,12 @@ func (v *HeaderValidator) validateLeadership(
 	if err != nil {
 		return err
 	}
-	eligible, err := evaluator.CheckVRFOutput(vrfOutput)
+	var eligible bool
+	if v.pq.Active() {
+		eligible, err = evaluator.CheckLaVOutput(vrfOutput)
+	} else {
+		eligible, err = evaluator.CheckVRFOutput(vrfOutput)
+	}
 	if err != nil {
 		return err
 	}
@@ -642,7 +716,18 @@ func (v *HeaderValidator) validateKESSignature(
 		return errors.New("header body CBOR is required for KES verification")
 	}
 
-	if len(input.KesSignature) != kes.CardanoKesSignatureSize {
+	if v.pq.Active() {
+		if obj, err := pqcrypto.DecodeAs(
+			input.KesSignature, pqcrypto.KindSignature,
+		); err != nil || obj.Alg != pqcrypto.AlgSum6KESFNDSA512 {
+			return fmt.Errorf(
+				"KES signature is not a Sum6KES-FN-DSA-512 object: %w",
+				pqcrypto.ErrLegacyRejected,
+			)
+		}
+	} else if pqcrypto.IsObject(input.KesSignature) {
+		return fmt.Errorf("KES signature: %w", pqcrypto.ErrNotEnabled)
+	} else if len(input.KesSignature) != kes.CardanoKesSignatureSize {
 		return fmt.Errorf(
 			"invalid KES signature size: expected %d, got %d",
 			kes.CardanoKesSignatureSize,
@@ -669,12 +754,26 @@ func (v *HeaderValidator) validateKESSignature(
 	}
 
 	// Verify KES signature
-	valid := kes.VerifySignedKES(
-		input.OpCertHotVkey,
-		evolutionPeriod,
-		input.HeaderBodyCbor,
-		input.KesSignature,
-	)
+	var valid bool
+	if v.pq.Active() {
+		var err error
+		valid, err = pqcrypto.KESVerifyObject(
+			input.OpCertHotVkey,
+			evolutionPeriod,
+			input.HeaderBodyCbor,
+			input.KesSignature,
+		)
+		if err != nil {
+			return fmt.Errorf("KES signature at slot %d: %w", input.Slot, err)
+		}
+	} else {
+		valid = kes.VerifySignedKES(
+			input.OpCertHotVkey,
+			evolutionPeriod,
+			input.HeaderBodyCbor,
+			input.KesSignature,
+		)
+	}
 
 	if !valid {
 		return fmt.Errorf(
@@ -694,6 +793,14 @@ func (v *HeaderValidator) validateOpCertSignature(
 	// IssuerVkey is required for OpCert validation
 	if len(input.IssuerVkey) == 0 {
 		return errors.New("IssuerVkey is required for OpCert validation")
+	}
+
+	if v.pq.Active() {
+		return v.validateOpCertSignaturePQ(input)
+	}
+	if pqcrypto.IsObject(input.IssuerVkey) ||
+		pqcrypto.IsObject(input.OpCertSignature) {
+		return fmt.Errorf("OpCert cold key: %w", pqcrypto.ErrNotEnabled)
 	}
 
 	if len(input.IssuerVkey) != ed25519.PublicKeySize {
@@ -733,6 +840,35 @@ func (v *HeaderValidator) validateOpCertSignature(
 	return nil
 }
 
+// validateOpCertSignaturePQ verifies the operational certificate under a cold
+// key and signature that are pqcrypto objects of any signature scheme.
+func (v *HeaderValidator) validateOpCertSignaturePQ(
+	input *ValidateHeaderInput,
+) error {
+	if !pqcrypto.IsSignaturePublicKeyObject(input.IssuerVkey) ||
+		!pqcrypto.IsSignatureObject(input.OpCertSignature) {
+		return fmt.Errorf(
+			"OpCert cold key is not a post-quantum object: %w",
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	opCertBody := common.OpCertSignableBytes(
+		input.OpCertHotVkey,
+		input.OpCertSequenceNumber,
+		input.OpCertKesPeriod,
+	)
+	valid, err := pqcrypto.VerifyObject(
+		input.IssuerVkey, opCertBody, input.OpCertSignature,
+	)
+	if err != nil {
+		return fmt.Errorf("OpCert signature verification failed: %w", err)
+	}
+	if !valid {
+		return errors.New("OpCert signature verification failed")
+	}
+	return nil
+}
+
 // validateVRFKeyRegistration verifies the VRF key matches the pool's registered key hash.
 func (v *HeaderValidator) validateVRFKeyRegistration(
 	input *ValidateHeaderInput,
@@ -743,7 +879,15 @@ func (v *HeaderValidator) validateVRFKeyRegistration(
 		)
 	}
 
-	if len(input.VrfKey) != vrf.PublicKeySize {
+	if v.pq.Active() {
+		if key, err := pqcrypto.DecodeAs(
+			input.VrfKey, pqcrypto.KindPublicKey,
+		); err != nil || key.Alg != pqcrypto.AlgLaV128 {
+			return fmt.Errorf(
+				"VRF key is not a LaV object: %w", pqcrypto.ErrLegacyRejected,
+			)
+		}
+	} else if len(input.VrfKey) != vrf.PublicKeySize {
 		return fmt.Errorf(
 			"invalid VRF key size for registration check: expected %d, got %d",
 			vrf.PublicKeySize,

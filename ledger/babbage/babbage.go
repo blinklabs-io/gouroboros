@@ -26,6 +26,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
@@ -306,6 +307,69 @@ type BabbageBlockHeaderBody struct {
 	BlockBodyHash common.Blake2b256
 	OpCert        BabbageOpCert
 	ProtoVersion  BabbageProtoVersion
+	// IssuerVkeyObject holds the issuer verification key when the wire value
+	// is a post-quantum object, which does not fit IssuerVkey. IssuerVkey
+	// then holds the Blake2b-256 digest of the object, an identity usable for
+	// comparison but not a key and not the input to the pool ID hash. Read
+	// the key through IssuerVkeyBytes.
+	IssuerVkeyObject []byte
+}
+
+// IssuerVkeyBytes returns the issuer verification key as it appears on the
+// wire: the post-quantum object when there is one, otherwise the 32-byte
+// Ed25519 key. The pool ID is the Blake2b-224 hash of these bytes.
+func (b *BabbageBlockHeaderBody) IssuerVkeyBytes() []byte {
+	if b.IssuerVkeyObject != nil {
+		return b.IssuerVkeyObject
+	}
+	return b.IssuerVkey[:]
+}
+
+// validateFixedOrObjectByteString validates a definite byte string that is
+// either exactly expected bytes or a well-formed post-quantum object accepted
+// by isObject. Decoding is context-free; whether a network accepts the object
+// form is decided during validation.
+func validateFixedOrObjectByteString(
+	data []byte,
+	expected int,
+	name string,
+	isObject func([]byte) bool,
+) error {
+	if err := validateFixedLengthByteString(data, expected, name); err == nil {
+		return nil
+	}
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != cbor.CborTypeByteString ||
+		data[0]&0x1f == 0x1f {
+		return fmt.Errorf("%s must be a definite-length CBOR byte string", name)
+	}
+	var decoded []byte
+	if _, err := cbor.Decode(data, &decoded); err != nil {
+		return fmt.Errorf("decode %s: %w", name, err)
+	}
+	if !isObject(decoded) {
+		return fmt.Errorf(
+			"%s must be %d bytes or a post-quantum object, got %d bytes",
+			name,
+			expected,
+			len(decoded),
+		)
+	}
+	return nil
+}
+
+func isLaVKeyObject(b []byte) bool {
+	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindPublicKey)
+	return err == nil && obj.Alg == pqcrypto.AlgLaV128
+}
+
+func isLaVProofObject(b []byte) bool {
+	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindVRFProof)
+	return err == nil && obj.Alg == pqcrypto.AlgLaV128
+}
+
+func isKESSignatureObject(b []byte) bool {
+	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindSignature)
+	return err == nil && obj.Alg == pqcrypto.AlgSum6KESFNDSA512
 }
 
 func validateFixedLengthByteString(
@@ -334,18 +398,49 @@ func validateFixedLengthByteString(
 	return nil
 }
 
-type babbageBlockHeaderBodyWire struct {
+type babbageBlockHeaderBodyEncode struct {
 	cbor.StructAsArray
 	BlockNumber   uint64
 	Slot          uint64
-	PrevHash      cbor.RawMessage
-	IssuerVkey    common.IssuerVkey
+	PrevHash      common.Blake2b256
+	IssuerVkey    []byte
 	VrfKey        []byte
 	VrfResult     common.VrfResult
 	BlockBodySize uint64
 	BlockBodyHash common.Blake2b256
 	OpCert        BabbageOpCert
 	ProtoVersion  BabbageProtoVersion
+}
+
+type babbageBlockHeaderBodyWire struct {
+	cbor.StructAsArray
+	BlockNumber   uint64
+	Slot          uint64
+	PrevHash      cbor.RawMessage
+	IssuerVkey    []byte
+	VrfKey        []byte
+	VrfResult     common.VrfResult
+	BlockBodySize uint64
+	BlockBodyHash common.Blake2b256
+	OpCert        BabbageOpCert
+	ProtoVersion  BabbageProtoVersion
+}
+
+// MarshalCBOR encodes the body's fields, taking the issuer verification key
+// from IssuerVkeyBytes so a post-quantum issuer key is written as its object.
+func (b BabbageBlockHeaderBody) MarshalCBOR() ([]byte, error) {
+	return cbor.Encode(&babbageBlockHeaderBodyEncode{
+		BlockNumber:   b.BlockNumber,
+		Slot:          b.Slot,
+		PrevHash:      b.PrevHash,
+		IssuerVkey:    b.IssuerVkeyBytes(),
+		VrfKey:        b.VrfKey,
+		VrfResult:     b.VrfResult,
+		BlockBodySize: b.BlockBodySize,
+		BlockBodyHash: b.BlockBodyHash,
+		OpCert:        b.OpCert,
+		ProtoVersion:  b.ProtoVersion,
+	})
 }
 
 func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
@@ -372,7 +467,10 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
 		return err
 	}
-	if err := validateFixedLengthByteString(raw.VrfKey, 32, "VRF verification key"); err != nil {
+	if err := validateFixedOrObjectByteString(raw.IssuerVkey, 32, "issuer verification key", pqcrypto.IsSignaturePublicKeyObject); err != nil {
+		return err
+	}
+	if err := validateFixedOrObjectByteString(raw.VrfKey, 32, "VRF verification key", isLaVKeyObject); err != nil {
 		return err
 	}
 	if err := common.ValidateDefiniteCBORArrayLength(
@@ -391,7 +489,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("decode VRF result: %w", err)
 	}
 	// Cardano ledger decoding preserves this length; consensus verifies it.
-	if err := validateFixedLengthByteString(vrfResult.Proof, 80, "VRF proof"); err != nil {
+	if err := validateFixedOrObjectByteString(vrfResult.Proof, 80, "VRF proof", isLaVProofObject); err != nil {
 		return err
 	}
 	var opCert struct {
@@ -407,7 +505,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if err := validateFixedLengthByteString(opCert.HotVkey, 32, "operational certificate hot key"); err != nil {
 		return err
 	}
-	if err := validateFixedLengthByteString(opCert.Signature, 64, "operational certificate signature"); err != nil {
+	if err := validateFixedOrObjectByteString(opCert.Signature, 64, "operational certificate signature", pqcrypto.IsSignatureObject); err != nil {
 		return err
 	}
 	var tmp babbageBlockHeaderBodyWire
@@ -417,13 +515,13 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if tmp.ProtoVersion.Major > uint64(1<<32-1) {
 		return errors.New("protocol version major exceeds uint32 maximum")
 	}
-	if len(tmp.VrfKey) != 32 {
+	if len(tmp.VrfKey) != 32 && !isLaVKeyObject(tmp.VrfKey) {
 		return fmt.Errorf(
 			"vrf verification key must be 32 bytes, got %d",
 			len(tmp.VrfKey),
 		)
 	}
-	if len(tmp.VrfResult.Proof) != 80 {
+	if len(tmp.VrfResult.Proof) != 80 && !isLaVProofObject(tmp.VrfResult.Proof) {
 		return fmt.Errorf(
 			"vrf proof must be 80 bytes, got %d",
 			len(tmp.VrfResult.Proof),
@@ -438,7 +536,8 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			len(tmp.OpCert.HotVkey),
 		)
 	}
-	if len(tmp.OpCert.Signature) != 64 {
+	if len(tmp.OpCert.Signature) != 64 &&
+		!pqcrypto.IsSignatureObject(tmp.OpCert.Signature) {
 		return fmt.Errorf(
 			"operational certificate signature must be 64 bytes, got %d",
 			len(tmp.OpCert.Signature),
@@ -455,17 +554,26 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			return fmt.Errorf("decode previous hash: %w", err)
 		}
 	}
+	var issuerVkey common.IssuerVkey
+	var issuerVkeyObject []byte
+	if len(tmp.IssuerVkey) == len(issuerVkey) {
+		copy(issuerVkey[:], tmp.IssuerVkey)
+	} else {
+		issuerVkeyObject = tmp.IssuerVkey
+		issuerVkey = common.IssuerVkey(common.Blake2b256Hash(tmp.IssuerVkey))
+	}
 	*b = BabbageBlockHeaderBody{
-		BlockNumber:   tmp.BlockNumber,
-		Slot:          tmp.Slot,
-		PrevHash:      prevHash,
-		IssuerVkey:    tmp.IssuerVkey,
-		VrfKey:        tmp.VrfKey,
-		VrfResult:     tmp.VrfResult,
-		BlockBodySize: tmp.BlockBodySize,
-		BlockBodyHash: tmp.BlockBodyHash,
-		OpCert:        tmp.OpCert,
-		ProtoVersion:  tmp.ProtoVersion,
+		BlockNumber:      tmp.BlockNumber,
+		Slot:             tmp.Slot,
+		PrevHash:         prevHash,
+		IssuerVkey:       issuerVkey,
+		IssuerVkeyObject: issuerVkeyObject,
+		VrfKey:           tmp.VrfKey,
+		VrfResult:        tmp.VrfResult,
+		BlockBodySize:    tmp.BlockBodySize,
+		BlockBodyHash:    tmp.BlockBodyHash,
+		OpCert:           tmp.OpCert,
+		ProtoVersion:     tmp.ProtoVersion,
 	}
 	b.SetCbor(cborData)
 	return nil
@@ -501,7 +609,7 @@ func (h *BabbageBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
 		return err
 	}
-	if err := validateFixedLengthByteString(raw.Signature, 448, "header body signature"); err != nil {
+	if err := validateFixedOrObjectByteString(raw.Signature, 448, "header body signature", isKESSignatureObject); err != nil {
 		return err
 	}
 	type tBabbageBlockHeader BabbageBlockHeader
@@ -509,7 +617,7 @@ func (h *BabbageBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return err
 	}
-	if len(tmp.Signature) != 448 {
+	if len(tmp.Signature) != 448 && !isKESSignatureObject(tmp.Signature) {
 		return fmt.Errorf(
 			"header body signature must be 448 bytes, got %d",
 			len(tmp.Signature),
@@ -529,6 +637,7 @@ func (h *BabbageBlockHeader) ShareWithinCbor() {
 	h.Body.ShareWithinParent(parent)
 	b := &h.Body
 	b.VrfKey = cbor.ViewWithin(parent, b.VrfKey)
+	b.IssuerVkeyObject = cbor.ViewWithin(parent, b.IssuerVkeyObject)
 	b.VrfResult.Output = cbor.ViewWithin(parent, b.VrfResult.Output)
 	b.VrfResult.Proof = cbor.ViewWithin(parent, b.VrfResult.Proof)
 	b.OpCert.HotVkey = cbor.ViewWithin(parent, b.OpCert.HotVkey)
@@ -540,6 +649,12 @@ func (h *BabbageBlockHeader) Hash() common.Blake2b256 {
 	return h.hash.Get(func() common.Blake2b256 {
 		return common.Blake2b256Hash(h.Cbor())
 	})
+}
+
+// IssuerVkeyBytes returns the issuer verification key as it appears on the
+// wire. See BabbageBlockHeaderBody.IssuerVkeyBytes.
+func (h *BabbageBlockHeader) IssuerVkeyBytes() []byte {
+	return h.Body.IssuerVkeyBytes()
 }
 
 func (h *BabbageBlockHeader) PrevHash() common.Blake2b256 {

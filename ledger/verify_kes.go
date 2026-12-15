@@ -32,6 +32,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/dijkstra"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 // This module inspired by https://github.com/input-output-hk/kes,
@@ -118,8 +119,35 @@ func VerifyKesComponents(
 	slot uint64,
 	slotsPerKesPeriod uint64,
 ) (bool, error) {
+	return VerifyKesComponentsWithConfig(
+		bodyCbor, signature, hotVkey, kesPeriod, slot, slotsPerKesPeriod, nil,
+	)
+}
+
+// VerifyKesComponentsWithConfig is VerifyKesComponents for a network with the
+// given post-quantum setting. When pq is enabled the signature must be a
+// Sum6KES-FN-DSA-512 object and the hot verification key stays the raw 32
+// bytes. When pq is nil or disabled, a pqcrypto object is rejected with
+// pqcrypto.ErrNotEnabled.
+func VerifyKesComponentsWithConfig(
+	bodyCbor []byte,
+	signature []byte,
+	hotVkey []byte,
+	kesPeriod uint64,
+	slot uint64,
+	slotsPerKesPeriod uint64,
+	pq *pqcrypto.Config,
+) (bool, error) {
 	if slotsPerKesPeriod == 0 {
 		return false, errors.New("slotsPerKesPeriod must be greater than 0")
+	}
+	if pq.Active() {
+		return verifyKesComponentsPQ(
+			bodyCbor, signature, hotVkey, kesPeriod, slot, slotsPerKesPeriod,
+		)
+	}
+	if pqcrypto.IsObject(signature) {
+		return false, fmt.Errorf("KES signature: %w", pqcrypto.ErrNotEnabled)
 	}
 	// Validate KES signature length
 	if len(signature) != kes.CardanoKesSignatureSize {
@@ -136,6 +164,37 @@ func VerifyKesComponents(
 	}
 	t := currentKesPeriod - kesPeriod
 	return kes.VerifySignedKES(hotVkey, t, bodyCbor, signature), nil
+}
+
+func verifyKesComponentsPQ(
+	bodyCbor []byte,
+	signature []byte,
+	hotVkey []byte,
+	kesPeriod uint64,
+	slot uint64,
+	slotsPerKesPeriod uint64,
+) (bool, error) {
+	obj, err := pqcrypto.DecodeAs(signature, pqcrypto.KindSignature)
+	if err != nil || obj.Alg != pqcrypto.AlgSum6KESFNDSA512 {
+		return false, fmt.Errorf(
+			"KES signature is not a Sum6KES-FN-DSA-512 object: %w",
+			pqcrypto.ErrLegacyRejected,
+		)
+	}
+	if len(hotVkey) != kes.PublicKeySize {
+		return false, fmt.Errorf(
+			"invalid KES hot vkey size: expected %d, got %d",
+			kes.PublicKeySize,
+			len(hotVkey),
+		)
+	}
+	currentKesPeriod := slot / slotsPerKesPeriod
+	if currentKesPeriod < kesPeriod {
+		return false, nil
+	}
+	return pqcrypto.KESVerifyObject(
+		hotVkey, currentKesPeriod-kesPeriod, bodyCbor, signature,
+	)
 }
 
 // GetHeaderBodyCbor returns re-encoded CBOR bytes of the block header body.

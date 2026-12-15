@@ -21,6 +21,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/babbage"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 // cborTypeUnsignedInt is CBOR major type 0.
@@ -198,10 +199,12 @@ func decodeDijkstraHeaderBody(
 	}
 	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
 	// only the proof.
-	if len(body.VrfResult.Output) != vrfOutputSize {
+	if len(body.VrfResult.Output) != vrfOutputSize &&
+		len(body.VrfResult.Output) != pqcrypto.VRFOutputSize {
 		return body, nil, fmt.Errorf(
-			"VRF output must be %d bytes, got %d",
+			"VRF output must be %d or %d bytes, got %d",
 			vrfOutputSize,
+			pqcrypto.VRFOutputSize,
 			len(body.VrfResult.Output),
 		)
 	}
