@@ -367,3 +367,78 @@ func TestPQHeaderDecodeRejectsMalformedObjects(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateOpCertWithConfigFollowsPQGate(t *testing.T) {
+	t.Parallel()
+	k := pqTestKeys(t)
+	pqCert := &ledger.OpCert{
+		KesVkey: k.hotVkey, ColdSignature: k.parts.opCertSig,
+	}
+	const slot, maxEvolutions = 10, 62
+
+	evolution, err := ledger.ValidateOpCertWithConfig(
+		pqCert, k.parts.issuer, slot, pqTestSlotsPerKesPeriod, maxEvolutions,
+		k.cfg,
+	)
+	require.NoError(t, err)
+	require.Zero(t, evolution)
+	for _, cfg := range []*pqcrypto.Config{nil, {}} {
+		_, err = ledger.ValidateOpCertWithConfig(
+			pqCert, k.parts.issuer, slot, pqTestSlotsPerKesPeriod,
+			maxEvolutions, cfg,
+		)
+		require.ErrorIs(t, err, pqcrypto.ErrNotEnabled)
+	}
+	_, err = ledger.ValidateOpCert(
+		pqCert, k.parts.issuer, slot, pqTestSlotsPerKesPeriod, maxEvolutions,
+	)
+	require.ErrorIs(t, err, pqcrypto.ErrNotEnabled)
+
+	edPriv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
+	edVkey := edPriv.Public().(ed25519.PublicKey)
+	legacyCert := &ledger.OpCert{
+		KesVkey: k.hotVkey,
+		ColdSignature: ed25519.Sign(
+			edPriv, common.OpCertSignableBytes(k.hotVkey, 0, 0),
+		),
+	}
+	_, err = ledger.ValidateOpCertWithConfig(
+		legacyCert, edVkey, slot, pqTestSlotsPerKesPeriod, maxEvolutions,
+		k.cfg,
+	)
+	require.ErrorIs(t, err, pqcrypto.ErrLegacyRejected)
+	_, err = ledger.ValidateOpCert(
+		legacyCert, edVkey, slot, pqTestSlotsPerKesPeriod, maxEvolutions,
+	)
+	require.NoError(t, err)
+}
+
+func TestVerifyKesWithConfigFollowsPQGate(t *testing.T) {
+	t.Parallel()
+	k := pqTestKeys(t)
+	block := buildPQBlock(t, k, k.parts)
+
+	valid, err := ledger.VerifyKesWithConfig(
+		block.Header(), pqTestSlotsPerKesPeriod, k.cfg,
+	)
+	require.NoError(t, err)
+	require.True(t, valid)
+	for _, cfg := range []*pqcrypto.Config{nil, {}} {
+		_, err = ledger.VerifyKesWithConfig(
+			block.Header(), pqTestSlotsPerKesPeriod, cfg,
+		)
+		require.ErrorIs(t, err, pqcrypto.ErrNotEnabled)
+	}
+	_, err = ledger.VerifyKes(block.Header(), pqTestSlotsPerKesPeriod)
+	require.ErrorIs(t, err, pqcrypto.ErrNotEnabled)
+
+	parts := k.parts
+	parts.kesSigner = func([]byte) []byte {
+		return make([]byte, kes.CardanoKesSignatureSize)
+	}
+	legacy := buildPQBlock(t, k, parts)
+	_, err = ledger.VerifyKesWithConfig(
+		legacy.Header(), pqTestSlotsPerKesPeriod, k.cfg,
+	)
+	require.ErrorIs(t, err, pqcrypto.ErrLegacyRejected)
+}

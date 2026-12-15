@@ -246,8 +246,25 @@ func ValidateOpCert(
 	slotsPerKesPeriod uint64,
 	maxKesEvolutions uint64,
 ) (uint64, error) {
+	return ValidateOpCertWithConfig(
+		opCert, coldVkey, currentSlot, slotsPerKesPeriod, maxKesEvolutions, nil,
+	)
+}
+
+// ValidateOpCertWithConfig is ValidateOpCert for a network with the given
+// post-quantum setting, with the cold signature checked as
+// VerifyOpCertSignatureWithConfig does: pqcrypto objects only when pq is
+// enabled, and only legacy keys otherwise.
+func ValidateOpCertWithConfig(
+	opCert *OpCert,
+	coldVkey []byte,
+	currentSlot uint64,
+	slotsPerKesPeriod uint64,
+	maxKesEvolutions uint64,
+	pq *pqcrypto.Config,
+) (uint64, error) {
 	// Verify the cold signature
-	if err := VerifyOpCertSignature(opCert, coldVkey); err != nil {
+	if err := VerifyOpCertSignatureWithConfig(opCert, coldVkey, pq); err != nil {
 		return 0, err
 	}
 

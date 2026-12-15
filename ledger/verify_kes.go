@@ -78,6 +78,17 @@ func VerifyKes(
 	header common.BlockHeader,
 	slotsPerKesPeriod uint64,
 ) (bool, error) {
+	return VerifyKesWithConfig(header, slotsPerKesPeriod, nil)
+}
+
+// VerifyKesWithConfig is VerifyKes for a network with the given post-quantum
+// setting: the signature must be a Sum6KES-FN-DSA-512 object when pq is
+// enabled, and a legacy signature otherwise.
+func VerifyKesWithConfig(
+	header common.BlockHeader,
+	slotsPerKesPeriod uint64,
+	pq *pqcrypto.Config,
+) (bool, error) {
 	// Ref: https://github.com/IntersectMBO/ouroboros-consensus/blob/de74882102236fdc4dd25aaa2552e8b3e208448c/ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Protocol/Praos.hs#L125
 	// Ref: https://github.com/IntersectMBO/cardano-ledger/blob/master/libs/cardano-protocol-tpraos/src/Cardano/Protocol/TPraos/BHeader.hs#L189
 
@@ -100,13 +111,14 @@ func VerifyKes(
 		return false, fmt.Errorf("VerifyKes: %w", err)
 	}
 
-	return VerifyKesComponents(
+	return VerifyKesComponentsWithConfig(
 		bodyCbor,
 		signature,
 		hotVkey,
 		kesPeriod,
 		header.SlotNumber(),
 		slotsPerKesPeriod,
+		pq,
 	)
 }
 
