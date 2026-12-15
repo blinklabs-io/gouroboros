@@ -185,11 +185,10 @@ func (c *Client) initProtocol() {
 	// Select base state map based on protocol mode.
 	// Default to NtC (matching ProtocolId/CBOR defaults above) so that
 	// callers who omit Mode get consistent NtC behaviour throughout.
-	baseStateMap := StateMapNtC
+	stateMap := StateMapNtC.Copy()
 	if c.protoOptions.Mode == protocol.ProtocolModeNodeToNode {
-		baseStateMap = StateMapNtN
+		stateMap = stateMapNtN(c.config != nil && c.config.PostQuantum)
 	}
-	stateMap := baseStateMap.Copy()
 	// Override timeouts from config only for NtN mode.
 	// NtC mode intentionally has no timeouts per Ouroboros spec (Table 3.9).
 	if c.protoOptions.Mode == protocol.ProtocolModeNodeToNode {

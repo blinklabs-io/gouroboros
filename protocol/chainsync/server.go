@@ -83,7 +83,7 @@ func (s *Server) initProtocol() bool {
 	// callers who omit Mode get consistent NtC behaviour throughout.
 	stateMap := StateMapNtC.Copy()
 	if s.protoOptions.Mode == protocol.ProtocolModeNodeToNode {
-		stateMap = StateMapNtN.Copy()
+		stateMap = stateMapNtN(s.config != nil && s.config.PostQuantum)
 	}
 	// Apply per-connection config overrides to the copied state map.
 	// Only override when the state already has a timeout defined —

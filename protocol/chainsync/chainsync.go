@@ -209,6 +209,10 @@ type Config struct {
 	PipelineLimit       int
 	RecvQueueSize       int
 	SkipBlockValidation bool // Skip block validation during parsing
+	// PostQuantum sizes the node-to-node ingress budget for post-quantum
+	// headers of about 27.5 KB instead of the specification's 462 KB, which
+	// fits fewer than seventeen of them and so stalls a pipelined sync.
+	PostQuantum bool
 	// ByronSlotsPerEpoch sets the non-mainnet Byron epoch length used when
 	// converting Byron headers to ChainSync points. Connections apply a non-zero
 	// value to both ChainSync and BlockFetch. Zero uses the legacy value.
@@ -241,6 +245,27 @@ const (
 	MaxPendingMessageBytes      = 462000 // NtN mux ingress buffer per spec Table 3.15 (462KB)
 	DefaultPipelineDrainTimeout = 30 * time.Second
 )
+
+// PostQuantumMaxPendingMessageBytes is the node-to-node ingress budget with
+// Config.PostQuantum set: a full pipeline of MaxPipelineLimit headers of up to
+// 32 KiB each, with the same 10% allowance as the specification's figure.
+const PostQuantumMaxPendingMessageBytes = MaxPipelineLimit * 32 * 1024 * 11 / 10
+
+// stateMapNtN returns a copy of StateMapNtN, with the ingress budget raised
+// for post-quantum headers when postQuantum is set.
+func stateMapNtN(postQuantum bool) protocol.StateMap {
+	stateMap := StateMapNtN.Copy()
+	if !postQuantum {
+		return stateMap
+	}
+	for state, entry := range stateMap {
+		if entry.PendingReceiveByteBudget > 0 {
+			entry.PendingReceiveByteBudget = PostQuantumMaxPendingMessageBytes
+			stateMap[state] = entry
+		}
+	}
+	return stateMap
+}
 
 // SmallMaxPendingMessageBytes is the node-to-node size limit of every
 // chain-sync state, which bounds each message received in it. The
@@ -487,6 +512,13 @@ func WithIdleTimeout(timeout time.Duration) ChainSyncOptionFunc {
 func WithBlockTimeout(timeout time.Duration) ChainSyncOptionFunc {
 	return func(c *Config) {
 		c.BlockTimeout = timeout
+	}
+}
+
+// WithPostQuantum sizes node-to-node ingress for post-quantum headers.
+func WithPostQuantum() ChainSyncOptionFunc {
+	return func(c *Config) {
+		c.PostQuantum = true
 	}
 }
 
