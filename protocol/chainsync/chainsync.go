@@ -210,8 +210,8 @@ type Config struct {
 	RecvQueueSize       int
 	SkipBlockValidation bool // Skip block validation during parsing
 	// PostQuantum sizes the node-to-node ingress budget for post-quantum
-	// headers of about 27.5 KB instead of the specification's 462 KB, which
-	// fits fewer than seventeen of them and so stalls a pipelined sync.
+	// headers of over 20 KB. The specification's 462 KB budget holds too few
+	// of them for a full pipeline and so stalls a pipelined sync.
 	PostQuantum bool
 	// ByronSlotsPerEpoch sets the non-mainnet Byron epoch length used when
 	// converting Byron headers to ChainSync points. Connections apply a non-zero
