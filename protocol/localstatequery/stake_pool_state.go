@@ -26,8 +26,8 @@ import (
 )
 
 // ShelleyStakePoolStateQuery is GetStakePoolState (Shelley sub-query 40): the
-// state of the registered stake pools. Nodes that implement the query answer
-// it at every node-to-client protocol version. The wire form is
+// state of the registered stake pools, added in node-to-client protocol
+// version 24. The wire form is
 //
 //	[40, poolFilter, includeDelegators]
 //

@@ -1073,8 +1073,7 @@ func (c *Client) GetPoolState(poolIds []any) (*PoolStateResult, error) {
 }
 
 // GetStakePoolState returns the state of the registered stake pools, Shelley
-// sub-query 40. The query is available at every node-to-client protocol
-// version on nodes that implement it.
+// sub-query 40, added in node-to-client protocol version 24.
 //
 // Passing no pool IDs asks about every pool. The delegators of each pool are
 // only included when includeDelegators is set, as they make up most of the
@@ -1128,7 +1127,7 @@ func (c *Client) GetStakePoolState(
 }
 
 // GetLeiosCommittee returns the Leios voting committees of the current and
-// the next epoch. Only Leios prototype nodes answer it.
+// the next epoch. The query was added in node-to-client protocol version 24.
 func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 	c.Protocol.Logger().
 		Debug("calling GetLeiosCommittee()",
@@ -1137,6 +1136,9 @@ func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 			"role", "client",
 			"connection_id", c.callbackContext.ConnectionId.String(),
 		)
+	if !shelleyQuerySupported(QueryTypeShelleyLeiosCommittee, c.version) {
+		return nil, unsupportedQueryError("GetLeiosCommittee", c.version)
+	}
 	c.busyMutex.Lock()
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()

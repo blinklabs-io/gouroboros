@@ -56,7 +56,7 @@ func TestDecodeLeiosCommitteeQuery(t *testing.T) {
 func TestLeiosCommitteeResultEncoding(t *testing.T) {
 	half := big.NewRat(1, 2)
 	third := big.NewRat(1, 3)
-	key := bytes.Repeat([]byte{0xaa}, 96)
+	key := bytes.Repeat([]byte{0xaa}, lcommon.LeiosBlsPublicKeySize)
 	tests := []struct {
 		name   string
 		result LeiosCommitteeResult
@@ -81,9 +81,9 @@ func TestLeiosCommitteeResultEncoding(t *testing.T) {
 				},
 			},
 			wantHex: "81" + "82" +
-				"81" + "82d81e820102" + "81" + "5860" + strings.Repeat("aa", 96) +
+				"81" + "82d81e820102" + "81" + "58c0" + strings.Repeat("aa", lcommon.LeiosBlsPublicKeySize) +
 				"81" + "82" + "82d81e820103" + "80" +
-				"82d81e820102" + "81" + "5860" + strings.Repeat("aa", 96),
+				"82d81e820102" + "81" + "58c0" + strings.Repeat("aa", lcommon.LeiosBlsPublicKeySize),
 		},
 		{
 			name: "empty committees",
@@ -113,6 +113,23 @@ func TestLeiosCommitteeResultEncoding(t *testing.T) {
 	}
 }
 
+func TestLeiosCommitteeResultAcceptsCompressedLegacyKey(t *testing.T) {
+	key := bytes.Repeat(
+		[]byte{0xaa},
+		lcommon.LeiosBlsCompressedPublicKeySize,
+	)
+	encoded, err := cbor.Encode(LeiosCommitteeResult{
+		Current: []LeiosCommitteeSeat{{
+			Weight: big.NewRat(1, 2),
+			VKey:   key,
+		}},
+	})
+	require.NoError(t, err)
+	var decoded LeiosCommitteeResult
+	require.NoError(t, decoded.UnmarshalCBOR(encoded))
+	require.Equal(t, key, decoded.Current[0].VKey)
+}
+
 // The ledger writes a list of more than 23 items indefinite-length, and the
 // decoder accepts either form.
 func TestLeiosCommitteeResultLargeCommittee(t *testing.T) {
@@ -120,7 +137,7 @@ func TestLeiosCommitteeResultLargeCommittee(t *testing.T) {
 	for i := range seats {
 		seats[i] = LeiosCommitteeSeat{
 			Weight: big.NewRat(int64(i+1), 100),
-			VKey:   bytes.Repeat([]byte{byte(i)}, 96),
+			VKey:   bytes.Repeat([]byte{byte(i)}, lcommon.LeiosBlsPublicKeySize),
 		}
 	}
 	encoded, err := cbor.Encode(LeiosCommitteeResult{Current: seats})
@@ -203,20 +220,26 @@ func TestLeiosCommitteeResultRejectsMissingWeight(t *testing.T) {
 
 // leiosCommitteeGoldenHex is cardano-ledger's golden CBOR for
 // queryLeiosCommittee (libs/cardano-ledger-api/golden/dijkstra/cbor, at
-// 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c, identical for Conway): a list of
+// df9c580532e62a0a5dc819656586865c7c55819f, identical for Conway): a list of
 // three QueryResultLeiosCommittee values, written without the era wrapper
 // that the consensus layer adds around a query reply.
 //
 //  1. empty current committee, next committee present and empty
 //  2. current and next committee of two seats, one keyed and one keyless
 //  3. the same current committee, next committee absent
-const leiosCommitteeGoldenHex = "8382808180828282d81e820308815860a57565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85f" +
-	"c6175f272b2344bb27bc572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddc" +
-	"b9663de54db288e760a8e14f82d81e82010480818282d81e820308815860a57565542eaa01ef2b910bf0eaba4d98a1e5b8b7" +
-	"9cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b" +
-	"0f21b372169ee761938c28914ddcb9663de54db288e760a8e14f82d81e82010480828282d81e820308815860a57565542eaa" +
-	"01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572ebf14022e52689dcedfcc" +
-	"f44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb9663de54db288e760a8e14f82d81e8201048080"
+const leiosCommitteeGoldenHex = "8382808180828282d81e8203088158c0057565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85" +
+	"fc6175f272b2344bb27bc572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914d" +
+	"dcb9663de54db288e760a8e14f0f465dc9f94edd3ea43442840e4ef6aeb51d1f77e8e5c5a0fadfb46f186f4644899c7cbe" +
+	"fd6ead2b138b030b2914b748051cbab5d38fceb8bea84973ac08d1db5436f177dbcb11d9b7bbb39b6dc32047472f573c64b" +
+	"e1d28fd848716c2844f8882d81e82010480818282d81e8203088158c0057565542eaa01ef2b910bf0eaba4d98a1e5b8b79c" +
+	"c425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0" +
+	"f21b372169ee761938c28914ddcb9663de54db288e760a8e14f0f465dc9f94edd3ea43442840e4ef6aeb51d1f77e8e5c5a0" +
+	"fadfb46f186f4644899c7cbefd6ead2b138b030b2914b748051cbab5d38fceb8bea84973ac08d1db5436f177dbcb11d9b7bb" +
+	"b39b6dc32047472f573c64be1d28fd848716c2844f8882d81e82010480828282d81e8203088158c0057565542eaa01ef2b91" +
+	"0bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572ebf14022e52689dcedfccf44a00e5" +
+	"bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb9663de54db288e760a8e14f0f465dc9f94edd3ea43442840e4e" +
+	"f6aeb51d1f77e8e5c5a0fadfb46f186f4644899c7cbefd6ead2b138b030b2914b748051cbab5d38fceb8bea84973ac08d1db" +
+	"5436f177dbcb11d9b7bbb39b6dc32047472f573c64be1d28fd848716c2844f8882d81e8201048080"
 
 func TestLeiosCommitteeResultMatchesLedgerGolden(t *testing.T) {
 	golden, err := hex.DecodeString(leiosCommitteeGoldenHex)
@@ -245,7 +268,7 @@ func TestLeiosCommitteeResultMatchesLedgerGolden(t *testing.T) {
 			require.NoError(t, got.UnmarshalCBOR(wrap(examples[i])))
 			require.Len(t, got.Current, 2)
 			require.Zero(t, big.NewRat(3, 8).Cmp(got.Current[0].Weight))
-			require.Len(t, got.Current[0].VKey, 96)
+			require.Len(t, got.Current[0].VKey, lcommon.LeiosBlsPublicKeySize)
 			require.Zero(t, big.NewRat(1, 4).Cmp(got.Current[1].Weight))
 			require.Nil(t, got.Current[1].VKey)
 			require.Equal(t, wantNext, got.Next != nil)

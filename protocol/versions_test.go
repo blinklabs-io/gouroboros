@@ -216,26 +216,27 @@ func TestNtNVersions16And17NegotiatePerasSupport(t *testing.T) {
 	}
 }
 
-// TestNtCVersions22And23Supported pins the two node-to-client versions after
-// 21. A node that accepts only version 23 refuses a client whose map stops
-// at 21, so every node-to-client mini-protocol fails before it starts.
-func TestNtCVersions22And23Supported(t *testing.T) {
+// TestNtCVersions22Through24Supported pins the node-to-client versions after
+// 21. A node that accepts only a newer version refuses a client whose map
+// stops earlier, so every node-to-client mini-protocol fails before it starts.
+func TestNtCVersions22Through24Supported(t *testing.T) {
 	versions := GetProtocolVersionsNtC()
 	require.NotEmpty(t, versions)
 	assert.Equal(
 		t,
-		uint16(23+ProtocolVersionNtCOffset),
+		uint16(24+ProtocolVersionNtCOffset),
 		versions[len(versions)-1],
-		"version 23 must be the highest node-to-client version offered",
+		"version 24 must be the highest node-to-client version offered",
 	)
 	// The bit-15 offset is how the peer tells a node-to-client version
 	// number from a node-to-node one.
 	assert.Equal(t, uint16(0x8017), uint16(23+ProtocolVersionNtCOffset))
+	assert.Equal(t, uint16(0x8018), uint16(24+ProtocolVersionNtCOffset))
 	previous := GetProtocolVersion(21 + ProtocolVersionNtCOffset)
 	versionMap := GetProtocolVersionMap(
 		ProtocolModeNodeToClient, 42, DiffusionModeInitiatorOnly, false, true,
 	)
-	for _, n := range []uint16{22, 23} {
+	for _, n := range []uint16{22, 23, 24} {
 		version := n + ProtocolVersionNtCOffset
 		assert.Contains(t, versions, version)
 		got := GetProtocolVersion(version)
