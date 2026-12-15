@@ -1,0 +1,113 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pqcrypto
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/blinklabs-io/gouroboros/kes"
+)
+
+var benchMsg = bytes.Repeat([]byte{0x33}, 32)
+
+func BenchmarkSignatureSchemes(b *testing.B) {
+	for _, alg := range []AlgID{AlgMLDSA44, AlgSLHDSASHA2128s, AlgFNDSA512} {
+		s, _ := Scheme(alg)
+		seed := bytes.Repeat([]byte{1}, s.SeedSize())
+		pk, _ := s.PublicKey(seed)
+		sig, _ := s.Sign(seed, benchMsg)
+		b.Run(alg.String()+"/Sign", func(b *testing.B) {
+			for b.Loop() {
+				if _, err := s.Sign(seed, benchMsg); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(alg.String()+"/Verify", func(b *testing.B) {
+			for b.Loop() {
+				if !s.Verify(pk, benchMsg, sig) {
+					b.Fatal("verify failed")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSum6KESFNDSA512(b *testing.B) {
+	s := kes.Sum6FNDSA512
+	seed := bytes.Repeat([]byte{2}, 32)
+	b.Run("KeyGen", func(b *testing.B) {
+		for b.Loop() {
+			if _, _, err := s.KeyGen(seed); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	sk, vk, _ := s.KeyGen(seed)
+	sig, _ := s.Sign(sk, 0, benchMsg)
+	b.Run("Sign", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := s.Sign(sk, 0, benchMsg); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Verify", func(b *testing.B) {
+		for b.Loop() {
+			if !s.Verify(vk, 0, benchMsg, sig) {
+				b.Fatal("verify failed")
+			}
+		}
+	})
+	// The update at period 31 regenerates the whole right half of the tree.
+	b.Run("Update31", func(b *testing.B) {
+		base, _, _ := s.KeyGen(seed)
+		for range 31 {
+			base, _ = s.Update(base)
+		}
+		for b.Loop() {
+			b.StopTimer()
+			k := &kes.SumSecretKey{}
+			*k = *base
+			k.Data = bytes.Clone(base.Data)
+			b.StartTimer()
+			if _, err := s.Update(k); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func BenchmarkLaV(b *testing.B) {
+	params := NewVRFParams([VRFSeedSize]byte{9})
+	var seed [VRFSeedSize]byte
+	pk, _ := params.PublicKeyObject(seed)
+	out, proof, _ := params.Prove(seed, benchMsg)
+	b.Run("Prove", func(b *testing.B) {
+		for b.Loop() {
+			if _, _, err := params.Prove(seed, benchMsg); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Verify", func(b *testing.B) {
+		for b.Loop() {
+			if ok, err := params.Verify(pk, benchMsg, out, proof); !ok || err != nil {
+				b.Fatal("verify failed")
+			}
+		}
+	})
+}

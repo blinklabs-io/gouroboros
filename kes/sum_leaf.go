@@ -1,0 +1,388 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package kes
+
+import (
+	"crypto/subtle"
+	"errors"
+	"fmt"
+
+	"github.com/blinklabs-io/gouroboros/internal/cryptoutil"
+	"golang.org/x/crypto/blake2b"
+)
+
+// LeafScheme is the single-period signature scheme at the bottom of a sum
+// composition.
+//
+// PublicKey must be a deterministic function of the seed. Update regenerates
+// leaf keys from stored seeds, and the regenerated verification keys must
+// equal the ones the root hash already commits to. Signing need not be
+// deterministic.
+type LeafScheme interface {
+	// Name identifies the leaf scheme in errors.
+	Name() string
+	// VerificationKeySize is the encoded leaf verification key size.
+	VerificationKeySize() int
+	// SignatureSize is the encoded leaf signature size.
+	SignatureSize() int
+	// PublicKey derives the leaf verification key from a SeedSize seed.
+	PublicKey(seed []byte) ([]byte, error)
+	// Sign signs msg with the leaf key derived from a SeedSize seed.
+	Sign(seed []byte, msg []byte) ([]byte, error)
+	// Verify reports whether sig is a valid leaf signature of msg.
+	Verify(vkey []byte, msg []byte, sig []byte) bool
+}
+
+// SumScheme is the Malkin-Micciancio-Miner sum composition over an arbitrary
+// leaf scheme, using the same seed expansion, secret key layout and
+// signature layout as Cardano's Sum KES. With an Ed25519 leaf it produces the
+// same keys and signatures as KeyGen and Sign in this package.
+//
+// Below the root, a node's verification key is the BLAKE2b-256 hash of its two
+// children's keys, so only the lowest level carries full leaf keys: the
+// signature holds two leaf verification keys and 64 bytes per level above.
+type SumScheme struct {
+	Depth uint64
+	Leaf  LeafScheme
+}
+
+// SumSecretKey is a secret key for a SumScheme.
+type SumSecretKey struct {
+	Period    uint64
+	Data      []byte
+	scheme    SumScheme
+	publicKey []byte
+}
+
+// Zeroize erases the secret material held by the key. The non-secret public
+// key is retained.
+func (sk *SumSecretKey) Zeroize() {
+	if sk == nil {
+		return
+	}
+	cryptoutil.Wipe(sk.Data)
+	sk.Data = nil
+	sk.Period = 0
+}
+
+// PublicKey returns the 32-byte root verification key.
+func (sk *SumSecretKey) PublicKey() []byte {
+	if sk == nil {
+		return nil
+	}
+	return sk.publicKey
+}
+
+// Scheme returns the scheme the key belongs to.
+func (sk *SumSecretKey) Scheme() SumScheme {
+	return sk.scheme
+}
+
+func (s SumScheme) validate() error {
+	if s.Leaf == nil {
+		return errors.New("kes: sum scheme has no leaf scheme")
+	}
+	if s.Depth > MaxKeyGenDepth {
+		return fmt.Errorf(
+			"kes: depth %d exceeds maximum %d",
+			s.Depth,
+			MaxKeyGenDepth,
+		)
+	}
+	return nil
+}
+
+// vkSize is the verification key size of a subtree of the given depth: the
+// full leaf key at depth 0, a 32-byte hash above it.
+func (s SumScheme) vkSize(depth uint64) int {
+	if depth == 0 {
+		return s.Leaf.VerificationKeySize()
+	}
+	return blake2b.Size256
+}
+
+func (s SumScheme) sigSize(depth uint64) int {
+	size := s.Leaf.SignatureSize()
+	for d := uint64(1); d <= depth; d++ {
+		size += 2 * s.vkSize(d-1)
+	}
+	return size
+}
+
+func (s SumScheme) skSize(depth uint64) int {
+	size := kesSeedSize
+	for d := uint64(1); d <= depth; d++ {
+		size += kesSeedSize + 2*s.vkSize(d-1)
+	}
+	return size
+}
+
+// SignatureSize returns the encoded signature size.
+func (s SumScheme) SignatureSize() int {
+	return s.sigSize(s.Depth)
+}
+
+// SecretKeySize returns the encoded secret key size.
+func (s SumScheme) SecretKeySize() int {
+	return s.skSize(s.Depth)
+}
+
+// MaxPeriod returns the number of periods the scheme supports.
+func (s SumScheme) MaxPeriod() uint64 {
+	return uint64(1) << s.Depth
+}
+
+// KeyGen derives a key pair from a 32-byte seed. It returns the secret key at
+// period 0 and the 32-byte root verification key (the leaf key itself when
+// Depth is 0).
+func (s SumScheme) KeyGen(seed []byte) (*SumSecretKey, []byte, error) {
+	if err := s.validate(); err != nil {
+		return nil, nil, err
+	}
+	if len(seed) != kesSeedSize {
+		return nil, nil, fmt.Errorf(
+			"kes: seed must be %d bytes, got %d",
+			kesSeedSize,
+			len(seed),
+		)
+	}
+	data := make([]byte, s.SecretKeySize())
+	vk, err := s.keyGen(s.Depth, seed, data)
+	if err != nil {
+		cryptoutil.Wipe(data)
+		return nil, nil, err
+	}
+	return &SumSecretKey{
+		Data:      data,
+		scheme:    s,
+		publicKey: vk,
+	}, vk, nil
+}
+
+// keyGen writes the active-path secret key for a subtree into data, laid out
+// as child key || right seed || left vk || right vk, and returns the subtree's
+// verification key.
+func (s SumScheme) keyGen(depth uint64, seed, data []byte) ([]byte, error) {
+	if depth == 0 {
+		copy(data[:kesSeedSize], seed)
+		return s.Leaf.PublicKey(seed)
+	}
+	leftSeed := expandSeed(seed, 0x01)
+	defer cryptoutil.Wipe(leftSeed)
+	rightSeed := expandSeed(seed, 0x02)
+	defer cryptoutil.Wipe(rightSeed)
+	childSize := s.skSize(depth - 1)
+	leftVk, err := s.keyGen(depth-1, leftSeed, data[:childSize])
+	if err != nil {
+		return nil, err
+	}
+	rightVk, err := s.publicKeyFromSeed(depth-1, rightSeed)
+	if err != nil {
+		return nil, err
+	}
+	vkLen := s.vkSize(depth - 1)
+	off := childSize
+	copy(data[off:off+kesSeedSize], rightSeed)
+	off += kesSeedSize
+	copy(data[off:off+vkLen], leftVk)
+	off += vkLen
+	copy(data[off:off+vkLen], rightVk)
+	return hashVkPair(leftVk, rightVk), nil
+}
+
+func (s SumScheme) publicKeyFromSeed(depth uint64, seed []byte) ([]byte, error) {
+	if depth == 0 {
+		return s.Leaf.PublicKey(seed)
+	}
+	leftSeed := expandSeed(seed, 0x01)
+	defer cryptoutil.Wipe(leftSeed)
+	rightSeed := expandSeed(seed, 0x02)
+	defer cryptoutil.Wipe(rightSeed)
+	leftVk, err := s.publicKeyFromSeed(depth-1, leftSeed)
+	if err != nil {
+		return nil, err
+	}
+	rightVk, err := s.publicKeyFromSeed(depth-1, rightSeed)
+	if err != nil {
+		return nil, err
+	}
+	return hashVkPair(leftVk, rightVk), nil
+}
+
+func (s SumScheme) checkKey(sk *SumSecretKey) error {
+	if sk == nil {
+		return errors.New("kes: secret key is nil")
+	}
+	if sk.Data == nil {
+		return errors.New("kes: secret key has been erased")
+	}
+	if sk.scheme.Depth != s.Depth || sk.scheme.Leaf != s.Leaf {
+		return errors.New("kes: secret key belongs to a different scheme")
+	}
+	if len(sk.Data) != s.SecretKeySize() {
+		return fmt.Errorf(
+			"kes: secret key must be %d bytes, got %d",
+			s.SecretKeySize(),
+			len(sk.Data),
+		)
+	}
+	return nil
+}
+
+// Sign signs msg at the key's current period.
+func (s SumScheme) Sign(
+	sk *SumSecretKey,
+	period uint64,
+	msg []byte,
+) ([]byte, error) {
+	if err := s.checkKey(sk); err != nil {
+		return nil, err
+	}
+	if period != sk.Period {
+		return nil, fmt.Errorf(
+			"kes: key is at period %d, cannot sign at period %d",
+			sk.Period,
+			period,
+		)
+	}
+	sig := make([]byte, s.SignatureSize())
+	if err := s.sign(s.Depth, period, sk.Data, msg, sig); err != nil {
+		return nil, err
+	}
+	return sig, nil
+}
+
+func (s SumScheme) sign(
+	depth, period uint64,
+	data, msg, sig []byte,
+) error {
+	if depth == 0 {
+		leafSig, err := s.Leaf.Sign(data[:kesSeedSize], msg)
+		if err != nil {
+			return err
+		}
+		if len(leafSig) != len(sig) {
+			return fmt.Errorf(
+				"kes: %s leaf signature is %d bytes, want %d",
+				s.Leaf.Name(),
+				len(leafSig),
+				len(sig),
+			)
+		}
+		copy(sig, leafSig)
+		return nil
+	}
+	childSize := s.skSize(depth - 1)
+	childSig := s.sigSize(depth - 1)
+	vkLen := s.vkSize(depth - 1)
+	off := childSize + kesSeedSize
+	copy(sig[childSig:childSig+2*vkLen], data[off:off+2*vkLen])
+	half := uint64(1) << (depth - 1)
+	if period >= half {
+		period -= half
+	}
+	return s.sign(depth-1, period, data[:childSize], msg, sig[:childSig])
+}
+
+// Update evolves the key to the next period. Like Update, it consumes sk:
+// the spent key is erased and only the returned key can sign.
+func (s SumScheme) Update(sk *SumSecretKey) (*SumSecretKey, error) {
+	if err := s.checkKey(sk); err != nil {
+		return nil, err
+	}
+	if sk.Period+1 >= s.MaxPeriod() {
+		return nil, fmt.Errorf(
+			"kes: key is exhausted at period %d (max %d)",
+			sk.Period,
+			s.MaxPeriod()-1,
+		)
+	}
+	data := make([]byte, len(sk.Data))
+	copy(data, sk.Data)
+	if err := s.update(s.Depth, sk.Period, data); err != nil {
+		cryptoutil.Wipe(data)
+		return nil, err
+	}
+	evolved := &SumSecretKey{
+		Period:    sk.Period + 1,
+		Data:      data,
+		scheme:    s,
+		publicKey: sk.publicKey,
+	}
+	sk.Zeroize()
+	return evolved, nil
+}
+
+func (s SumScheme) update(depth, period uint64, data []byte) error {
+	if depth == 0 {
+		cryptoutil.Wipe(data[:kesSeedSize])
+		return nil
+	}
+	childSize := s.skSize(depth - 1)
+	half := uint64(1) << (depth - 1)
+	switch {
+	case period+1 < half:
+		return s.update(depth-1, period, data[:childSize])
+	case period+1 == half:
+		seed := data[childSize : childSize+kesSeedSize]
+		if _, err := s.keyGen(depth-1, seed, data[:childSize]); err != nil {
+			return err
+		}
+		cryptoutil.Wipe(seed)
+		return nil
+	default:
+		return s.update(depth-1, period-half, data[:childSize])
+	}
+}
+
+// Verify reports whether sig is a valid signature of msg at period under the
+// root verification key vk.
+func (s SumScheme) Verify(vk []byte, period uint64, msg, sig []byte) bool {
+	if s.validate() != nil || period >= s.MaxPeriod() ||
+		len(sig) != s.SignatureSize() {
+		return false
+	}
+	return s.verify(s.Depth, vk, period, msg, sig)
+}
+
+func (s SumScheme) verify(
+	depth uint64,
+	vk []byte,
+	period uint64,
+	msg, sig []byte,
+) bool {
+	if depth == 0 {
+		return s.Leaf.Verify(vk, msg, sig)
+	}
+	childSig := s.sigSize(depth - 1)
+	vkLen := s.vkSize(depth - 1)
+	left := sig[childSig : childSig+vkLen]
+	right := sig[childSig+vkLen : childSig+2*vkLen]
+	if subtle.ConstantTimeCompare(hashVkPair(left, right), vk) != 1 {
+		return false
+	}
+	half := uint64(1) << (depth - 1)
+	if period >= half {
+		return s.verify(depth-1, right, period-half, msg, sig[:childSig])
+	}
+	return s.verify(depth-1, left, period, msg, sig[:childSig])
+}
+
+func hashVkPair(left, right []byte) []byte {
+	h, _ := blake2b.New256(nil)
+	h.Write(left)
+	h.Write(right)
+	return h.Sum(nil)
+}
