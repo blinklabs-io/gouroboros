@@ -167,3 +167,37 @@ func TestSumSchemeRejectsForeignKey(t *testing.T) {
 		t.Fatal("FN-DSA scheme signed with an Ed25519-leaf key")
 	}
 }
+
+func TestSumSchemeSecretKeyFromBytes(t *testing.T) {
+	s := Sum6FNDSA512
+	sk, vk, err := s.KeyGen(leafTestSeed(0x21))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 33 {
+		if sk, err = s.Update(sk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, err := s.SecretKeyFromBytes(sk.Period, sk.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(loaded.PublicKey(), vk) {
+		t.Fatal("loaded key has a different root key")
+	}
+	msg := []byte("header body")
+	sig, err := s.Sign(loaded, 33, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Verify(vk, 33, msg, sig) {
+		t.Fatal("loaded key signs an invalid signature")
+	}
+	if _, err := s.SecretKeyFromBytes(s.MaxPeriod(), sk.Data); err == nil {
+		t.Fatal("out-of-range period accepted")
+	}
+	if _, err := s.SecretKeyFromBytes(0, sk.Data[1:]); err == nil {
+		t.Fatal("short key accepted")
+	}
+}

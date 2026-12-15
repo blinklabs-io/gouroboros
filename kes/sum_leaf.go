@@ -15,6 +15,7 @@
 package kes
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -385,4 +386,47 @@ func hashVkPair(left, right []byte) []byte {
 	h.Write(left)
 	h.Write(right)
 	return h.Sum(nil)
+}
+
+// SecretKeyFromBytes rebuilds a secret key from its stored Data and period,
+// as written to a key file. The root public key is recomputed from the stored
+// subtree keys, so a key file needs to carry only these two values.
+func (s SumScheme) SecretKeyFromBytes(period uint64, data []byte) (*SumSecretKey, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
+	if period >= s.MaxPeriod() {
+		return nil, fmt.Errorf(
+			"kes: period %d exceeds maximum %d",
+			period,
+			s.MaxPeriod()-1,
+		)
+	}
+	if len(data) != s.SecretKeySize() {
+		return nil, fmt.Errorf(
+			"kes: secret key must be %d bytes, got %d",
+			s.SecretKeySize(),
+			len(data),
+		)
+	}
+	sk := &SumSecretKey{Period: period, Data: bytes.Clone(data), scheme: s}
+	vk, err := s.rootKey(s.Depth, sk.Data)
+	if err != nil {
+		sk.Zeroize()
+		return nil, err
+	}
+	sk.publicKey = vk
+	return sk, nil
+}
+
+// rootKey recomputes a subtree's verification key from the stored child keys;
+// at depth 0 it derives the leaf key from the active seed.
+func (s SumScheme) rootKey(depth uint64, data []byte) ([]byte, error) {
+	if depth == 0 {
+		return s.Leaf.PublicKey(data[:kesSeedSize])
+	}
+	childSize := s.skSize(depth - 1)
+	vkLen := s.vkSize(depth - 1)
+	off := childSize + kesSeedSize
+	return hashVkPair(data[off:off+vkLen], data[off+vkLen:off+2*vkLen]), nil
 }
