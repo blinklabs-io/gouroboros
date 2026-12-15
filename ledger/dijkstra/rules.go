@@ -1778,7 +1778,8 @@ func (t dijkstraConwayFeatureTransaction) Donation() *big.Int {
 	return t.body.Donation()
 }
 
-// WithdrawalRequiresExactAmount exposes Dijkstra's batch-level legacy mode.
+// WithdrawalRequiresExactAmount exposes Dijkstra's batch-level legacy mode,
+// in which a withdrawal must equal the observed account balance or be zero.
 func (t dijkstraConwayFeatureTransaction) WithdrawalRequiresExactAmount() (
 	bool,
 	bool,
@@ -2775,7 +2776,7 @@ func UtxoValidateBatchWithdrawals(
 	// In legacy mode only sub-transaction withdrawals are bounded by the
 	// original balance. The top-level withdrawal is checked against the
 	// threaded account state by UtxoValidateWithdrawals, where it must
-	// drain the balance including sub-transaction effects.
+	// equal the balance including sub-transaction effects, or be zero.
 	legacyWithdrawalMode, err := dijkstraLegacyWithdrawalMode(dijkstraTx, ls)
 	if err != nil {
 		return err

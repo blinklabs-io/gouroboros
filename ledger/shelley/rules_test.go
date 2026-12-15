@@ -1062,6 +1062,12 @@ func TestUtxoValidateWithdrawals(t *testing.T) {
 			withdrawal: 0,
 		},
 		{
+			name:       "zero withdrawal from funded account fails",
+			balance:    5_000_000,
+			withdrawal: 0,
+			wantError:  true,
+		},
+		{
 			name:       "partial reward balance fails",
 			balance:    5_000_000,
 			withdrawal: 4_000_000,

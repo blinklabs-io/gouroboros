@@ -978,7 +978,8 @@ func modelSpecWdrl(reg bool, bal int64, b modelWdrlBatch) bool {
 	if modelW(b.ws) > bal {
 		return false
 	}
-	return b.wt < 0 || b.wt == bal-modelW(b.ws)+int64(b.dd)
+	// A legacy top-level withdrawal is the observed balance or zero.
+	return b.wt <= 0 || b.wt == bal-modelW(b.ws)+int64(b.dd)
 }
 
 func TestSubTxModelWithdrawals(t *testing.T) {
