@@ -182,16 +182,15 @@ txs, err := server.RequestTxs([]TxId{txId1, txId2})
 // Client provides transaction bodies via RequestTxsFunc callback
 ```
 
-When `RequestTxs` refuses a reply that reached body validation it discards the
-bodies and returns a `*ReplyRejectedError`. `Reason` names the first check the
-reply failed and `Bodies` is how many bodies it carried. A reply whose body
-collection exceeds the protocol limit fails earlier, while the message is
-decoded: the protocol shuts down and `RequestTxs` returns
-`ErrProtocolShuttingDown`, not a `*ReplyRejectedError`. `*ReplyRejectedError`
-covers only the reasons the `ReplyRejection*` constants name; any other
-refusal, such as a decoder returning a different era than the body stated,
-is an untyped `ErrProtocolViolationInvalidMessage`. A typed error still
-matches `ErrProtocolViolationInvalidMessage` or
+When `RequestTxs` refuses a reply for one of the named `ReplyRejection*`
+reasons it discards the bodies and returns a `*ReplyRejectedError`. `Reason`
+names the first check the reply failed and `Bodies` is how many bodies it
+carried. A reply whose body collection exceeds the protocol limit fails
+earlier, while the message is decoded: the protocol shuts down and
+`RequestTxs` returns `ErrProtocolShuttingDown`, not a `*ReplyRejectedError`.
+Any other refusal, such as a decoder returning a different era than the body
+stated, is an untyped `ErrProtocolViolationInvalidMessage`. A typed error
+still matches `ErrProtocolViolationInvalidMessage` or
 `ErrProtocolViolationRequestExceeded` with `errors.Is`.
 
 ```go
