@@ -247,11 +247,13 @@ func (c *DijkstraLeiosCertificate) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
-	if len(aggSig) != common.LeiosBlsSignatureSize {
+	if err := common.ValidateLeiosSignature(
+		"Dijkstra Leios certificate aggregated signature",
+		aggSig,
+	); err != nil {
 		return fmt.Errorf(
-			"invalid Dijkstra Leios certificate aggregated signature length: expected %d, got %d",
-			common.LeiosBlsSignatureSize,
-			len(aggSig),
+			"invalid Dijkstra Leios certificate aggregated signature length: %w",
+			err,
 		)
 	}
 	c.Signers = signers

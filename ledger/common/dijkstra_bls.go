@@ -49,6 +49,10 @@ const (
 	DijkstraBlsKeyEncodingUncompressed DijkstraBlsKeyEncoding = iota
 	// DijkstraBlsKeyEncodingCompressed is used by earlier prototype networks.
 	DijkstraBlsKeyEncodingCompressed
+	// DijkstraBlsKeyEncodingPostQuantum registers a post-quantum voting key:
+	// a CIP-0206 public key object and a signature object over it. The
+	// ledger rules accept it only through genesis.
+	DijkstraBlsKeyEncodingPostQuantum
 )
 
 func (e DijkstraBlsKeyEncoding) String() string {
@@ -57,6 +61,8 @@ func (e DijkstraBlsKeyEncoding) String() string {
 		return "uncompressed"
 	case DijkstraBlsKeyEncodingCompressed:
 		return "compressed"
+	case DijkstraBlsKeyEncodingPostQuantum:
+		return "post-quantum"
 	default:
 		return "unknown"
 	}

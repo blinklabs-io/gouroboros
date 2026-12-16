@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
@@ -651,6 +652,9 @@ func (k LeiosKey) validate() error {
 // pair or the compressed pair retained for decoding prototype history.
 func DijkstraBlsKeyEncodingOf(k LeiosKey) (DijkstraBlsKeyEncoding, error) {
 	switch {
+	case pqcrypto.IsSignaturePublicKeyObject(k.PublicKey) &&
+		pqcrypto.IsSignatureObject(k.PossessionProof):
+		return DijkstraBlsKeyEncodingPostQuantum, nil
 	case len(k.PublicKey) == LeiosBlsPublicKeySize &&
 		len(k.PossessionProof) == LeiosBlsPossessionProofSize:
 		return DijkstraBlsKeyEncodingUncompressed, nil

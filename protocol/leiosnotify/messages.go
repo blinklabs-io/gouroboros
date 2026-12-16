@@ -21,6 +21,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/muxer"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 )
@@ -536,7 +537,8 @@ func (m *MsgVotesOffer) UnmarshalCBOR(data []byte) error {
 					ProtocolName, idx, err,
 				)
 			}
-			if len(sig) != lcommon.LeiosBlsSignatureSize {
+			if len(sig) != lcommon.LeiosBlsSignatureSize &&
+				!pqcrypto.IsSignatureObject(sig) {
 				return fmt.Errorf(
 					"%s: votes offer: vote %d signature is %d bytes, expected %d",
 					ProtocolName,

@@ -22,6 +22,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 	"github.com/stretchr/testify/assert"
@@ -639,4 +640,21 @@ func TestMsgVotesOfferFullRoundTrip(t *testing.T) {
 	require.Equal(t, vote.EndorserBlockHash, got.EndorserBlockHash)
 	require.Equal(t, vote.VoterId, got.VoterId)
 	require.Equal(t, vote.VoteSignature, got.VoteSignature)
+}
+
+func TestMsgVotesOfferPrototypePQSignature(t *testing.T) {
+	t.Parallel()
+	seed := bytes.Repeat([]byte{0x42}, 32)
+	sig, err := pqcrypto.SignObject(pqcrypto.AlgFNDSA512, seed, []byte("vote"))
+	require.NoError(t, err)
+	vote := PrototypeVote{
+		AnnouncingRbHash: lcommon.NewBlake2b256(bytes.Repeat([]byte{0xAB}, 32)),
+		VoterId:          7,
+		VoteSignature:    sig,
+	}
+	raw, err := NewMsgVotesOfferPrototype([]PrototypeVote{vote}).MarshalCBOR()
+	require.NoError(t, err)
+	var decoded MsgVotesOffer
+	require.NoError(t, decoded.UnmarshalCBOR(raw))
+	require.Equal(t, []PrototypeVote{vote}, decoded.PrototypeVotes)
 }

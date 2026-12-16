@@ -18,6 +18,7 @@ import (
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
 const LeiosBlsSignatureSize = 48
@@ -224,12 +225,11 @@ func (c *LeiosEbCertificate) UnmarshalCBOR(
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return err
 	}
-	if len(tmp.AggregatedSignature) != LeiosBlsSignatureSize {
-		return fmt.Errorf(
-			"LeiosEbCertificate: AggregatedSignature must be %d bytes (BLS signature), got %d",
-			LeiosBlsSignatureSize,
-			len(tmp.AggregatedSignature),
-		)
+	if err := ValidateLeiosSignature(
+		"LeiosEbCertificate: AggregatedSignature",
+		tmp.AggregatedSignature,
+	); err != nil {
+		return err
 	}
 	if err := ValidateLeiosSignerBitfieldSize(tmp.Signers); err != nil {
 		return err
@@ -274,7 +274,15 @@ func (c *LeiosEbCertificate) SetAggregatedSignature(sig []byte) error {
 	return nil
 }
 
+// ValidateLeiosSignature checks a vote or certificate signature field: a
+// 48-byte BLS signature, or a CIP-0206 signature object of a post-quantum
+// scheme. A compressed BLS point always has its top bit set, so it never
+// starts with the object version byte and the two forms cannot be confused.
+// Which form a network accepts is the verifier's decision.
 func ValidateLeiosSignature(name string, sig []byte) error {
+	if pqcrypto.IsSignatureObject(sig) {
+		return nil
+	}
 	if len(sig) != LeiosBlsSignatureSize {
 		return fmt.Errorf(
 			"%s must be %d bytes (BLS signature), got %d",

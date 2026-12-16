@@ -295,3 +295,27 @@ func TestVRF(t *testing.T) {
 		t.Fatalf("proof as key: %v", err)
 	}
 }
+
+func TestFNDSA512VoteListObject(t *testing.T) {
+	t.Parallel()
+	body := bytes.Repeat([]byte{0x07}, 3*(4+666))
+	raw := append([]byte{Version, 0xF3, 0x01, byte(KindSignature)}, body...)
+	obj, err := Decode(raw)
+	if err != nil {
+		t.Fatalf("decode vote list object: %v", err)
+	}
+	if obj.Alg != AlgID(0xF301) || !bytes.Equal(obj.Body, body) {
+		t.Fatalf("decoded %v with %d body bytes", obj.Alg, len(obj.Body))
+	}
+	if !IsSignatureObject(raw) {
+		t.Fatal("a vote list is not recognised as a signature object")
+	}
+	empty := []byte{Version, 0xF3, 0x01, byte(KindSignature)}
+	if _, err := Decode(empty); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("empty vote list: %v", err)
+	}
+	pk := []byte{Version, 0xF3, 0x01, byte(KindPublicKey), 0x01}
+	if _, err := Decode(pk); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("vote list public key: %v", err)
+	}
+}

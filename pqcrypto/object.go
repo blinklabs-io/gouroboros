@@ -60,6 +60,11 @@ const (
 	// identifier. It replaces the 0xF201 identifier of an earlier prototype,
 	// which is no longer accepted.
 	AlgLaV128FS AlgID = 0xF202
+	// AlgFNDSA512VoteList is a Leios certificate body for networks that
+	// vote with FN-DSA-512: the individual vote signatures of the signers,
+	// in voter order. It is a signature object that no other protocol
+	// accepts, and its body layout belongs to the certificate verifier.
+	AlgFNDSA512VoteList AlgID = 0xF301
 )
 
 // Kind says what an object's body holds.
@@ -113,6 +118,11 @@ var algSpecs = map[AlgID]algSpec{
 	}},
 	AlgSum6KESFNDSA512: {"Sum6KES-FN-DSA-512", map[Kind]bodySize{
 		KindPublicKey: exact(32), KindSignature: exact(2780),
+	}},
+	// A vote list holds one FN-DSA-512 signature per signer. The bound
+	// only limits allocation: the verifier enforces the layout.
+	AlgFNDSA512VoteList: {"FN-DSA-512-VoteList", map[Kind]bodySize{
+		KindSignature: {1, 2 << 20},
 	}},
 	// Lav128FS proofs vary in length, about 14 KB. The bound only limits
 	// allocation: ParseProof enforces the canonical encoding.
