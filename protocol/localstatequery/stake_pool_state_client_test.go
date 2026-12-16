@@ -32,7 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stakePoolStateRequestAt runs GetStakePoolState against a node at version 23
+// stakePoolStateRequestAt runs GetStakePoolState against a node at version 24
 // and returns the bytes of the query the client sent.
 func stakePoolStateRequestAt(
 	t *testing.T,
@@ -40,7 +40,7 @@ func stakePoolStateRequestAt(
 ) []byte {
 	t.Helper()
 	const conwayEra = 6
-	conversation := conversationEraQueryAt(23, conwayEra, []byte{0x81, 0xa0})
+	conversation := conversationEraQueryAt(24, conwayEra, []byte{0x81, 0xa0})
 	var mu sync.Mutex
 	var sent []byte
 	// The request is the third message of the conversation: the acquire, the

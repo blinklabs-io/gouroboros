@@ -235,6 +235,19 @@ var protocolVersions = map[uint16]ProtocolVersion{
 		EnableDijkstraEra:            true,
 		EnableLocalTxMonitorProtocol: true,
 	},
+	// Added GetStakePoolState and GetLeiosCommittee queries.
+	(24 + ProtocolVersionNtCOffset): {
+		NewVersionDataFromCborFunc:   NewVersionDataNtC15andUpFromCbor,
+		EnableLocalQueryProtocol:     true,
+		EnableShelleyEra:             true,
+		EnableAllegraEra:             true,
+		EnableMaryEra:                true,
+		EnableAlonzoEra:              true,
+		EnableBabbageEra:             true,
+		EnableConwayEra:              true,
+		EnableDijkstraEra:            true,
+		EnableLocalTxMonitorProtocol: true,
+	},
 
 	//
 	// We don't bother supporting NtN protocol versions before 7 (when Alonzo was enabled)

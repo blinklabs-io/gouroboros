@@ -30,9 +30,12 @@ import (
 	"go.uber.org/goleak"
 )
 
-const ntcVersion23 = 23 + protocol.ProtocolVersionNtCOffset
+const (
+	ntcVersion23 = 23 + protocol.ProtocolVersionNtCOffset
+	ntcVersion24 = 24 + protocol.ProtocolVersionNtCOffset
+)
 
-func ntcV23VersionData() protocol.VersionData {
+func ntcVersionData() protocol.VersionData {
 	return protocol.VersionDataNtC15andUp{
 		CborNetworkMagic: ouroboros_mock.MockNetworkMagic,
 	}
@@ -63,7 +66,7 @@ func TestClientNtCAcceptsV23OnlyNode(t *testing.T) {
 				Messages: []protocol.Message{
 					handshake.NewMsgAcceptVersion(
 						ntcVersion23,
-						ntcV23VersionData(),
+						ntcVersionData(),
 					),
 				},
 			},
@@ -83,7 +86,43 @@ func TestClientNtCAcceptsV23OnlyNode(t *testing.T) {
 	}()
 	version, versionData := oConn.ProtocolVersion()
 	require.Equal(t, uint16(ntcVersion23), version)
-	require.Equal(t, ntcV23VersionData(), versionData)
+	require.Equal(t, ntcVersionData(), versionData)
+	closeAndWait(t, oConn)
+}
+
+func TestClientNtCAcceptsV24OnlyNode(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	mockConn := ouroboros_mock.NewConnection(
+		ouroboros_mock.ProtocolRoleClient,
+		[]ouroboros_mock.ConversationEntry{
+			ouroboros_mock.ConversationEntryHandshakeRequestGeneric,
+			ouroboros_mock.ConversationEntryOutput{
+				ProtocolId: handshake.ProtocolId,
+				IsResponse: true,
+				Messages: []protocol.Message{
+					handshake.NewMsgAcceptVersion(
+						ntcVersion24,
+						ntcVersionData(),
+					),
+				},
+			},
+		},
+	)
+	oConn, err := ouroboros.New(
+		ouroboros.WithConnection(mockConn),
+		ouroboros.WithNetworkMagic(ouroboros_mock.MockNetworkMagic),
+	)
+	require.NoError(t, err)
+	go func() {
+		err, ok := <-oConn.ErrorChan()
+		if !ok {
+			return
+		}
+		panic(fmt.Sprintf("unexpected Ouroboros connection error: %s", err))
+	}()
+	version, versionData := oConn.ProtocolVersion()
+	require.Equal(t, uint16(ntcVersion24), version)
+	require.Equal(t, ntcVersionData(), versionData)
 	closeAndWait(t, oConn)
 }
 
@@ -102,7 +141,7 @@ func TestServerNtCNegotiatesV23(t *testing.T) {
 			defer goleak.VerifyNone(t)
 			proposed := protocol.ProtocolVersionMap{}
 			for _, n := range test.proposed {
-				proposed[n+protocol.ProtocolVersionNtCOffset] = ntcV23VersionData()
+				proposed[n+protocol.ProtocolVersionNtCOffset] = ntcVersionData()
 			}
 			mockConn := ouroboros_mock.NewConnection(
 				ouroboros_mock.ProtocolRoleServer,
@@ -119,7 +158,7 @@ func TestServerNtCNegotiatesV23(t *testing.T) {
 						MsgFromCborFunc: handshake.NewMsgFromCbor,
 						Message: handshake.NewMsgAcceptVersion(
 							ntcVersion23,
-							ntcV23VersionData(),
+							ntcVersionData(),
 						),
 					},
 				},
@@ -162,7 +201,7 @@ func TestProposeVersionsNtCAscending(t *testing.T) {
 	versions := protocol.GetProtocolVersionsNtC()
 	require.Equal(
 		t,
-		uint16(ntcVersion23),
+		uint16(ntcVersion24),
 		versions[len(versions)-1],
 	)
 	prev := -1

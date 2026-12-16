@@ -28,10 +28,6 @@ import (
 // refers to a seat by an index that addresses no more than this many seats.
 const maxLeiosCommitteeSeats = lcommon.MaxLeiosCommitteeSize
 
-// leiosVerificationKeySize is the length of a BLS12-381 MinSig verification
-// key, the ledger's LeiosVerificationKey.
-const leiosVerificationKeySize = 96
-
 // ShelleyLeiosCommitteeQuery is GetLeiosCommittee (Shelley query 41), added
 // by the Leios prototype: the Leios voting committees of the current and the
 // next epoch. Wire form: [41].
@@ -201,10 +197,11 @@ func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 		if _, err := cbor.Decode([]byte(maybeKey[0]), &key); err != nil {
 			return seat, fmt.Errorf("key: %w", err)
 		}
-		if len(key) != leiosVerificationKeySize {
+		if !isLeiosVerificationKeySize(len(key)) {
 			return seat, fmt.Errorf(
-				"key: expected %d bytes, got %d",
-				leiosVerificationKeySize,
+				"key: expected %d or %d bytes, got %d",
+				lcommon.LeiosBlsUncompressedPublicKeySize,
+				lcommon.LeiosBlsCompressedPublicKeySize,
 				len(key),
 			)
 		}
@@ -248,10 +245,11 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 	}
 	key := []any{}
 	if seat.VKey != nil {
-		if len(seat.VKey) != leiosVerificationKeySize {
+		if !isLeiosVerificationKeySize(len(seat.VKey)) {
 			return nil, fmt.Errorf(
-				"key: expected %d bytes, got %d",
-				leiosVerificationKeySize,
+				"key: expected %d or %d bytes, got %d",
+				lcommon.LeiosBlsUncompressedPublicKeySize,
+				lcommon.LeiosBlsCompressedPublicKeySize,
 				len(seat.VKey),
 			)
 		}
@@ -262,4 +260,9 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 		return nil, err
 	}
 	return cbor.Encode([]cbor.RawMessage{weight, keyEncoded})
+}
+
+func isLeiosVerificationKeySize(size int) bool {
+	return size == lcommon.LeiosBlsUncompressedPublicKeySize ||
+		size == lcommon.LeiosBlsCompressedPublicKeySize
 }
