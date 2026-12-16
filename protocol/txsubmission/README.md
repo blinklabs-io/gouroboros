@@ -182,6 +182,19 @@ txs, err := server.RequestTxs([]TxId{txId1, txId2})
 // Client provides transaction bodies via RequestTxsFunc callback
 ```
 
+When `RequestTxs` refuses the peer's reply it discards the bodies and returns a
+`*ReplyRejectedError`. `Reason` names the first check the reply failed and
+`Bodies` is how many bodies it carried. The error still matches
+`ErrProtocolViolationInvalidMessage` or `ErrProtocolViolationRequestExceeded`
+with `errors.Is`.
+
+```go
+var rejected *txsubmission.ReplyRejectedError
+if errors.As(err, &rejected) {
+    log.Printf("reply refused: %s (%d bodies)", rejected.Reason, rejected.Bodies)
+}
+```
+
 ## Transaction ID Format
 
 ```go

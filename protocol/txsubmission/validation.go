@@ -204,12 +204,16 @@ func validateAndOrderTxBodies(
 		)
 	}
 	if len(bodies) > len(requested) {
-		return nil, fmt.Errorf(
-			"%s: reply contains %d transaction bodies for a request of %d: %w",
-			ProtocolName,
+		return nil, rejectReply(
+			ReplyRejectionCountExceeded,
 			len(bodies),
-			len(requested),
-			protocol.ErrProtocolViolationRequestExceeded,
+			fmt.Errorf(
+				"%s: reply contains %d transaction bodies for a request of %d: %w",
+				ProtocolName,
+				len(bodies),
+				len(requested),
+				protocol.ErrProtocolViolationRequestExceeded,
+			),
 		)
 	}
 	requestedSet := make(map[TxId]struct{}, len(requested))
@@ -229,67 +233,99 @@ func validateAndOrderTxBodies(
 	for _, body := range bodies {
 		bodySize := len(body.TxBody)
 		if bodySize == 0 || bodySize > MaxTxSizeBytes {
-			return nil, invalidTxSubmissionMessage(
-				"transaction body size %d is outside the accepted range 1..%d",
-				bodySize,
-				MaxTxSizeBytes,
+			return nil, rejectReply(
+				ReplyRejectionBodySize,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"transaction body size %d is outside the accepted range 1..%d",
+					bodySize,
+					MaxTxSizeBytes,
+				),
 			)
 		}
 		// The check precedes the decode below: the decoder's work grows
 		// with the body, and the peer controls the advertised size that the
 		// later comparison trusts.
 		if bodySize > maxTxSize {
-			return nil, invalidTxSubmissionMessage(
-				"transaction body size %d exceeds the configured limit %d",
-				bodySize,
-				maxTxSize,
+			return nil, rejectReply(
+				ReplyRejectionBodySize,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"transaction body size %d exceeds the configured limit %d",
+					bodySize,
+					maxTxSize,
+				),
 			)
 		}
 		if bodySize > MaxPendingMessageBytes-retainedBytes {
-			return nil, invalidTxSubmissionMessage(
-				"transaction body reply exceeds retained-byte limit %d",
-				MaxPendingMessageBytes,
+			return nil, rejectReply(
+				ReplyRejectionBodySize,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"transaction body reply exceeds retained-byte limit %d",
+					MaxPendingMessageBytes,
+				),
 			)
 		}
 		retainedBytes += bodySize
 		if bodySize > MaxDecodedTxBytes-decodedBytes {
-			return nil, invalidTxSubmissionMessage(
-				"transaction body reply exceeds decode-input limit %d",
-				MaxDecodedTxBytes,
+			return nil, rejectReply(
+				ReplyRejectionBodySize,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"transaction body reply exceeds decode-input limit %d",
+					MaxDecodedTxBytes,
+				),
 			)
 		}
 		decodedBytes += bodySize
 
 		tx, err := ledger.NewTransactionFromCbor(uint(body.EraId), body.TxBody)
 		if err != nil {
-			return nil, invalidTxSubmissionMessage(
-				"cannot decode era %d transaction body: %v",
-				body.EraId,
-				err,
+			return nil, rejectReply(
+				ReplyRejectionDecode,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"cannot decode era %d transaction body: %v",
+					body.EraId,
+					err,
+				),
 			)
 		}
 		if tx.Type() != int(body.EraId) {
-			return nil, invalidTxSubmissionMessage(
-				"transaction decoder returned era %d for era %d body",
-				tx.Type(),
-				body.EraId,
+			return nil, rejectReply(
+				ReplyRejectionEraMismatch,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"transaction decoder returned era %d for era %d body",
+					tx.Type(),
+					body.EraId,
+				),
 			)
 		}
 		actualId := TxId{EraId: body.EraId}
 		hash := tx.Id()
 		copy(actualId.TxId[:], hash[:])
 		if _, ok := requestedSet[actualId]; !ok {
-			return nil, invalidTxSubmissionMessage(
-				"reply contains unrequested transaction ID %x in era %d",
-				actualId.TxId,
-				actualId.EraId,
+			return nil, rejectReply(
+				ReplyRejectionUnrequested,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"reply contains unrequested transaction ID %x in era %d",
+					actualId.TxId,
+					actualId.EraId,
+				),
 			)
 		}
 		if _, ok := bodiesById[actualId]; ok {
-			return nil, invalidTxSubmissionMessage(
-				"reply contains duplicate transaction ID %x in era %d",
-				actualId.TxId,
-				actualId.EraId,
+			return nil, rejectReply(
+				ReplyRejectionDuplicate,
+				len(bodies),
+				invalidTxSubmissionMessage(
+					"reply contains duplicate transaction ID %x in era %d",
+					actualId.TxId,
+					actualId.EraId,
+				),
 			)
 		}
 		if advertisedSize, ok := advertisedSizes[actualId]; ok {
@@ -302,11 +338,15 @@ func validateAndOrderTxBodies(
 				difference = actualSize - advertised
 			}
 			if difference > 32 {
-				return nil, invalidTxSubmissionMessage(
-					"transaction ID %x advertised size %d differs from reply size %d by more than 32 bytes",
-					actualId.TxId,
-					advertisedSize,
-					bodySize,
+				return nil, rejectReply(
+					ReplyRejectionAdvertisedSize,
+					len(bodies),
+					invalidTxSubmissionMessage(
+						"transaction ID %x advertised size %d differs from reply size %d by more than 32 bytes",
+						actualId.TxId,
+						advertisedSize,
+						bodySize,
+					),
 				)
 			}
 		}
