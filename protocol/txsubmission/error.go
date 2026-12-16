@@ -41,7 +41,8 @@ const (
 )
 
 // ReplyRejectedError is returned by Server.RequestTxs when it refuses the
-// peer's reply. The reply's bodies are discarded, so the error is the only
+// peer's reply for one of the ReplyRejection reasons. Other refusals stay
+// untyped protocol-violation errors. The reply's bodies are discarded, so the error is the only
 // record of why it was refused and how many bodies it carried. It wraps the
 // underlying protocol-violation error, so errors.Is on the protocol
 // sentinels still matches.
