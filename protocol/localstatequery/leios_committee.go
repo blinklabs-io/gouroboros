@@ -200,7 +200,7 @@ func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 		if !isLeiosVerificationKeySize(len(key)) {
 			return seat, fmt.Errorf(
 				"key: expected %d or %d bytes, got %d",
-				lcommon.LeiosBlsPublicKeySize,
+				lcommon.LeiosBlsUncompressedPublicKeySize,
 				lcommon.LeiosBlsCompressedPublicKeySize,
 				len(key),
 			)
@@ -248,7 +248,7 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 		if !isLeiosVerificationKeySize(len(seat.VKey)) {
 			return nil, fmt.Errorf(
 				"key: expected %d or %d bytes, got %d",
-				lcommon.LeiosBlsPublicKeySize,
+				lcommon.LeiosBlsUncompressedPublicKeySize,
 				lcommon.LeiosBlsCompressedPublicKeySize,
 				len(seat.VKey),
 			)
@@ -263,6 +263,6 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 }
 
 func isLeiosVerificationKeySize(size int) bool {
-	return size == lcommon.LeiosBlsPublicKeySize ||
+	return size == lcommon.LeiosBlsUncompressedPublicKeySize ||
 		size == lcommon.LeiosBlsCompressedPublicKeySize
 }
