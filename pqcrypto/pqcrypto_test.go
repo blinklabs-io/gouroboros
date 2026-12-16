@@ -319,3 +319,68 @@ func TestFNDSA512VoteListObject(t *testing.T) {
 		t.Fatalf("vote list public key: %v", err)
 	}
 }
+
+func TestHashedCompactKESObject(t *testing.T) {
+	t.Parallel()
+	seed := bytes.Repeat([]byte{4}, 32)
+	sk, vk, err := kes.HashedCompactSum6FNDSA512.KeyGen(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("header body")
+	sig, err := KESSignObject(sk, 0, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := HeaderSize + 1755; len(sig) != want {
+		t.Fatalf("KES object is %d bytes, want %d", len(sig), want)
+	}
+	obj, err := DecodeAs(sig, KindSignature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Alg != AlgHashedCompactSum6KESFNDSA512 {
+		t.Fatalf("object names %s", obj.Alg)
+	}
+	if ok, err := KESVerifyObject(vk, 0, msg, sig); !ok || err != nil {
+		t.Fatalf("valid signature: %v, %v", ok, err)
+	}
+	if ok, err := KESVerifyObject(vk, 1, msg, sig); ok || err != nil {
+		t.Fatalf("wrong period: %v, %v", ok, err)
+	}
+	if ok, err := KESVerifyObject(vk, 0, []byte("other"), sig); ok || err != nil {
+		t.Fatalf("wrong message: %v, %v", ok, err)
+	}
+	// The same seed under the plain scheme has another root key.
+	_, plainVk, err := kes.Sum6FNDSA512.KeyGen(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := KESVerifyObject(plainVk, 0, msg, sig); ok || err != nil {
+		t.Fatalf("plain root key: %v, %v", ok, err)
+	}
+	if IsSignatureObject(sig) {
+		t.Fatal("a KES signature counts as a plain signature object")
+	}
+}
+
+func TestConfigKESAlgorithm(t *testing.T) {
+	t.Parallel()
+	var nilCfg *Config
+	if got := nilCfg.KESAlgorithm(); got != AlgSum6KESFNDSA512 {
+		t.Fatalf("nil config: %s", got)
+	}
+	if got := (&Config{Enabled: true}).KESAlgorithm(); got != AlgSum6KESFNDSA512 {
+		t.Fatalf("default: %s", got)
+	}
+	cfg := &Config{Enabled: true, KES: AlgHashedCompactSum6KESFNDSA512}
+	if got := cfg.KESAlgorithm(); got != AlgHashedCompactSum6KESFNDSA512 {
+		t.Fatalf("hashed compact: %s", got)
+	}
+	if got := cfg.KESScheme(); got != kes.HashedCompactSum6FNDSA512 {
+		t.Fatalf("scheme: %+v", got)
+	}
+	if got := (&Config{Enabled: true}).KESScheme(); got != kes.Sum6FNDSA512 {
+		t.Fatalf("default scheme: %+v", got)
+	}
+}

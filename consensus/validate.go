@@ -719,9 +719,10 @@ func (v *HeaderValidator) validateKESSignature(
 	if v.pq.Active() {
 		if obj, err := pqcrypto.DecodeAs(
 			input.KesSignature, pqcrypto.KindSignature,
-		); err != nil || obj.Alg != pqcrypto.AlgSum6KESFNDSA512 {
+		); err != nil || obj.Alg != v.pq.KESAlgorithm() {
 			return fmt.Errorf(
-				"KES signature is not a Sum6KES-FN-DSA-512 object: %w",
+				"KES signature is not a %s object: %w",
+				v.pq.KESAlgorithm(),
 				pqcrypto.ErrLegacyRejected,
 			)
 		}

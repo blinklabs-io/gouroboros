@@ -55,6 +55,11 @@ const (
 	// AlgSum6KESFNDSA512 is Sum6KES over an FN-DSA-512 leaf. Local
 	// identifier.
 	AlgSum6KESFNDSA512 AlgID = 0xF101
+	// AlgHashedCompactSum6KESFNDSA512 is the hashed compact Sum6KES over an
+	// FN-DSA-512 leaf: the signature carries the signing leaf's key and one
+	// 32-byte hash per tree level, and the root verification key is 32 bytes
+	// as for AlgSum6KESFNDSA512. Local identifier.
+	AlgHashedCompactSum6KESFNDSA512 AlgID = 0xF102
 	// AlgLaV128FS is the LaV lattice VRF at its 128-bit parameter set, with
 	// inner challenges derived from the transcript (Lav128FS v1). Local
 	// identifier. It replaces the 0xF201 identifier of an earlier prototype,
@@ -118,6 +123,10 @@ var algSpecs = map[AlgID]algSpec{
 	}},
 	AlgSum6KESFNDSA512: {"Sum6KES-FN-DSA-512", map[Kind]bodySize{
 		KindPublicKey: exact(32), KindSignature: exact(2780),
+	}},
+	AlgHashedCompactSum6KESFNDSA512: {"HashedCompactSum6KES-FN-DSA-512", map[Kind]bodySize{
+		// Leaf signature 666, leaf key 897 and six 32-byte hashes.
+		KindPublicKey: exact(32), KindSignature: exact(1755),
 	}},
 	// A vote list holds one FN-DSA-512 signature per signer. The bound
 	// only limits allocation: the verifier enforces the layout.

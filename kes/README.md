@@ -26,6 +26,25 @@ The implementation uses MMM Sum-Composition with depth 6 (Sum6Kes):
 
 Each period lasts `slotsPerKESPeriod` slots (129,600 on mainnet, roughly 36 hours).
 
+## Post-quantum variants
+
+`SumScheme` composes the same tree over any leaf scheme. `Sum6FNDSA512` uses
+FN-DSA-512 leaves: the signature holds two leaf keys (2780 bytes).
+
+`HashedCompactSum6FNDSA512` shrinks the signature to 1755 bytes. Every subtree
+key is a BLAKE2b-256 hash, the leaf key's hash taken under prefix `0x00` and an
+inner node's hash of its two children under prefix `0x01`, so the root key stays
+32 bytes. The signature is
+
+    leaf signature (666) || leaf key (897) || sibling 1 || ... || sibling 6 (32 each)
+
+with sibling 1 beside the leaf and sibling 6 the root's other child. The
+verifier hashes the leaf key and folds in each sibling, on the left when the
+matching bit of the period (least significant first) is set, then compares the
+result with the root. The secret key layout is the plain scheme's with 32-byte
+child keys (608 bytes), so keys are stored and evolved the same way, but the
+two schemes' keys and signatures do not interchange.
+
 ## Usage
 
 See the package documentation on [pkg.go.dev](https://pkg.go.dev/github.com/blinklabs-io/gouroboros/kes) for API details.

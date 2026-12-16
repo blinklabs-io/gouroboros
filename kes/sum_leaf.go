@@ -54,9 +54,30 @@ type LeafScheme interface {
 // Below the root, a node's verification key is the BLAKE2b-256 hash of its two
 // children's keys, so only the lowest level carries full leaf keys: the
 // signature holds two leaf verification keys and 64 bytes per level above.
+//
+// With HashedLeaves set the scheme is the hashed compact variant. Every
+// subtree key is a 32-byte hash, leaf keys included:
+//
+//	leaf node  = BLAKE2b-256(0x00 || leaf verification key)
+//	inner node = BLAKE2b-256(0x01 || left node || right node)
+//
+// The prefixes keep a leaf hash from being read as an inner node. The root is
+// the root node, so the key an operational certificate carries stays 32 bytes.
+// A signature omits every hash the verifier can recompute and holds only the
+// signing leaf's key and the sibling at each level:
+//
+//	leaf signature || leaf verification key || sibling 1 || ... || sibling Depth
+//
+// Sibling 1 is the leaf's sibling and sibling Depth the root's other child.
+// The verifier hashes the leaf key, then combines it with sibling i on the
+// left when bit i-1 of the period is set and on the right otherwise, and
+// compares the result with the root. The secret key layout is that of the
+// plain scheme, with 32-byte child keys at every level.
 type SumScheme struct {
 	Depth uint64
 	Leaf  LeafScheme
+	// HashedLeaves selects the hashed compact construction.
+	HashedLeaves bool
 }
 
 // SumSecretKey is a secret key for a SumScheme.
@@ -108,7 +129,7 @@ func (s SumScheme) validate() error {
 // vkSize is the verification key size of a subtree of the given depth: the
 // full leaf key at depth 0, a 32-byte hash above it.
 func (s SumScheme) vkSize(depth uint64) int {
-	if depth == 0 {
+	if depth == 0 && !s.HashedLeaves {
 		return s.Leaf.VerificationKeySize()
 	}
 	return blake2b.Size256
@@ -116,6 +137,11 @@ func (s SumScheme) vkSize(depth uint64) int {
 
 func (s SumScheme) sigSize(depth uint64) int {
 	size := s.Leaf.SignatureSize()
+	if s.HashedLeaves {
+		// Depth is at most MaxKeyGenDepth, so the conversion cannot overflow.
+		return size + s.Leaf.VerificationKeySize() +
+			int(depth)*blake2b.Size256 //nolint:gosec
+	}
 	for d := uint64(1); d <= depth; d++ {
 		size += 2 * s.vkSize(d-1)
 	}
@@ -178,7 +204,7 @@ func (s SumScheme) KeyGen(seed []byte) (*SumSecretKey, []byte, error) {
 func (s SumScheme) keyGen(depth uint64, seed, data []byte) ([]byte, error) {
 	if depth == 0 {
 		copy(data[:kesSeedSize], seed)
-		return s.Leaf.PublicKey(seed)
+		return s.leafNode(seed)
 	}
 	leftSeed := expandSeed(seed, 0x01)
 	defer cryptoutil.Wipe(leftSeed)
@@ -200,12 +226,12 @@ func (s SumScheme) keyGen(depth uint64, seed, data []byte) ([]byte, error) {
 	copy(data[off:off+vkLen], leftVk)
 	off += vkLen
 	copy(data[off:off+vkLen], rightVk)
-	return hashVkPair(leftVk, rightVk), nil
+	return s.hashPair(leftVk, rightVk), nil
 }
 
 func (s SumScheme) publicKeyFromSeed(depth uint64, seed []byte) ([]byte, error) {
 	if depth == 0 {
-		return s.Leaf.PublicKey(seed)
+		return s.leafNode(seed)
 	}
 	leftSeed := expandSeed(seed, 0x01)
 	defer cryptoutil.Wipe(leftSeed)
@@ -219,7 +245,17 @@ func (s SumScheme) publicKeyFromSeed(depth uint64, seed []byte) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	return hashVkPair(leftVk, rightVk), nil
+	return s.hashPair(leftVk, rightVk), nil
+}
+
+// leafNode is a depth-0 subtree's key: the leaf verification key itself, or
+// its hash in the hashed compact scheme.
+func (s SumScheme) leafNode(seed []byte) ([]byte, error) {
+	vk, err := s.Leaf.PublicKey(seed)
+	if err != nil || !s.HashedLeaves {
+		return vk, err
+	}
+	return hashLeaf(vk), nil
 }
 
 func (s SumScheme) checkKey(sk *SumSecretKey) error {
@@ -229,7 +265,7 @@ func (s SumScheme) checkKey(sk *SumSecretKey) error {
 	if sk.Data == nil {
 		return errors.New("kes: secret key has been erased")
 	}
-	if sk.scheme.Depth != s.Depth || sk.scheme.Leaf != s.Leaf {
+	if sk.scheme != s {
 		return errors.New("kes: secret key belongs to a different scheme")
 	}
 	if len(sk.Data) != s.SecretKeySize() {
@@ -270,31 +306,66 @@ func (s SumScheme) sign(
 	data, msg, sig []byte,
 ) error {
 	if depth == 0 {
-		leafSig, err := s.Leaf.Sign(data[:kesSeedSize], msg)
-		if err != nil {
-			return err
-		}
-		if len(leafSig) != len(sig) {
-			return fmt.Errorf(
-				"kes: %s leaf signature is %d bytes, want %d",
-				s.Leaf.Name(),
-				len(leafSig),
-				len(sig),
-			)
-		}
-		copy(sig, leafSig)
-		return nil
+		return s.signLeaf(data[:kesSeedSize], msg, sig)
 	}
 	childSize := s.skSize(depth - 1)
 	childSig := s.sigSize(depth - 1)
 	vkLen := s.vkSize(depth - 1)
 	off := childSize + kesSeedSize
-	copy(sig[childSig:childSig+2*vkLen], data[off:off+2*vkLen])
 	half := uint64(1) << (depth - 1)
+	if s.HashedLeaves {
+		// Only the sibling of the path's child travels in the signature.
+		sibling := off + vkLen
+		if period >= half {
+			sibling = off
+		}
+		copy(sig[childSig:childSig+vkLen], data[sibling:sibling+vkLen])
+	} else {
+		copy(sig[childSig:childSig+2*vkLen], data[off:off+2*vkLen])
+	}
 	if period >= half {
 		period -= half
 	}
 	return s.sign(depth-1, period, data[:childSize], msg, sig[:childSig])
+}
+
+// keyedSigner is implemented by a leaf scheme that can return the
+// verification key from the same key derivation that signs, which saves the
+// hashed compact scheme a second key generation per signature.
+type keyedSigner interface {
+	SignWithKey(seed, msg []byte) (vk, sig []byte, err error)
+}
+
+// signLeaf writes the leaf signature into sig, followed by the leaf
+// verification key in the hashed compact scheme.
+func (s SumScheme) signLeaf(seed, msg, sig []byte) error {
+	var vk, leafSig []byte
+	var err error
+	switch ks, ok := s.Leaf.(keyedSigner); {
+	case !s.HashedLeaves:
+		leafSig, err = s.Leaf.Sign(seed, msg)
+	case ok:
+		vk, leafSig, err = ks.SignWithKey(seed, msg)
+	default:
+		if vk, err = s.Leaf.PublicKey(seed); err == nil {
+			leafSig, err = s.Leaf.Sign(seed, msg)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	leafSigSize := s.Leaf.SignatureSize()
+	if len(leafSig) != leafSigSize {
+		return fmt.Errorf(
+			"kes: %s leaf signature is %d bytes, want %d",
+			s.Leaf.Name(),
+			len(leafSig),
+			leafSigSize,
+		)
+	}
+	copy(sig, leafSig)
+	copy(sig[leafSigSize:], vk)
+	return nil
 }
 
 // Update evolves the key to the next period. Like Update, it consumes sk:
@@ -355,7 +426,32 @@ func (s SumScheme) Verify(vk []byte, period uint64, msg, sig []byte) bool {
 		len(sig) != s.SignatureSize() {
 		return false
 	}
+	if s.HashedLeaves {
+		return s.verifyHashed(vk, period, msg, sig)
+	}
 	return s.verify(s.Depth, vk, period, msg, sig)
+}
+
+// verifyHashed recomputes the root from the signing leaf's key and the
+// sibling hashes, then checks the leaf signature under that key.
+func (s SumScheme) verifyHashed(vk []byte, period uint64, msg, sig []byte) bool {
+	leafSigSize := s.Leaf.SignatureSize()
+	leafVkEnd := leafSigSize + s.Leaf.VerificationKeySize()
+	leafVk := sig[leafSigSize:leafVkEnd]
+	if !s.Leaf.Verify(leafVk, msg, sig[:leafSigSize]) {
+		return false
+	}
+	node := hashLeaf(leafVk)
+	for level := range s.Depth {
+		off := leafVkEnd + int(level)*blake2b.Size256
+		sibling := sig[off : off+blake2b.Size256]
+		if period>>level&1 == 1 {
+			node = hashNode(sibling, node)
+		} else {
+			node = hashNode(node, sibling)
+		}
+	}
+	return subtle.ConstantTimeCompare(node, vk) == 1
 }
 
 func (s SumScheme) verify(
@@ -383,6 +479,35 @@ func (s SumScheme) verify(
 
 func hashVkPair(left, right []byte) []byte {
 	h, _ := blake2b.New256(nil)
+	h.Write(left)
+	h.Write(right)
+	return h.Sum(nil)
+}
+
+// hashPair combines two child keys into their parent's key.
+func (s SumScheme) hashPair(left, right []byte) []byte {
+	if s.HashedLeaves {
+		return hashNode(left, right)
+	}
+	return hashVkPair(left, right)
+}
+
+// Prefixes that separate a leaf hash from an inner node hash.
+const (
+	hashedLeafPrefix = 0x00
+	hashedNodePrefix = 0x01
+)
+
+func hashLeaf(vk []byte) []byte {
+	h, _ := blake2b.New256(nil)
+	h.Write([]byte{hashedLeafPrefix})
+	h.Write(vk)
+	return h.Sum(nil)
+}
+
+func hashNode(left, right []byte) []byte {
+	h, _ := blake2b.New256(nil)
+	h.Write([]byte{hashedNodePrefix})
 	h.Write(left)
 	h.Write(right)
 	return h.Sum(nil)
@@ -423,10 +548,10 @@ func (s SumScheme) SecretKeyFromBytes(period uint64, data []byte) (*SumSecretKey
 // at depth 0 it derives the leaf key from the active seed.
 func (s SumScheme) rootKey(depth uint64, data []byte) ([]byte, error) {
 	if depth == 0 {
-		return s.Leaf.PublicKey(data[:kesSeedSize])
+		return s.leafNode(data[:kesSeedSize])
 	}
 	childSize := s.skSize(depth - 1)
 	vkLen := s.vkSize(depth - 1)
 	off := childSize + kesSeedSize
-	return hashVkPair(data[off:off+vkLen], data[off+vkLen:off+2*vkLen]), nil
+	return s.hashPair(data[off:off+vkLen], data[off+vkLen:off+2*vkLen]), nil
 }

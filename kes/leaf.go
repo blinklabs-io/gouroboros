@@ -38,6 +38,11 @@ var (
 	CardanoSum6 = SumScheme{Depth: CardanoKesDepth, Leaf: Ed25519Leaf}
 	// Sum6FNDSA512 is Sum6KES over an FN-DSA-512 leaf.
 	Sum6FNDSA512 = SumScheme{Depth: CardanoKesDepth, Leaf: FNDSA512Leaf}
+	// HashedCompactSum6FNDSA512 is the hashed compact Sum6KES over an
+	// FN-DSA-512 leaf.
+	HashedCompactSum6FNDSA512 = SumScheme{
+		Depth: CardanoKesDepth, Leaf: FNDSA512Leaf, HashedLeaves: true,
+	}
 )
 
 type ed25519Leaf struct{}
@@ -96,6 +101,18 @@ func (l fndsaLeaf) Sign(seed, msg []byte) ([]byte, error) {
 		return nil, err
 	}
 	return fndsa.Sign(nil, sk, fndsa.DOMAIN_NONE, 0, msg)
+}
+
+// SignWithKey signs msg and returns the verification key of the same key
+// derivation.
+func (l fndsaLeaf) SignWithKey(seed, msg []byte) ([]byte, []byte, error) {
+	sk, vk, err := l.keyGen(seed)
+	defer cryptoutil.Wipe(sk)
+	if err != nil {
+		return nil, nil, err
+	}
+	sig, err := fndsa.Sign(nil, sk, fndsa.DOMAIN_NONE, 0, msg)
+	return vk, sig, err
 }
 
 func (fndsaLeaf) Verify(vk, msg, sig []byte) bool {

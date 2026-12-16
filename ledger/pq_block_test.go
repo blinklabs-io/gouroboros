@@ -65,10 +65,14 @@ func pqTestKeys(t *testing.T) *pqKeys {
 }
 
 func buildPQKeys() (*pqKeys, error) {
-	k := &pqKeys{cfg: &pqcrypto.Config{Enabled: true}}
+	return buildPQKeysFor(0)
+}
+
+func buildPQKeysFor(kesAlg pqcrypto.AlgID) (*pqKeys, error) {
+	k := &pqKeys{cfg: &pqcrypto.Config{Enabled: true, KES: kesAlg}}
 	copy(k.cfg.VRFSeed[:], bytes.Repeat([]byte{0x42}, 32))
 	copy(k.vrfSeed[:], bytes.Repeat([]byte{0x33}, 32))
-	sk, vk, err := kes.Sum6FNDSA512.KeyGen(bytes.Repeat([]byte{0x11}, 32))
+	sk, vk, err := k.cfg.KESScheme().KeyGen(bytes.Repeat([]byte{0x11}, 32))
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +415,34 @@ func TestValidateOpCertWithConfigFollowsPQGate(t *testing.T) {
 		legacyCert, edVkey, slot, pqTestSlotsPerKesPeriod, maxEvolutions,
 	)
 	require.NoError(t, err)
+}
+
+func TestVerifyBlockPQKESSchemeFollowsConfig(t *testing.T) {
+	t.Parallel()
+	plain := pqTestKeys(t)
+	hashed, err := buildPQKeysFor(pqcrypto.AlgHashedCompactSum6KESFNDSA512)
+	require.NoError(t, err)
+
+	hashedBlock := buildPQBlock(t, hashed, hashed.parts)
+	plainBlock := buildPQBlock(t, plain, plain.parts)
+	require.Less(t, len(hashedBlock.Header().Cbor()), len(plainBlock.Header().Cbor()))
+
+	_, err = verifyPQBlock(hashedBlock, pqVerifyConfig(hashed.cfg))
+	require.NoError(t, err)
+	_, err = verifyPQBlock(hashedBlock, pqVerifyConfig(plain.cfg))
+	require.ErrorIs(t, err, pqcrypto.ErrLegacyRejected)
+	_, err = verifyPQBlock(plainBlock, pqVerifyConfig(hashed.cfg))
+	require.ErrorIs(t, err, pqcrypto.ErrLegacyRejected)
+
+	valid, err := ledger.VerifyKesWithConfig(
+		hashedBlock.Header(), pqTestSlotsPerKesPeriod, hashed.cfg,
+	)
+	require.NoError(t, err)
+	require.True(t, valid)
+	_, err = ledger.VerifyKesWithConfig(
+		hashedBlock.Header(), pqTestSlotsPerKesPeriod, plain.cfg,
+	)
+	require.ErrorIs(t, err, pqcrypto.ErrLegacyRejected)
 }
 
 func TestVerifyKesWithConfigFollowsPQGate(t *testing.T) {

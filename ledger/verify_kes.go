@@ -138,7 +138,7 @@ func VerifyKesComponents(
 
 // VerifyKesComponentsWithConfig is VerifyKesComponents for a network with the
 // given post-quantum setting. When pq is enabled the signature must be a
-// Sum6KES-FN-DSA-512 object and the hot verification key stays the raw 32
+// KES object of the scheme pq selects and the hot verification key stays the raw 32
 // bytes. When pq is nil or disabled, a pqcrypto object is rejected with
 // pqcrypto.ErrNotEnabled.
 func VerifyKesComponentsWithConfig(
@@ -156,6 +156,7 @@ func VerifyKesComponentsWithConfig(
 	if pq.Active() {
 		return verifyKesComponentsPQ(
 			bodyCbor, signature, hotVkey, kesPeriod, slot, slotsPerKesPeriod,
+			pq.KESAlgorithm(),
 		)
 	}
 	if pqcrypto.IsObject(signature) {
@@ -185,11 +186,13 @@ func verifyKesComponentsPQ(
 	kesPeriod uint64,
 	slot uint64,
 	slotsPerKesPeriod uint64,
+	kesAlg pqcrypto.AlgID,
 ) (bool, error) {
 	obj, err := pqcrypto.DecodeAs(signature, pqcrypto.KindSignature)
-	if err != nil || obj.Alg != pqcrypto.AlgSum6KESFNDSA512 {
+	if err != nil || obj.Alg != kesAlg {
 		return false, fmt.Errorf(
-			"KES signature is not a Sum6KES-FN-DSA-512 object: %w",
+			"KES signature is not a %s object: %w",
+			kesAlg,
 			pqcrypto.ErrLegacyRejected,
 		)
 	}

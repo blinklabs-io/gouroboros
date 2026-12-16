@@ -15,32 +15,78 @@
 package pqcrypto
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/kes"
 )
 
-// KESSignObject signs msg at period with a Sum6KES-FN-DSA-512 key and returns
-// the signature as a versioned object.
+// KESSchemeOf returns the KES scheme an algorithm identifier names, and false
+// when the identifier is not a KES scheme.
+func KESSchemeOf(alg AlgID) (kes.SumScheme, bool) {
+	switch alg { //nolint:exhaustive // every other identifier is not a KES scheme
+	case AlgSum6KESFNDSA512:
+		return kes.Sum6FNDSA512, true
+	case AlgHashedCompactSum6KESFNDSA512:
+		return kes.HashedCompactSum6FNDSA512, true
+	default:
+		return kes.SumScheme{}, false
+	}
+}
+
+// KESAlgorithmOf returns the identifier of the scheme a KES secret key
+// belongs to.
+func KESAlgorithmOf(sk *kes.SumSecretKey) (AlgID, error) {
+	scheme := sk.Scheme()
+	for _, alg := range []AlgID{
+		AlgSum6KESFNDSA512, AlgHashedCompactSum6KESFNDSA512,
+	} {
+		if known, _ := KESSchemeOf(alg); known == scheme {
+			return alg, nil
+		}
+	}
+	return 0, errors.New("pqcrypto: KES key belongs to an unsupported scheme")
+}
+
+// IsKESSignatureObject reports whether b is a well-formed signature object of
+// any KES scheme.
+func IsKESSignatureObject(b []byte) bool {
+	obj, err := DecodeAs(b, KindSignature)
+	if err != nil {
+		return false
+	}
+	_, ok := KESSchemeOf(obj.Alg)
+	return ok
+}
+
+// KESSignObject signs msg at period with a KES key and returns the signature
+// as a versioned object naming the key's scheme.
 func KESSignObject(sk *kes.SumSecretKey, period uint64, msg []byte) ([]byte, error) {
-	sig, err := kes.Sum6FNDSA512.Sign(sk, period, msg)
+	alg, err := KESAlgorithmOf(sk)
 	if err != nil {
 		return nil, err
 	}
-	return Encode(AlgSum6KESFNDSA512, KindSignature, sig)
+	scheme, _ := KESSchemeOf(alg)
+	sig, err := scheme.Sign(sk, period, msg)
+	if err != nil {
+		return nil, err
+	}
+	return Encode(alg, KindSignature, sig)
 }
 
 // KESVerifyObject verifies a KES signature object against the raw 32-byte
 // root verification key an operational certificate carries. The root key
 // stays raw because the opcert binds it under the cold key's signature, and
-// the signature object names the scheme.
+// the signature object names the scheme. A caller that enforces a network's
+// scheme compares the object's algorithm with Config.KESAlgorithm first.
 func KESVerifyObject(vk []byte, period uint64, msg, sigObj []byte) (bool, error) {
 	sig, err := DecodeAs(sigObj, KindSignature)
 	if err != nil {
 		return false, err
 	}
-	if sig.Alg != AlgSum6KESFNDSA512 {
+	scheme, ok := KESSchemeOf(sig.Alg)
+	if !ok {
 		return false, fmt.Errorf("%w: %s is not a KES scheme", ErrMalformed, sig.Alg)
 	}
-	return kes.Sum6FNDSA512.Verify(vk, period, msg, sig.Body), nil
+	return scheme.Verify(vk, period, msg, sig.Body), nil
 }

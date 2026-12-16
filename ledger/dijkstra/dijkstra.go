@@ -676,8 +676,7 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 }
 
 func isPQKESSignature(b []byte) bool {
-	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindSignature)
-	return err == nil && obj.Alg == pqcrypto.AlgSum6KESFNDSA512
+	return pqcrypto.IsKESSignatureObject(b)
 }
 
 // validateLeiosHeaderExtension checks leios_certified is a CBOR bool and

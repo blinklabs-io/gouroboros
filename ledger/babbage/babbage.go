@@ -368,8 +368,7 @@ func isLaVProofObject(b []byte) bool {
 }
 
 func isKESSignatureObject(b []byte) bool {
-	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindSignature)
-	return err == nil && obj.Alg == pqcrypto.AlgSum6KESFNDSA512
+	return pqcrypto.IsKESSignatureObject(b)
 }
 
 func validateFixedLengthByteString(

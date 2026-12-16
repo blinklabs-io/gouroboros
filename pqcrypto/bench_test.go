@@ -180,17 +180,27 @@ func BenchmarkHybridSignatures(b *testing.B) {
 }
 
 func BenchmarkSum6KESFNDSA512(b *testing.B) {
-	s := kes.Sum6FNDSA512
+	benchmarkKES(b, kes.Sum6FNDSA512)
+}
+
+// BenchmarkHashedCompactSum6KESFNDSA512 measures the hashed compact variant,
+// whose signature carries one leaf key and six sibling hashes.
+func BenchmarkHashedCompactSum6KESFNDSA512(b *testing.B) {
+	benchmarkKES(b, kes.HashedCompactSum6FNDSA512)
+}
+
+func benchmarkKES(b *testing.B, s kes.SumScheme) {
 	seed := bytes.Repeat([]byte{2}, 32)
+	sk, vk, _ := s.KeyGen(seed)
+	sig, _ := s.Sign(sk, 0, benchMsg)
 	b.Run("KeyGen", func(b *testing.B) {
 		for b.Loop() {
 			if _, _, err := s.KeyGen(seed); err != nil {
 				b.Fatal(err)
 			}
 		}
+		reportSizes(b, len(vk), len(sig))
 	})
-	sk, vk, _ := s.KeyGen(seed)
-	sig, _ := s.Sign(sk, 0, benchMsg)
 	b.Run("Sign", func(b *testing.B) {
 		for b.Loop() {
 			if _, err := s.Sign(sk, 0, benchMsg); err != nil {

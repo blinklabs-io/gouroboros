@@ -42,27 +42,44 @@ var (
 	pqFixtureOnce sync.Once
 	pqFixtureVal  *pqFixture
 	pqFixtureErr  error
+
+	pqHashedFixtureOnce sync.Once
+	pqHashedFixtureVal  *pqFixture
+	pqHashedFixtureErr  error
 )
+
+// pqHashedFixture is pqTestFixture on a network whose KES scheme is the
+// hashed compact one.
+func pqHashedFixture(t *testing.T) *pqFixture {
+	t.Helper()
+	pqHashedFixtureOnce.Do(func() {
+		pqHashedFixtureVal, pqHashedFixtureErr = buildPQFixture(
+			pqcrypto.AlgHashedCompactSum6KESFNDSA512,
+		)
+	})
+	require.NoError(t, pqHashedFixtureErr)
+	return pqHashedFixtureVal
+}
 
 // pqTestFixture forges one PQ header from deterministic seeds. It is built
 // once because the LaV setup and proof are the slow steps.
 func pqTestFixture(t *testing.T) *pqFixture {
 	t.Helper()
 	pqFixtureOnce.Do(func() {
-		pqFixtureVal, pqFixtureErr = buildPQFixture()
+		pqFixtureVal, pqFixtureErr = buildPQFixture(0)
 	})
 	require.NoError(t, pqFixtureErr)
 	return pqFixtureVal
 }
 
-func buildPQFixture() (*pqFixture, error) {
-	cfg := &pqcrypto.Config{Enabled: true}
+func buildPQFixture(kesAlg pqcrypto.AlgID) (*pqFixture, error) {
+	cfg := &pqcrypto.Config{Enabled: true, KES: kesAlg}
 	copy(cfg.VRFSeed[:], bytes.Repeat([]byte{0x42}, 32))
 	networkCfg := testNetworkConfig()
 	networkCfg.ActiveSlotCoeff = common.GenesisRat{Rat: big.NewRat(1, 1)}
 	networkCfg.PQ = cfg
 
-	kesSk, kesVk, err := kes.Sum6FNDSA512.KeyGen(bytes.Repeat([]byte{0x11}, 32))
+	kesSk, kesVk, err := cfg.KESScheme().KeyGen(bytes.Repeat([]byte{0x11}, 32))
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +195,35 @@ func TestPQHeaderGateOnAccepts(t *testing.T) {
 	require.Len(t, res.VrfOutput, pqcrypto.VRFOutputSize)
 	// The header is the size the experiment budgets for.
 	require.Greater(t, len(f.bodyCbor)+len(f.header.Signature), 20000)
+}
+
+func TestPQHeaderKESSchemeFollowsConfig(t *testing.T) {
+	t.Parallel()
+	plain := pqTestFixture(t)
+	hashed := pqHashedFixture(t)
+	require.Less(t, len(hashed.header.Signature), len(plain.header.Signature))
+
+	res := NewHeaderValidator(hashed.networkCfg).ValidateHeader(hashed.inputCopy())
+	require.Empty(t, res.Errors)
+	require.True(t, res.Valid)
+
+	// A header signed under one scheme is rejected on a network that selects
+	// the other.
+	for name, tc := range map[string]struct{ cfg, header *pqFixture }{
+		"hashed header on plain network": {plain, hashed},
+		"plain header on hashed network": {hashed, plain},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requireErrorIs(
+				t,
+				NewHeaderValidator(tc.cfg.networkCfg).ValidateHeader(
+					tc.header.inputCopy(),
+				),
+				pqcrypto.ErrLegacyRejected,
+			)
+		})
+	}
 }
 
 func TestPQHeaderGateOnRejectsClassical(t *testing.T) {

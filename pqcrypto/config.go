@@ -17,6 +17,8 @@ package pqcrypto
 import (
 	"errors"
 	"sync"
+
+	"github.com/blinklabs-io/gouroboros/kes"
 )
 
 // ErrNotEnabled is returned when a post-quantum object appears on a network
@@ -44,6 +46,9 @@ type Config struct {
 	// VRFSeed is the seed of the LaV public setup every VRF key on the
 	// network shares. A network fixes it in genesis.
 	VRFSeed [VRFSeedSize]byte
+	// KES names the KES scheme every header on the network is signed with.
+	// The zero value selects AlgSum6KESFNDSA512.
+	KES AlgID
 
 	once   sync.Once
 	params *VRFParams
@@ -53,6 +58,21 @@ type Config struct {
 // on a nil Config.
 func (c *Config) Active() bool {
 	return c != nil && c.Enabled
+}
+
+// KESAlgorithm returns the identifier of the KES signature objects the
+// network accepts. It is safe to call on a nil Config.
+func (c *Config) KESAlgorithm() AlgID {
+	if c == nil || c.KES == 0 {
+		return AlgSum6KESFNDSA512
+	}
+	return c.KES
+}
+
+// KESScheme returns the KES scheme the network selects.
+func (c *Config) KESScheme() kes.SumScheme {
+	scheme, _ := KESSchemeOf(c.KESAlgorithm())
+	return scheme
 }
 
 // VRFParams returns the LaV public setup for VRFSeed, expanding it on first
@@ -75,7 +95,11 @@ func IsObject(b []byte) bool {
 // a signature scheme: any pqcrypto signature that is not a KES signature.
 func IsSignatureObject(b []byte) bool {
 	obj, err := DecodeAs(b, KindSignature)
-	return err == nil && obj.Alg != AlgSum6KESFNDSA512
+	if err != nil {
+		return false
+	}
+	_, isKES := KESSchemeOf(obj.Alg)
+	return !isKES
 }
 
 // IsSignaturePublicKeyObject reports whether b is a well-formed public key
