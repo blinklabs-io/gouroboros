@@ -293,14 +293,10 @@ func validateAndOrderTxBodies(
 			)
 		}
 		if tx.Type() != int(body.EraId) {
-			return nil, rejectReply(
-				ReplyRejectionEraMismatch,
-				len(bodies),
-				invalidTxSubmissionMessage(
-					"transaction decoder returned era %d for era %d body",
-					tx.Type(),
-					body.EraId,
-				),
+			return nil, invalidTxSubmissionMessage(
+				"transaction decoder returned era %d for era %d body",
+				tx.Type(),
+				body.EraId,
 			)
 		}
 		actualId := TxId{EraId: body.EraId}

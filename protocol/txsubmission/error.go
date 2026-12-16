@@ -33,9 +33,6 @@ const (
 	ReplyRejectionAdvertisedSize ReplyRejectionReason = "advertised_size"
 	// ReplyRejectionDecode: a body did not decode as a transaction.
 	ReplyRejectionDecode ReplyRejectionReason = "decode"
-	// ReplyRejectionEraMismatch: a body decoded as a different era than the
-	// reply stated.
-	ReplyRejectionEraMismatch ReplyRejectionReason = "era_mismatch"
 	// ReplyRejectionUnrequested: a body's transaction ID was not requested,
 	// which includes a body whose content does not hash to its requested ID.
 	ReplyRejectionUnrequested ReplyRejectionReason = "unrequested"

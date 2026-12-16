@@ -182,9 +182,12 @@ txs, err := server.RequestTxs([]TxId{txId1, txId2})
 // Client provides transaction bodies via RequestTxsFunc callback
 ```
 
-When `RequestTxs` refuses the peer's reply it discards the bodies and returns a
-`*ReplyRejectedError`. `Reason` names the first check the reply failed and
-`Bodies` is how many bodies it carried. The error still matches
+When `RequestTxs` refuses a reply that reached body validation it discards the
+bodies and returns a `*ReplyRejectedError`. `Reason` names the first check the
+reply failed and `Bodies` is how many bodies it carried. A reply whose body
+collection exceeds the protocol limit fails earlier, while the message is
+decoded: the protocol shuts down and `RequestTxs` returns
+`ErrProtocolShuttingDown`, not a `*ReplyRejectedError`. The error still matches
 `ErrProtocolViolationInvalidMessage` or `ErrProtocolViolationRequestExceeded`
 with `errors.Is`.
 
