@@ -399,6 +399,22 @@ func validateObjectByteString(
 	return nil
 }
 
+// validateFixedObjectOrEmptyByteString is validateFixedOrObjectByteString
+// that also accepts an empty byte string: the VRF fields of a header on a
+// network with a public leader schedule, which carries no VRF certificate.
+// Whether a network accepts that form is decided during validation.
+func validateFixedObjectOrEmptyByteString(
+	data []byte,
+	expected int,
+	name string,
+	isObject func([]byte) bool,
+) error {
+	if len(data) == 1 && data[0] == cbor.CborTypeByteString {
+		return nil
+	}
+	return validateFixedOrObjectByteString(data, expected, name, isObject)
+}
+
 func isLaVKeyObject(b []byte) bool {
 	obj, err := pqcrypto.DecodeAs(b, pqcrypto.KindPublicKey)
 	return err == nil && obj.Alg == pqcrypto.AlgLaV128FS
@@ -523,7 +539,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			return err
 		}
 	}
-	if err := validateFixedOrObjectByteString(raw.VrfKey, 32, "VRF verification key", isLaVKeyObject); err != nil {
+	if err := validateFixedObjectOrEmptyByteString(raw.VrfKey, 32, "VRF verification key", isLaVKeyObject); err != nil {
 		return err
 	}
 	if err := common.ValidateDefiniteCBORArrayLength(
@@ -542,7 +558,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("decode VRF result: %w", err)
 	}
 	// Cardano ledger decoding preserves this length; consensus verifies it.
-	if err := validateFixedOrObjectByteString(vrfResult.Proof, 80, "VRF proof", isLaVProofObject); err != nil {
+	if err := validateFixedObjectOrEmptyByteString(vrfResult.Proof, 80, "VRF proof", isLaVProofObject); err != nil {
 		return err
 	}
 	var opCert struct {
@@ -576,16 +592,25 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if tmp.ProtoVersion.Major > uint64(1<<32-1) {
 		return errors.New("protocol version major exceeds uint32 maximum")
 	}
-	if len(tmp.VrfKey) != 32 && !isLaVKeyObject(tmp.VrfKey) {
+	if len(tmp.VrfKey) != 0 && len(tmp.VrfKey) != 32 &&
+		!isLaVKeyObject(tmp.VrfKey) {
 		return fmt.Errorf(
 			"vrf verification key must be 32 bytes, got %d",
 			len(tmp.VrfKey),
 		)
 	}
-	if len(tmp.VrfResult.Proof) != 80 && !isLaVProofObject(tmp.VrfResult.Proof) {
+	if len(tmp.VrfResult.Proof) != 0 && len(tmp.VrfResult.Proof) != 80 &&
+		!isLaVProofObject(tmp.VrfResult.Proof) {
 		return fmt.Errorf(
 			"vrf proof must be 80 bytes, got %d",
 			len(tmp.VrfResult.Proof),
+		)
+	}
+	// A header with no VRF certificate has neither key nor proof; one of the
+	// two alone is malformed.
+	if (len(tmp.VrfKey) == 0) != (len(tmp.VrfResult.Proof) == 0) {
+		return errors.New(
+			"VRF key and proof must both be empty or both be present",
 		)
 	}
 	if tmp.BlockBodySize > uint64(1<<32-1) {

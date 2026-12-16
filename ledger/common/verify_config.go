@@ -125,6 +125,12 @@ type VerifyConfig struct {
 		issueNumber uint64,
 		kesPeriod uint64,
 	) bool
+	// VRFFree validates a header of a network whose leader schedule is
+	// public and whose headers carry no VRF certificate. The header's VRF
+	// key, output and proof must all be empty, and no VRF check runs; every
+	// other header check is unchanged. It applies to Praos (Babbage and
+	// later) headers only.
+	VRFFree bool
 	// SkipBodyHashValidation disables block body integrity verification in
 	// VerifyBlock(), including the signed body size and body hash checks. When
 	// false (default), full block CBOR must be available for validation. Useful

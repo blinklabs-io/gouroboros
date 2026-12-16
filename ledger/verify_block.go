@@ -1177,7 +1177,35 @@ func verifyBlock(
 			err,
 		)
 	}
-	if config.PQ.Active() {
+	if config.VRFFree {
+		// The leader schedule is public, so the header has no VRF
+		// certificate. Exactly one representation is valid: an attached
+		// certificate would be bytes the leader can choose freely.
+		if isTPraos {
+			return false, "", 0, 0, common.NewValidationError(
+				common.ValidationErrorTypeVRF,
+				"VRF-free validation requires a Praos header",
+				map[string]any{"slot": slot, "block_number": blockNo},
+				nil,
+			)
+		}
+		if len(vrfKey) != 0 || len(vrfResult.Output) != 0 ||
+			len(vrfResult.Proof) != 0 {
+			return false, "", 0, 0, common.NewValidationError(
+				common.ValidationErrorTypeVRF,
+				"VRF-free header carries a VRF certificate",
+				map[string]any{
+					"slot":           slot,
+					"block_number":   blockNo,
+					"vrf_key_len":    len(vrfKey),
+					"vrf_proof_len":  len(vrfResult.Proof),
+					"vrf_output_len": len(vrfResult.Output),
+				},
+				nil,
+			)
+		}
+		vrfValid = true
+	} else if config.PQ.Active() {
 		vrfValid, err = verifyPQVrf(
 			config.PQ, isTPraos, vrfKey, vrfResult, vrfMsg,
 		)

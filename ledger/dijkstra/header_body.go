@@ -198,8 +198,13 @@ func decodeDijkstraHeaderBody(
 		return body, nil, err
 	}
 	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
-	// only the proof.
-	if len(body.VrfResult.Output) != vrfOutputSize &&
+	// only the proof. An empty output belongs to a header that carries no VRF
+	// certificate, key and proof included; validation decides whether a
+	// network accepts one.
+	emptyCertificate := len(body.VrfKey) == 0 &&
+		len(body.VrfResult.Proof) == 0
+	if (!emptyCertificate || len(body.VrfResult.Output) != 0) &&
+		len(body.VrfResult.Output) != vrfOutputSize &&
 		len(body.VrfResult.Output) != pqcrypto.VRFOutputSize {
 		return body, nil, fmt.Errorf(
 			"VRF output must be %d or %d bytes, got %d",
