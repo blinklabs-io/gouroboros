@@ -117,6 +117,68 @@ func BenchmarkClassicalSignatures(b *testing.B) {
 	})
 }
 
+// classicalSigner is the classical half of a hybrid signature.
+type classicalSigner struct {
+	name   string
+	pk     []byte
+	sign   func(msg []byte) []byte
+	verify func(msg, sig []byte) bool
+}
+
+func classicalSigners() []classicalSigner {
+	edSk := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed25519.SeedSize))
+	edPk := edSk.Public().(ed25519.PublicKey)
+	ed448Sk := ed448.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed448.SeedSize))
+	ed448Pk := ed448Sk.Public().(ed448.PublicKey)
+	return []classicalSigner{
+		{
+			name:   "Ed25519",
+			pk:     edPk,
+			sign:   func(msg []byte) []byte { return ed25519.Sign(edSk, msg) },
+			verify: func(msg, sig []byte) bool { return ed25519.Verify(edPk, msg, sig) },
+		},
+		{
+			name:   "Ed448",
+			pk:     ed448Pk,
+			sign:   func(msg []byte) []byte { return ed448.Sign(ed448Sk, msg, "") },
+			verify: func(msg, sig []byte) bool { return ed448.Verify(ed448Pk, msg, sig, "") },
+		},
+	}
+}
+
+// BenchmarkHybridSignatures measures a classical signature paired with a
+// post-quantum one over the same message, accepted only if both verify:
+// signing and verifying cost the sum of the two, and the key and signature
+// are the two concatenated.
+func BenchmarkHybridSignatures(b *testing.B) {
+	for _, c := range classicalSigners() {
+		for _, alg := range []AlgID{AlgMLDSA44, AlgFNDSA512, AlgSLHDSASHA2128s} {
+			s, _ := Scheme(alg)
+			seed := bytes.Repeat([]byte{1}, s.SeedSize())
+			pk, _ := s.PublicKey(seed)
+			pqSig, _ := s.Sign(seed, benchMsg)
+			classicalSig := c.sign(benchMsg)
+			name := c.name + "+" + alg.String()
+			b.Run(name+"/Sign", func(b *testing.B) {
+				for b.Loop() {
+					c.sign(benchMsg)
+					if _, err := s.Sign(seed, benchMsg); err != nil {
+						b.Fatal(err)
+					}
+				}
+				reportSizes(b, len(c.pk)+len(pk), len(classicalSig)+len(pqSig))
+			})
+			b.Run(name+"/Verify", func(b *testing.B) {
+				for b.Loop() {
+					if !c.verify(benchMsg, classicalSig) || !s.Verify(pk, benchMsg, pqSig) {
+						b.Fatal("verify failed")
+					}
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkSum6KESFNDSA512(b *testing.B) {
 	s := kes.Sum6FNDSA512
 	seed := bytes.Repeat([]byte{2}, 32)
