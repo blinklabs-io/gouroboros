@@ -113,6 +113,18 @@ type VerifyConfig struct {
 	// classical Ed25519, Byron bootstrap, Ed25519 KES and ECVRF values.
 	// When it is nil or disabled, a pqcrypto object is rejected.
 	PQ *pqcrypto.Config
+	// LookupIntroducedOpCert authorizes a header that reuses an operational
+	// certificate under operational certificate reuse, whose auth is empty
+	// and so proves nothing itself. It must report whether an ancestor of
+	// the block on the same chain introduced exactly this certificate with a
+	// verified cold signature. A nil callback, or one that returns false,
+	// rejects the block: validation fails closed.
+	LookupIntroducedOpCert func(
+		poolKeyHash Blake2b224,
+		hotVkey []byte,
+		issueNumber uint64,
+		kesPeriod uint64,
+	) bool
 	// SkipBodyHashValidation disables block body integrity verification in
 	// VerifyBlock(), including the signed body size and body hash checks. When
 	// false (default), full block CBOR must be available for validation. Useful

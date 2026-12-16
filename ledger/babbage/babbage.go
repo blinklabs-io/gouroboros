@@ -313,12 +313,33 @@ type BabbageBlockHeaderBody struct {
 	// comparison but not a key and not the input to the pool ID hash. Read
 	// the key through IssuerVkeyBytes.
 	IssuerVkeyObject []byte
+	// IssuerKeyHash holds the pool key hash the wire carries in the issuer
+	// position under operational certificate reuse, and is nil otherwise. The
+	// issuer verification key then appears only in a certificate's cold_auth,
+	// as IssuerVkeyObject, and is absent from a header that reuses a
+	// certificate.
+	IssuerKeyHash []byte
+}
+
+// PoolKeyHash returns the issuing pool's key hash: the issuer field itself
+// under operational certificate reuse, otherwise the Blake2b-224 hash of the
+// issuer verification key.
+func (b *BabbageBlockHeaderBody) PoolKeyHash() common.Blake2b224 {
+	if b.IssuerKeyHash != nil {
+		return common.NewBlake2b224(b.IssuerKeyHash)
+	}
+	return common.Blake2b224Hash(b.IssuerVkeyBytes())
 }
 
 // IssuerVkeyBytes returns the issuer verification key as it appears on the
 // wire: the post-quantum object when there is one, otherwise the 32-byte
-// Ed25519 key. The pool ID is the Blake2b-224 hash of these bytes.
+// Ed25519 key. The pool ID is the Blake2b-224 hash of these bytes. A header
+// that reuses an operational certificate carries no key and returns nil; use
+// PoolKeyHash for the pool.
 func (b *BabbageBlockHeaderBody) IssuerVkeyBytes() []byte {
+	if b.IssuerKeyHash != nil {
+		return b.IssuerVkeyObject
+	}
 	if b.IssuerVkeyObject != nil {
 		return b.IssuerVkeyObject
 	}
@@ -353,6 +374,27 @@ func validateFixedOrObjectByteString(
 			expected,
 			len(decoded),
 		)
+	}
+	return nil
+}
+
+// validateObjectByteString validates a definite byte string holding a
+// post-quantum object accepted by isObject.
+func validateObjectByteString(
+	data []byte,
+	name string,
+	isObject func([]byte) bool,
+) error {
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != cbor.CborTypeByteString ||
+		data[0]&0x1f == 0x1f {
+		return fmt.Errorf("%s must be a definite-length CBOR byte string", name)
+	}
+	var decoded []byte
+	if _, err := cbor.Decode(data, &decoded); err != nil {
+		return fmt.Errorf("decode %s: %w", name, err)
+	}
+	if !isObject(decoded) {
+		return fmt.Errorf("%s must be a post-quantum object", name)
 	}
 	return nil
 }
@@ -425,6 +467,15 @@ type babbageBlockHeaderBodyWire struct {
 	ProtoVersion  BabbageProtoVersion
 }
 
+// issuerWireBytes is the value of the header body's issuer position: the pool
+// key hash under operational certificate reuse, otherwise the key.
+func (b *BabbageBlockHeaderBody) issuerWireBytes() []byte {
+	if b.IssuerKeyHash != nil {
+		return b.IssuerKeyHash
+	}
+	return b.IssuerVkeyBytes()
+}
+
 // MarshalCBOR encodes the body's fields, taking the issuer verification key
 // from IssuerVkeyBytes so a post-quantum issuer key is written as its object.
 func (b BabbageBlockHeaderBody) MarshalCBOR() ([]byte, error) {
@@ -432,7 +483,7 @@ func (b BabbageBlockHeaderBody) MarshalCBOR() ([]byte, error) {
 		BlockNumber:   b.BlockNumber,
 		Slot:          b.Slot,
 		PrevHash:      b.PrevHash,
-		IssuerVkey:    b.IssuerVkeyBytes(),
+		IssuerVkey:    b.issuerWireBytes(),
 		VrfKey:        b.VrfKey,
 		VrfResult:     b.VrfResult,
 		BlockBodySize: b.BlockBodySize,
@@ -466,8 +517,11 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
 		return err
 	}
-	if err := validateFixedOrObjectByteString(raw.IssuerVkey, 32, "issuer verification key", pqcrypto.IsSignaturePublicKeyObject); err != nil {
-		return err
+	compactIssuer := isPoolKeyHashByteString(raw.IssuerVkey)
+	if !compactIssuer {
+		if err := validateFixedOrObjectByteString(raw.IssuerVkey, 32, "issuer verification key", pqcrypto.IsSignaturePublicKeyObject); err != nil {
+			return err
+		}
 	}
 	if err := validateFixedOrObjectByteString(raw.VrfKey, 32, "VRF verification key", isLaVKeyObject); err != nil {
 		return err
@@ -504,8 +558,16 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	if err := validateFixedLengthByteString(opCert.HotVkey, 32, "operational certificate hot key"); err != nil {
 		return err
 	}
-	if err := validateFixedOrObjectByteString(opCert.Signature, 64, "operational certificate signature", pqcrypto.IsSignatureObject); err != nil {
-		return err
+	compactOpCert := isCompactOpCertAuth(opCert.Signature)
+	if compactOpCert != compactIssuer {
+		return errors.New(
+			"issuer pool key hash and operational certificate auth must appear together",
+		)
+	}
+	if !compactOpCert {
+		if err := validateFixedOrObjectByteString(opCert.Signature, 64, "operational certificate signature", pqcrypto.IsSignatureObject); err != nil {
+			return err
+		}
 	}
 	var tmp babbageBlockHeaderBodyWire
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
@@ -535,7 +597,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			len(tmp.OpCert.HotVkey),
 		)
 	}
-	if len(tmp.OpCert.Signature) != 64 &&
+	if !tmp.OpCert.Compact && len(tmp.OpCert.Signature) != 64 &&
 		!pqcrypto.IsSignatureObject(tmp.OpCert.Signature) {
 		return fmt.Errorf(
 			"operational certificate signature must be 64 bytes, got %d",
@@ -554,10 +616,17 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		}
 	}
 	var issuerVkey common.IssuerVkey
-	var issuerVkeyObject []byte
-	if len(tmp.IssuerVkey) == len(issuerVkey) {
+	var issuerVkeyObject, issuerKeyHash []byte
+	switch {
+	case tmp.OpCert.Compact:
+		// The stand-in identifies the issuer for comparison, as it does for
+		// a key object; the pool is the wire hash.
+		issuerKeyHash = tmp.IssuerVkey
+		issuerVkeyObject = tmp.OpCert.ColdVkey
+		issuerVkey = common.IssuerVkey(common.Blake2b256Hash(issuerKeyHash))
+	case len(tmp.IssuerVkey) == len(issuerVkey):
 		copy(issuerVkey[:], tmp.IssuerVkey)
-	} else {
+	default:
 		issuerVkeyObject = tmp.IssuerVkey
 		issuerVkey = common.IssuerVkey(common.Blake2b256Hash(tmp.IssuerVkey))
 	}
@@ -567,6 +636,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		PrevHash:         prevHash,
 		IssuerVkey:       issuerVkey,
 		IssuerVkeyObject: issuerVkeyObject,
+		IssuerKeyHash:    issuerKeyHash,
 		VrfKey:           tmp.VrfKey,
 		VrfResult:        tmp.VrfResult,
 		BlockBodySize:    tmp.BlockBodySize,
@@ -584,6 +654,126 @@ type BabbageOpCert struct {
 	SequenceNumber uint64
 	KesPeriod      uint64
 	Signature      []byte
+	// Compact marks the operational certificate reuse wire form, whose fourth
+	// element is
+	//
+	//	auth = [ ? cold_auth ]
+	//	cold_auth = [issuer_vkey, sigma]
+	//
+	// instead of the signature. ColdVkey and Signature then hold issuer_vkey
+	// and sigma when the header introduces the certificate, and are both nil
+	// when it reuses one.
+	Compact  bool
+	ColdVkey []byte
+}
+
+type babbageOpCertLegacy struct {
+	cbor.StructAsArray
+	HotVkey        []byte
+	SequenceNumber uint64
+	KesPeriod      uint64
+	Signature      []byte
+}
+
+func (o BabbageOpCert) MarshalCBOR() ([]byte, error) {
+	if !o.Compact {
+		return cbor.Encode(&babbageOpCertLegacy{
+			HotVkey:        o.HotVkey,
+			SequenceNumber: o.SequenceNumber,
+			KesPeriod:      o.KesPeriod,
+			Signature:      o.Signature,
+		})
+	}
+	auth := []any{}
+	switch {
+	case o.ColdVkey != nil && o.Signature != nil:
+		auth = append(auth, []any{o.ColdVkey, o.Signature})
+	case o.ColdVkey != nil || o.Signature != nil:
+		return nil, errors.New(
+			"operational certificate auth needs both the cold key and the signature",
+		)
+	}
+	return cbor.Encode([]any{
+		o.HotVkey, o.SequenceNumber, o.KesPeriod, auth,
+	})
+}
+
+func (o *BabbageOpCert) UnmarshalCBOR(data []byte) error {
+	var elems []cbor.RawMessage
+	if _, err := cbor.Decode(data, &elems); err != nil {
+		return err
+	}
+	if len(elems) != 4 {
+		return fmt.Errorf(
+			"operational certificate must have 4 elements, got %d",
+			len(elems),
+		)
+	}
+	var out BabbageOpCert
+	if _, err := cbor.Decode(elems[0], &out.HotVkey); err != nil {
+		return err
+	}
+	if _, err := cbor.Decode(elems[1], &out.SequenceNumber); err != nil {
+		return err
+	}
+	if _, err := cbor.Decode(elems[2], &out.KesPeriod); err != nil {
+		return err
+	}
+	if !isCompactOpCertAuth(elems[3]) {
+		if _, err := cbor.Decode(elems[3], &out.Signature); err != nil {
+			return err
+		}
+		*o = out
+		return nil
+	}
+	out.Compact = true
+	var auth []cbor.RawMessage
+	if _, err := cbor.Decode(elems[3], &auth); err != nil {
+		return fmt.Errorf("decode operational certificate auth: %w", err)
+	}
+	switch len(auth) {
+	case 0:
+	case 1:
+		var pair []cbor.RawMessage
+		if _, err := cbor.Decode(auth[0], &pair); err != nil || len(pair) != 2 {
+			return errors.New("operational certificate cold_auth must be a pair")
+		}
+		if err := validateObjectByteString(pair[0], "cold_auth issuer key", pqcrypto.IsSignaturePublicKeyObject); err != nil {
+			return err
+		}
+		if err := validateObjectByteString(pair[1], "cold_auth signature", pqcrypto.IsSignatureObject); err != nil {
+			return err
+		}
+		if _, err := cbor.Decode(pair[0], &out.ColdVkey); err != nil {
+			return err
+		}
+		if _, err := cbor.Decode(pair[1], &out.Signature); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf(
+			"operational certificate auth holds %d elements, at most 1 allowed",
+			len(auth),
+		)
+	}
+	*o = out
+	return nil
+}
+
+// isCompactOpCertAuth reports whether the fourth operational certificate
+// element is the auth array of operational certificate reuse rather than a
+// signature byte string.
+func isCompactOpCertAuth(raw []byte) bool {
+	return len(raw) > 0 && raw[0]&cbor.CborTypeMask == cbor.CborTypeArray
+}
+
+// isPoolKeyHashByteString reports whether raw is a definite byte string of
+// exactly a pool key hash's length, the issuer under operational certificate
+// reuse.
+func isPoolKeyHashByteString(raw []byte) bool {
+	return validateFixedLengthByteString(
+		raw, common.Blake2b224Size, "issuer",
+	) == nil
 }
 
 type BabbageProtoVersion struct {
@@ -637,6 +827,8 @@ func (h *BabbageBlockHeader) ShareWithinCbor() {
 	b := &h.Body
 	b.VrfKey = cbor.ViewWithin(parent, b.VrfKey)
 	b.IssuerVkeyObject = cbor.ViewWithin(parent, b.IssuerVkeyObject)
+	b.IssuerKeyHash = cbor.ViewWithin(parent, b.IssuerKeyHash)
+	b.OpCert.ColdVkey = cbor.ViewWithin(parent, b.OpCert.ColdVkey)
 	b.VrfResult.Output = cbor.ViewWithin(parent, b.VrfResult.Output)
 	b.VrfResult.Proof = cbor.ViewWithin(parent, b.VrfResult.Proof)
 	b.OpCert.HotVkey = cbor.ViewWithin(parent, b.OpCert.HotVkey)
@@ -654,6 +846,19 @@ func (h *BabbageBlockHeader) Hash() common.Blake2b256 {
 // wire. See BabbageBlockHeaderBody.IssuerVkeyBytes.
 func (h *BabbageBlockHeader) IssuerVkeyBytes() []byte {
 	return h.Body.IssuerVkeyBytes()
+}
+
+// PoolKeyHash returns the issuing pool's key hash. See
+// BabbageBlockHeaderBody.PoolKeyHash.
+func (h *BabbageBlockHeader) PoolKeyHash() common.Blake2b224 {
+	return h.Body.PoolKeyHash()
+}
+
+// CompactIssuerKeyHash returns the pool key hash the header carries in the
+// issuer position under operational certificate reuse, and nil in the
+// classic form.
+func (h *BabbageBlockHeader) CompactIssuerKeyHash() []byte {
+	return h.Body.IssuerKeyHash
 }
 
 func (h *BabbageBlockHeader) PrevHash() common.Blake2b256 {

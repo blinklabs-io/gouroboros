@@ -42,6 +42,63 @@ type OpCert struct {
 	IssueNumber   uint64 // Certificate sequence/issue number
 	KesPeriod     uint64 // KES period at certificate creation
 	ColdSignature []byte // Cold key signature over the certificate, 64 bytes
+	// Compact marks a certificate in the operational certificate reuse form.
+	// ColdVkey and ColdSignature are then set only on a header that
+	// introduces the certificate, and are nil on one that reuses it.
+	Compact  bool
+	ColdVkey []byte
+}
+
+// HasAuth reports whether the certificate carries its cold key signature.
+func (o *OpCert) HasAuth() bool {
+	return !o.Compact || o.ColdSignature != nil
+}
+
+// ErrOpCertReuseForm is returned when a header's operational certificate form
+// does not match the network's setting.
+var ErrOpCertReuseForm = errors.New(
+	"operational certificate form does not match the network's reuse setting",
+)
+
+// VerifyOpCertAuth checks the cold-key authorization a header carries in the
+// operational certificate reuse form. The header's form must match the
+// network's setting. A certificate that carries its cold key must have a key
+// that hashes to poolKeyHash and a valid signature; introduced is then true.
+// A certificate with an empty auth returns introduced false: the caller must
+// find an ancestor on the same chain that introduced exactly this
+// certificate, because nothing in the header proves it.
+func VerifyOpCertAuth(
+	opCert *OpCert,
+	poolKeyHash common.Blake2b224,
+	pq *pqcrypto.Config,
+) (introduced bool, err error) {
+	if opCert == nil {
+		return false, errors.New("opcert is nil")
+	}
+	if opCert.Compact != pq.OpCertReuseActive() {
+		return false, fmt.Errorf(
+			"%w: header compact=%t, network reuse=%t",
+			ErrOpCertReuseForm,
+			opCert.Compact,
+			pq.OpCertReuseActive(),
+		)
+	}
+	if !opCert.Compact {
+		return false, errors.New("opcert is not in the reuse form")
+	}
+	if !opCert.HasAuth() {
+		return false, nil
+	}
+	if common.Blake2b224Hash(opCert.ColdVkey) != poolKeyHash {
+		return false, &OpCertError{
+			Field:   "issuer",
+			Message: "pool key hash does not match the cold key hash",
+		}
+	}
+	if err := verifyOpCertSignaturePQ(opCert, opCert.ColdVkey); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // OpCertError represents an error during OpCert validation
@@ -348,6 +405,8 @@ func babbageHeaderOpCert(oc babbage.BabbageOpCert) *OpCert {
 		IssueNumber:   oc.SequenceNumber,
 		KesPeriod:     oc.KesPeriod,
 		ColdSignature: oc.Signature,
+		Compact:       oc.Compact,
+		ColdVkey:      oc.ColdVkey,
 	}
 }
 

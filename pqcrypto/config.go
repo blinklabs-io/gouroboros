@@ -50,6 +50,12 @@ type Config struct {
 	// The zero value selects AlgSum6KESFNDSA512.
 	KES AlgID
 
+	// OpCertReuse selects the operational certificate reuse header form: the
+	// issuer is a pool key hash, and the certificate's cold key and signature
+	// travel only in the header that introduces the certificate on a chain.
+	// It has effect only while Enabled is true.
+	OpCertReuse bool
+
 	once   sync.Once
 	params *VRFParams
 }
@@ -73,6 +79,12 @@ func (c *Config) KESAlgorithm() AlgID {
 func (c *Config) KESScheme() kes.SumScheme {
 	scheme, _ := KESSchemeOf(c.KESAlgorithm())
 	return scheme
+}
+
+// OpCertReuseActive reports whether headers use the operational certificate
+// reuse form. It is safe to call on a nil Config.
+func (c *Config) OpCertReuseActive() bool {
+	return c.Active() && c.OpCertReuse
 }
 
 // VRFParams returns the LaV public setup for VRFSeed, expanding it on first

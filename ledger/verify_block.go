@@ -683,6 +683,25 @@ func extractOriginalBodyCbor(header BlockHeader) ([]byte, error) {
 	}
 }
 
+// headerPoolKeyHash returns the pool that issued header: the hash of the
+// issuer verification key, or the issuer field itself in the operational
+// certificate reuse form, where a header may carry no key.
+func headerPoolKeyHash(header BlockHeader) (common.Blake2b224, error) {
+	switch h := header.(type) {
+	case *babbage.BabbageBlockHeader:
+		return h.Body.PoolKeyHash(), nil
+	case *conway.ConwayBlockHeader:
+		return h.Body.PoolKeyHash(), nil
+	case *dijkstra.DijkstraBlockHeader:
+		return h.Body.PoolKeyHash(), nil
+	}
+	issuerVkey, _, err := extractHeaderFields(header)
+	if err != nil {
+		return common.Blake2b224{}, err
+	}
+	return common.Blake2b224Hash(issuerVkey), nil
+}
+
 func extractHeaderFields(
 	header BlockHeader,
 ) (issuerVkey, vrfKey []byte, err error) {
@@ -1283,7 +1302,45 @@ func verifyBlock(
 	if err != nil {
 		return false, "", 0, 0, err
 	}
-	if opCert != nil {
+	if opCert != nil && (opCert.Compact || config.PQ.OpCertReuseActive()) {
+		poolKeyHash, err := headerPoolKeyHash(block.Header())
+		if err != nil {
+			return false, "", 0, 0, err
+		}
+		introduced, err := VerifyOpCertAuth(opCert, poolKeyHash, config.PQ)
+		if err == nil && !introduced {
+			// A reused certificate is authorized only by an ancestor on the
+			// same chain, which only the caller can look up.
+			if config.LookupIntroducedOpCert == nil {
+				err = errors.New(
+					"reused operational certificate has no ancestor lookup",
+				)
+			} else if !config.LookupIntroducedOpCert(
+				poolKeyHash,
+				opCert.KesVkey,
+				opCert.IssueNumber,
+				opCert.KesPeriod,
+			) {
+				err = errors.New(
+					"no ancestor introduced the reused operational certificate",
+				)
+			}
+		}
+		if err != nil {
+			return false, "", 0, 0, common.NewValidationError(
+				common.ValidationErrorTypeOpCert,
+				"operational certificate authorization invalid",
+				map[string]any{
+					"slot":              slot,
+					"block_number":      blockNo,
+					"era":               era,
+					"opcert_counter":    opCert.IssueNumber,
+					"opcert_kes_period": opCert.KesPeriod,
+				},
+				err,
+			)
+		}
+	} else if opCert != nil {
 		issuerVkey, _, err := extractHeaderFields(block.Header())
 		if err != nil {
 			return false, "", 0, 0, err
@@ -2029,12 +2086,15 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 			)
 		}
 
-		issuerVkey, blockVrfKey, err := extractHeaderFields(block.Header())
+		_, blockVrfKey, err := extractHeaderFields(block.Header())
 		if err != nil {
 			return err
 		}
 
-		poolKeyHash := common.Blake2b224Hash(issuerVkey)
+		poolKeyHash, err := headerPoolKeyHash(block.Header())
+		if err != nil {
+			return err
+		}
 
 		if isTPraosEra(block.Era()) {
 			overlaySlot, err := verifyTPraosOverlayIssuer(
