@@ -390,6 +390,12 @@ func TestClientRejectsCallbackBodySizeMismatch(t *testing.T) {
 
 	err := client.handleRequestTxs(NewMsgRequestTxs([]TxId{txId}))
 	require.ErrorIs(t, err, protocol.ErrProtocolViolationInvalidMessage)
+	var rejected *ReplyRejectedError
+	require.False(
+		t,
+		errors.As(err, &rejected),
+		"a local callback failure is not a peer reply rejection",
+	)
 }
 
 func TestServerRequestTxsRejectsBodyOverConfiguredLimitBeforeDecoding(

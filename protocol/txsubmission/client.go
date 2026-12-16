@@ -506,6 +506,11 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 		MaxTxSizeBytes,
 	)
 	if err != nil {
+		// The callback produced these bodies, not a peer, so a rejection
+		// is a local failure and carries no peer-reply classification.
+		if rejected, ok := errors.AsType[*ReplyRejectedError](err); ok {
+			return rejected.err
+		}
 		return err
 	}
 	resp := NewMsgReplyTxs(orderedTxs)
