@@ -16,9 +16,11 @@ package pqcrypto
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/kes"
+	"github.com/cloudflare/circl/sign/ed448"
 )
 
 var benchMsg = bytes.Repeat([]byte{0x33}, 32)
@@ -29,6 +31,14 @@ func BenchmarkSignatureSchemes(b *testing.B) {
 		seed := bytes.Repeat([]byte{1}, s.SeedSize())
 		pk, _ := s.PublicKey(seed)
 		sig, _ := s.Sign(seed, benchMsg)
+		b.Run(alg.String()+"/KeyGen", func(b *testing.B) {
+			for b.Loop() {
+				if _, err := s.PublicKey(seed); err != nil {
+					b.Fatal(err)
+				}
+			}
+			reportSizes(b, len(pk), len(sig))
+		})
 		b.Run(alg.String()+"/Sign", func(b *testing.B) {
 			for b.Loop() {
 				if _, err := s.Sign(seed, benchMsg); err != nil {
@@ -44,6 +54,67 @@ func BenchmarkSignatureSchemes(b *testing.B) {
 			}
 		})
 	}
+}
+
+// reportSizes records raw key and signature sizes, so one benchmark run
+// yields the whole cost table.
+func reportSizes(b *testing.B, pk, sig int) {
+	b.ReportMetric(float64(pk), "pk-bytes")
+	b.ReportMetric(float64(sig), "sig-bytes")
+}
+
+// BenchmarkClassicalSignatures measures Ed25519, today's Cardano signature,
+// and Ed448, the stronger classical curve, for comparison with the
+// post-quantum schemes. Neither resists a quantum adversary.
+func BenchmarkClassicalSignatures(b *testing.B) {
+	b.Run("Ed25519", func(b *testing.B) {
+		seed := bytes.Repeat([]byte{1}, ed25519.SeedSize)
+		sk := ed25519.NewKeyFromSeed(seed)
+		pk := sk.Public().(ed25519.PublicKey)
+		sig := ed25519.Sign(sk, benchMsg)
+		b.Run("KeyGen", func(b *testing.B) {
+			for b.Loop() {
+				ed25519.NewKeyFromSeed(seed)
+			}
+			reportSizes(b, len(pk), len(sig))
+		})
+		b.Run("Sign", func(b *testing.B) {
+			for b.Loop() {
+				ed25519.Sign(sk, benchMsg)
+			}
+		})
+		b.Run("Verify", func(b *testing.B) {
+			for b.Loop() {
+				if !ed25519.Verify(pk, benchMsg, sig) {
+					b.Fatal("verify failed")
+				}
+			}
+		})
+	})
+	b.Run("Ed448", func(b *testing.B) {
+		seed := bytes.Repeat([]byte{1}, ed448.SeedSize)
+		sk := ed448.NewKeyFromSeed(seed)
+		pk := sk.Public().(ed448.PublicKey)
+		sig := ed448.Sign(sk, benchMsg, "")
+		b.Run("KeyGen", func(b *testing.B) {
+			for b.Loop() {
+				ed448.NewKeyFromSeed(seed)
+			}
+			reportSizes(b, len(pk), len(sig))
+		})
+		b.Run("Sign", func(b *testing.B) {
+			for b.Loop() {
+				ed448.Sign(sk, benchMsg, "")
+			}
+		})
+		b.Run("Verify", func(b *testing.B) {
+			for b.Loop() {
+				if !ed448.Verify(pk, benchMsg, sig, "") {
+					b.Fatal("verify failed")
+				}
+			}
+		})
+	})
 }
 
 func BenchmarkSum6KESFNDSA512(b *testing.B) {
