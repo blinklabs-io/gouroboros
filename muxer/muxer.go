@@ -145,6 +145,8 @@ type Muxer struct {
 	startChan              chan struct{}
 	startedChan            chan struct{}
 	onceStart              sync.Once
+	parkedChan             chan struct{}
+	onceParked             sync.Once
 	doneChan               chan bool
 	waitGroup              sync.WaitGroup
 	waitGroupMutex         sync.Mutex
@@ -1096,6 +1098,7 @@ func NewWithSegmentReadTimeout(
 		conn:               conn,
 		startChan:          make(chan struct{}, 1),
 		startedChan:        make(chan struct{}),
+		parkedChan:         make(chan struct{}),
 		doneChan:           make(chan bool),
 		errorChan:          make(chan error, 10),
 		protocolSenders:    make(map[uint16]map[ProtocolRole]*segmentSender),
@@ -1137,6 +1140,15 @@ func (m *Muxer) ErrorChan() chan error {
 // Start unblocks the read loop after the initial handshake to allow it to start processing messages
 func (m *Muxer) Start() {
 	m.onceStart.Do(func() { close(m.startedChan) })
+}
+
+// ReadLoopParked returns a channel that is closed once the read loop has
+// reached the start gate without having been started, so that it reads
+// nothing from the connection until Start or StartOnce is called. It stays
+// open if Start was called before the read loop reached the gate, and when
+// the muxer stops first.
+func (m *Muxer) ReadLoopParked() <-chan struct{} {
+	return m.parkedChan
 }
 
 // StartOnce unblocks the read loop for one segment.
@@ -1589,6 +1601,12 @@ func (m *Muxer) readLoop() {
 		}
 		// Wait until the muxer is started to continue
 		if !started {
+			select {
+			case <-m.startedChan:
+				// Start already happened, so the loop never parks.
+			default:
+				m.onceParked.Do(func() { close(m.parkedChan) })
+			}
 			select {
 			case <-m.doneChan:
 				// Break out of read loop if we're shutting down

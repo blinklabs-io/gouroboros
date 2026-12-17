@@ -182,3 +182,34 @@ func TestDialReturnsAfterTeardownOnClose(t *testing.T) {
 		t.Fatal("Dial returned before the teardown finished")
 	}
 }
+
+// TestHandshakeStateTimeoutOption checks that WithHandshakeStateTimeout
+// sets the node-to-node Propose state timeout: a listener whose peer never
+// proposes fails on the state timeout, long before the setup limit.
+func TestHandshakeStateTimeoutOption(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	local, peerConn := net.Pipe()
+	defer func() { _ = peerConn.Close() }()
+	go func() { _, _ = io.Copy(io.Discard, peerConn) }()
+	start := time.Now()
+	result := make(chan error, 1)
+	go func() {
+		_, err := New(
+			WithConnection(local),
+			WithServer(true),
+			WithNodeToNode(true),
+			WithNetworkMagic(ouroboros_mock.MockNetworkMagic),
+			WithHandshakeTimeout(time.Minute),
+			WithHandshakeStateTimeout(100*time.Millisecond),
+		)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "handshake did not complete")
+		require.Less(t, time.Since(start), 5*time.Second)
+	case <-time.After(10 * time.Second):
+		t.Fatal("state timeout did not end setup")
+	}
+}
