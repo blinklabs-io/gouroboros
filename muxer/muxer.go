@@ -147,8 +147,9 @@ type Muxer struct {
 	onceStart   sync.Once
 	parkedChan  chan struct{}
 	onceParked  sync.Once
-	// parkMutex orders closing doneChan against closing parkedChan, so
-	// parkedChan is never closed once the muxer has begun to stop.
+	// parkMutex orders closing parkedChan against closing doneChan and
+	// against Start and StartOnce, so parkedChan is never closed once the
+	// muxer has begun to stop or a start has been issued.
 	parkMutex              sync.Mutex
 	doneChan               chan bool
 	waitGroup              sync.WaitGroup
@@ -1142,6 +1143,8 @@ func (m *Muxer) ErrorChan() chan error {
 
 // Start unblocks the read loop after the initial handshake to allow it to start processing messages
 func (m *Muxer) Start() {
+	m.parkMutex.Lock()
+	defer m.parkMutex.Unlock()
 	m.onceStart.Do(func() { close(m.startedChan) })
 }
 
@@ -1158,6 +1161,8 @@ func (m *Muxer) ReadLoopParked() <-chan struct{} {
 
 // StartOnce unblocks the read loop for one segment.
 func (m *Muxer) StartOnce() {
+	m.parkMutex.Lock()
+	defer m.parkMutex.Unlock()
 	select {
 	case m.startChan <- struct{}{}:
 	default:
