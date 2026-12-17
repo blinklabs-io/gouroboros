@@ -75,6 +75,7 @@ func TestPrepareCommitTransitions(t *testing.T) {
 		// advance moves the clock after the prepare, before between.
 		advance   time.Duration
 		wantErr   string
+		wantIs    error
 		wantCache uint64
 	}{
 		{
@@ -103,7 +104,9 @@ func TestPrepareCommitTransitions(t *testing.T) {
 				a.now = func() time.Time { return recheckEpoch.Add(4 * time.Minute) }
 				require.NoError(
 					t,
-					a.VerifyMessages([]DmqMessage{p.message(t, 2, 0x22)}),
+					a.VerifyMessages([]DmqMessage{
+						p.messageExpiring(t, 2, 0x22, recheckExpiry+60),
+					}),
 				)
 			},
 			wantCache: 2,
@@ -117,7 +120,7 @@ func TestPrepareCommitTransitions(t *testing.T) {
 					a.VerifyMessages([]DmqMessage{p.message(t, 2, 0x22)}),
 				)
 			},
-			wantErr:   "too soon",
+			wantIs:    ErrMessageTooFrequent,
 			wantCache: 2,
 		},
 		{
@@ -152,10 +155,13 @@ func TestPrepareCommitTransitions(t *testing.T) {
 				tc.between(t, auth, pool, msg)
 			}
 			err = commit()
-			if tc.wantErr == "" {
-				require.NoError(t, err)
-			} else {
+			switch {
+			case tc.wantIs != nil:
+				require.ErrorIs(t, err, tc.wantIs)
+			case tc.wantErr != "":
 				require.ErrorContains(t, err, tc.wantErr)
+			default:
+				require.NoError(t, err)
 			}
 			require.Equal(t, tc.wantCache, auth.kesOpCertCache[poolID])
 		})
