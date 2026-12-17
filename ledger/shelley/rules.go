@@ -1253,7 +1253,9 @@ func validateMirNotTooLate(slot uint64, ls common.LedgerState) error {
 // Before Dijkstra, every withdrawal must drain a registered reward account's
 // current balance exactly. Dijkstra permits partial withdrawals when the
 // transaction does not use Plutus V1-V3, but no withdrawal may exceed the
-// account balance.
+// account balance. When Dijkstra requires an exact amount, a withdrawal of
+// zero is also accepted, so that a direct deposit cannot invalidate a
+// withdraw-zero transaction.
 func UtxoValidateWithdrawals(
 	tx common.Transaction,
 	slot uint64,
@@ -1269,6 +1271,7 @@ func UtxoValidateWithdrawals(
 	}
 
 	requireExactAmount := true
+	allowZeroWithExact := false
 	useWithdrawalExactMode := false
 	if modeProvider, ok := tx.(interface {
 		WithdrawalRequiresExactAmount() (bool, bool)
@@ -1276,6 +1279,7 @@ func UtxoValidateWithdrawals(
 		exact, configured := modeProvider.WithdrawalRequiresExactAmount()
 		if configured {
 			requireExactAmount = exact
+			allowZeroWithExact = true
 			useWithdrawalExactMode = true
 		}
 	}
@@ -1293,6 +1297,7 @@ func UtxoValidateWithdrawals(
 					version, ok := common.PlutusScriptVersion(s)
 					return ok && version <= 2
 				})
+				allowZeroWithExact = true
 			}
 		}
 	}
@@ -1315,7 +1320,8 @@ func UtxoValidateWithdrawals(
 		amountValid := amount != nil && amount.IsUint64()
 		if amountValid {
 			if requireExactAmount {
-				amountValid = amount.Uint64() == *balance
+				amountValid = amount.Uint64() == *balance ||
+					(allowZeroWithExact && amount.Sign() == 0)
 			} else {
 				amountValid = amount.Uint64() <= *balance
 			}

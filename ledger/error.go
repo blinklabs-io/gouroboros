@@ -1220,7 +1220,22 @@ func (e *UtxoFailure) unmarshalPayload(data []byte, era uint8) error {
 		return nil //nolint:nilerr
 	}
 
-	newErr, err := cbor.DecodeById(data, errorMap)
+	var newErr any
+	var err error
+	if kind, nested, ok := mismatchUtxoFailureKind(
+		era,
+		failureType,
+	); ok {
+		newErr, err = decodeMismatchUtxoFailure(
+			data,
+			era,
+			failureType,
+			kind,
+			nested,
+		)
+	} else {
+		newErr, err = cbor.DecodeById(data, errorMap)
+	}
 	if err != nil {
 		if _, known := errorMap[failureType]; known {
 			// Recognized constructor tag whose payload we couldn't
@@ -1240,6 +1255,203 @@ func (e *UtxoFailure) unmarshalPayload(data []byte, era uint8) error {
 	}
 	e.Err = newErr.(error)
 	return nil
+}
+
+// UTXO failures whose payload is a cardano-ledger Mismatch.
+const (
+	mismatchMaxTxSize = iota
+	mismatchFeeTooSmall
+	mismatchValueNotConserved
+	mismatchWrongNetworkInTxBody
+	mismatchTooManyCollateralInputs
+)
+
+// mismatchUtxoFailureKind reports whether the era's UTXO failure tag
+// carries a Mismatch that decodeMismatchUtxoFailure must decode, and
+// whether the era may send it as the nested [tag, [supplied, expected]].
+//
+// Shelley..Babbage and Dijkstra encode the Mismatch with `To m`, a nested
+// list (Shelley/Rules/Utxo.hs, Alonzo/Rules/Utxo.hs, Dijkstra/Rules/Utxo.hs;
+// BaseTypes.hs encCBOR Mismatch). Conway uses `ToGroup`, the flat form, and
+// needs this path only for ValueNotConservedUTxO, whose values may be
+// [coin, multiasset].
+func mismatchUtxoFailureKind(era uint8, tag int) (int, bool, bool) {
+	switch era {
+	case EraIdShelley, EraIdAllegra, EraIdMary, EraIdAlonzo, EraIdBabbage:
+		switch tag {
+		case UtxoFailureMaxTxSizeUtxo:
+			return mismatchMaxTxSize, true, true
+		case UtxoFailureFeeTooSmallUtxo:
+			return mismatchFeeTooSmall, true, true
+		case UtxoFailureValueNotConservedUtxo:
+			return mismatchValueNotConserved, true, true
+		}
+		if era == EraIdAlonzo || era == EraIdBabbage {
+			switch tag {
+			case UtxoFailureWrongNetworkInTxBody:
+				return mismatchWrongNetworkInTxBody, true, true
+			case UtxoFailureTooManyCollateralInputs:
+				return mismatchTooManyCollateralInputs, true, true
+			}
+		}
+	case EraIdConway:
+		if tag == ConwayUtxoValueNotConservedUTxO {
+			return mismatchValueNotConserved, false, true
+		}
+	case EraIdDijkstra:
+		switch tag {
+		case ConwayUtxoMaxTxSizeUTxO:
+			return mismatchMaxTxSize, true, true
+		case ConwayUtxoFeeTooSmallUTxO:
+			return mismatchFeeTooSmall, true, true
+		case ConwayUtxoValueNotConservedUTxO:
+			return mismatchValueNotConserved, true, true
+		case DijkstraUtxoWrongNetworkInTxBody:
+			return mismatchWrongNetworkInTxBody, true, true
+		case DijkstraUtxoTooManyCollateralInputs:
+			return mismatchTooManyCollateralInputs, true, true
+		}
+	}
+	return 0, false, false
+}
+
+// decodeMismatchUtxoFailure decodes a UTXO failure carrying a Mismatch.
+// The nested form is [tag, [supplied, expected]]. The flat form is
+// [tag, a, b] with a and b in the struct field order, as sent by Conway
+// and by nodes before the nested encoding. The outer array length tells
+// the two apart; nestedOK is false for eras that never send the nested
+// form.
+func decodeMismatchUtxoFailure(
+	data []byte,
+	era uint8,
+	tag int,
+	kind int,
+	nestedOK bool,
+) (error, error) {
+	items, err := decodeFailureFields(data, "UtxoFailure")
+	if err != nil {
+		return nil, err
+	}
+	var first, second cbor.RawMessage
+	nested := false
+	switch {
+	case len(items) == 2 && nestedOK:
+		pair, err := decodeFailureFields(items[1], "UtxoFailure mismatch")
+		if err != nil {
+			return nil, err
+		}
+		if len(pair) != 2 {
+			return nil, fmt.Errorf(
+				"UtxoFailure tag %d: expected 2-element mismatch, got %d",
+				tag,
+				len(pair),
+			)
+		}
+		first, second = pair[0], pair[1]
+		nested = true
+	case len(items) == 3:
+		first, second = items[1], items[2]
+	default:
+		return nil, fmt.Errorf(
+			"UtxoFailure tag %d: unexpected %d elements",
+			tag,
+			len(items),
+		)
+	}
+	var base UtxoFailureErrorBase
+	if _, err := cbor.Decode(items[0], &base.Type); err != nil {
+		return nil, err
+	}
+	// The struct fields of these types are [expected, supplied], except
+	// MaxTxSizeUtxo and ValueNotConservedUtxo, which are
+	// [supplied, expected] like the Mismatch itself.
+	swap := nested &&
+		kind != mismatchMaxTxSize &&
+		kind != mismatchValueNotConserved
+	if swap {
+		first, second = second, first
+	}
+	switch kind {
+	case mismatchValueNotConserved:
+		// Shelley and Allegra values are a bare coin.
+		multiAsset := era != EraIdShelley && era != EraIdAllegra
+		ret := &ValueNotConservedUtxo{UtxoFailureErrorBase: base}
+		ret.Consumed, ret.ConsumedAssets, err = decodeFailureValue(
+			first,
+			multiAsset,
+		)
+		if err != nil {
+			return nil, err
+		}
+		ret.Produced, ret.ProducedAssets, err = decodeFailureValue(
+			second,
+			multiAsset,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return ret, nil
+	case mismatchMaxTxSize:
+		ret := &MaxTxSizeUtxo{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.ActualSize, &ret.MaxSize,
+		)
+	case mismatchFeeTooSmall:
+		ret := &FeeTooSmallUtxo{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.MinimumFee, &ret.SuppliedFee,
+		)
+	case mismatchWrongNetworkInTxBody:
+		ret := &WrongNetworkInTxBody{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.ActualNetworkId, &ret.TransactionNetworkId,
+		)
+	case mismatchTooManyCollateralInputs:
+		ret := &TooManyCollateralInputs{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.MaxAllowed, &ret.Supplied,
+		)
+	}
+	return nil, fmt.Errorf("UtxoFailure: unexpected tag %d", tag)
+}
+
+func decodeMismatchPair[T any](first, second cbor.RawMessage, a, b *T) error {
+	if _, err := cbor.Decode(first, a); err != nil {
+		return err
+	}
+	_, err := cbor.Decode(second, b)
+	return err
+}
+
+// decodeFailureValue decodes a ledger Value: a bare coin, or, when
+// multiAsset is set (Mary on), [coin, multiasset] (Mary/Value.hs encCBOR
+// MaryValue).
+func decodeFailureValue(
+	data cbor.RawMessage,
+	multiAsset bool,
+) (uint64, *common.MultiAsset[common.MultiAssetTypeOutput], error) {
+	var coin uint64
+	if _, err := cbor.Decode(data, &coin); err == nil || !multiAsset {
+		return coin, nil, err
+	}
+	parts, err := decodeFailureFields(data, "value")
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(parts) != 2 {
+		return 0, nil, fmt.Errorf(
+			"value: expected [coin, multiasset], got %d elements",
+			len(parts),
+		)
+	}
+	if _, err := cbor.Decode(parts[0], &coin); err != nil {
+		return 0, nil, err
+	}
+	var assets common.MultiAsset[common.MultiAssetTypeOutput]
+	if _, err := cbor.Decode(parts[1], &assets); err != nil {
+		return 0, nil, err
+	}
+	return coin, &assets, nil
 }
 
 func (e *UtxoFailure) Error() string {
@@ -1352,9 +1564,23 @@ type ValueNotConservedUtxo struct {
 	UtxoFailureErrorBase
 	Consumed uint64
 	Produced uint64
+	// ConsumedAssets and ProducedAssets hold the multi-asset part of the
+	// values from Mary on; nil when the value is coin only. Consumed
+	// and Produced always hold the coin part.
+	ConsumedAssets *common.MultiAsset[common.MultiAssetTypeOutput] `cbor:"-"`
+	ProducedAssets *common.MultiAsset[common.MultiAssetTypeOutput] `cbor:"-"`
 }
 
 func (e *ValueNotConservedUtxo) Error() string {
+	if e.ConsumedAssets != nil || e.ProducedAssets != nil {
+		return fmt.Sprintf(
+			"ValueNotConservedUtxo (Consumed %d %s, Produced %d %s)",
+			e.Consumed,
+			e.ConsumedAssets.String(),
+			e.Produced,
+			e.ProducedAssets.String(),
+		)
+	}
 	return fmt.Sprintf(
 		"ValueNotConservedUtxo (Consumed %d, Produced %d)",
 		e.Consumed,

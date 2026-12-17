@@ -224,9 +224,10 @@ Error files: `ledger/{shelley,allegra,alonzo,babbage,conway,common}/errors.go`.
    current encoding.
 8. `DecodeStoreCbor` requires a custom `UnmarshalCBOR` calling `SetCbor()`.
 9. Withdrawal amount validation requires the exact reward balance before
-   Dijkstra, while Dijkstra permits qualifying partial withdrawals. At
-   PV10/PV11, the DRep gate applies only to key-hash reward credentials;
-   script-hash reward credentials still undergo registration and amount
+   Dijkstra, while Dijkstra permits qualifying partial withdrawals and, in
+   Plutus V1-V3 mode, accepts a zero top-level withdrawal in place of the
+   balance. At PV10/PV11, the DRep gate applies only to key-hash reward
+   credentials; script-hash reward credentials still undergo registration and amount
    validation. The DRep gate is amount-independent, so a zero withdrawal from
    a registered zero-balance key-hash account still requires delegation.
 10. Read code before claiming "just delegates" or "missing check". `NOTE:` comments mark deliberate decisions.

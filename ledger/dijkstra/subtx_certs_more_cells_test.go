@@ -228,7 +228,7 @@ func TestSubTxCellsMultiCertificateLevels(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Legacy mode with certificates: the batch bound covers only the
 // sub-transactions' withdrawals; the top's withdrawal must exist in the
-// current accounts and drain the balance the sub-transactions left, before
+// current accounts and equal the balance the sub-transactions left, or be zero, before
 // its certificates run.
 
 func subCertSpecLegacy(
@@ -257,8 +257,10 @@ func subCertSpecLegacy(
 		return false
 	}
 	if top.wd != "none" {
-		s.ok = s.ok && s.reg && topAmt == s.bal
-		s.bal = 0
+		s.ok = s.ok && s.reg && (topAmt == s.bal || topAmt == 0)
+		if topAmt != 0 {
+			s.bal = 0
+		}
 	}
 	s = subCertSpecLevel(s, subCertLevel{wd: "none", cert: top.cert, dd: top.dd})
 	return s.ok

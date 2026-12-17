@@ -97,17 +97,18 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 	}
 }
 
-// The node-to-client version of the reference (NodeToClient/Version.hs) is
-// 23 with bit 15 set, and its data is [magic, query]. dmq-node's
+// The latest node-to-client version of the reference
+// (NodeToClient/Version.hs) is 24 with bit 15 set, and its data is
+// [magic, query]. dmq-node's
 // node-to-client version is 1 with bit 12 set and the same data; its
 // node-to-node versions are 1 and 2 with four fields
 // (DMQ/NodeToNode/Version.hs).
 func TestOtherVersionTablesMatchReference(t *testing.T) {
 	const magic = 3141592
-	require.Contains(t, GetProtocolVersionsNtC(), uint16(23+ProtocolVersionNtCOffset))
+	require.Contains(t, GetProtocolVersionsNtC(), uint16(24+ProtocolVersionNtCOffset))
 	for _, query := range []bool{false, true} {
 		ntc := GetProtocolVersionMap(ProtocolModeNodeToClient, magic, false, false, query)
-		data := ntc[23+ProtocolVersionNtCOffset]
+		data := ntc[24+ProtocolVersionNtCOffset]
 		require.NotNil(t, data)
 		require.Equal(t, 2, wireFields(t, data))
 		require.Equal(t, query, data.Query())

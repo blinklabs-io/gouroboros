@@ -269,8 +269,8 @@ func TestShelleyQueryVersionGates(t *testing.T) {
 			[]uint16{20},
 		},
 		{QueryTypeShelleyDRepDelegations, []uint16{23}, []uint16{21, 22}},
-		{QueryTypeShelleyStakePoolState, []uint16{9, 21, 22, 23}, nil},
-		{QueryTypeShelleyLeiosCommittee, []uint16{9, 21, 22, 23}, nil},
+		{QueryTypeShelleyStakePoolState, []uint16{24}, []uint16{9, 21, 22, 23}},
+		{QueryTypeShelleyLeiosCommittee, []uint16{24}, []uint16{9, 21, 22, 23}},
 		{QueryTypeShelleyEpochNo, []uint16{9, 23}, nil},
 	}
 	for _, tc := range cases {
@@ -315,6 +315,14 @@ func TestClientRefusesQueriesOutsideVersion(t *testing.T) {
 		}},
 		{"drep_delegations_v22", 22, func(c *Client) error {
 			_, err := c.GetDRepDelegations(nil)
+			return err
+		}},
+		{"stake_pool_state_v23", 23, func(c *Client) error {
+			_, err := c.GetStakePoolState(nil, false)
+			return err
+		}},
+		{"leios_committee_v23", 23, func(c *Client) error {
+			_, err := c.GetLeiosCommittee()
 			return err
 		}},
 		{"proposed_protocol_params_updates_v20", 20, func(c *Client) error {
@@ -429,6 +437,35 @@ func TestServerRefusesQueriesOutsideVersion(t *testing.T) {
 	})
 	require.ErrorIs(t, s.handleQuery(msg), ErrQueryUnsupportedVersion)
 	assert.False(t, called, "callback ran for a query version 23 lacks")
+}
+
+func TestServerRefusesVersion24QueriesAtVersion23(t *testing.T) {
+	queries := []any{
+		&ShelleyStakePoolStateQuery{
+			Type: QueryTypeShelleyStakePoolState,
+		},
+		&ShelleyLeiosCommitteeQuery{
+			simpleQueryBase{Type: QueryTypeShelleyLeiosCommittee},
+		},
+	}
+	for _, query := range queries {
+		called := false
+		s := newServerWithVersion(
+			ntc(23),
+			func(_ CallbackContext, _ QueryWrapper) (any, error) {
+				called = true
+				return nil, nil
+			},
+		)
+		msg := NewMsgQuery(&BlockQuery{
+			Query: &ShelleyQuery{
+				Era:   ledger.EraIdDijkstra,
+				Query: query,
+			},
+		})
+		require.ErrorIs(t, s.handleQuery(msg), ErrQueryUnsupportedVersion)
+		assert.False(t, called)
+	}
 }
 
 func TestIndividualPoolStakeTagsFraction(t *testing.T) {
