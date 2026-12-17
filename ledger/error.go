@@ -1572,6 +1572,15 @@ type ValueNotConservedUtxo struct {
 }
 
 func (e *ValueNotConservedUtxo) Error() string {
+	if e.ConsumedAssets != nil || e.ProducedAssets != nil {
+		return fmt.Sprintf(
+			"ValueNotConservedUtxo (Consumed %d %s, Produced %d %s)",
+			e.Consumed,
+			e.ConsumedAssets.String(),
+			e.Produced,
+			e.ProducedAssets.String(),
+		)
+	}
 	return fmt.Sprintf(
 		"ValueNotConservedUtxo (Consumed %d, Produced %d)",
 		e.Consumed,

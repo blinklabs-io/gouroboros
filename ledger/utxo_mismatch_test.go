@@ -501,3 +501,32 @@ func TestUtxoMismatchPreMaryMultiAssetNotTyped(t *testing.T) {
 		})
 	}
 }
+
+// An imbalance in assets alone must show in the error text.
+func TestUtxoMismatchValueNotConservedErrorText(t *testing.T) {
+	t.Parallel()
+	policy := make([]byte, 28)
+	policy[0] = 0x12
+	name := []byte("tok")
+	leaf := decodeUtxoLeaf(t, EraIdConway, []any{
+		ConwayUtxoValueNotConservedUTxO,
+		testMultiAssetValue(policy, name, 5000000, 7),
+		testMultiAssetValue(policy, name, 5000000, 3),
+	})
+	v, ok := leaf.(*ValueNotConservedUtxo)
+	require.True(t, ok, "decoded as %T: %v", leaf, leaf)
+	pid := common.NewBlake2b224(policy).String()
+	assert.Equal(
+		t,
+		"ValueNotConservedUtxo (Consumed 5000000 ["+pid+".746f6b=7], "+
+			"Produced 5000000 ["+pid+".746f6b=3])",
+		v.Error(),
+	)
+
+	coinOnly := &ValueNotConservedUtxo{Consumed: 10, Produced: 12}
+	assert.Equal(
+		t,
+		"ValueNotConservedUtxo (Consumed 10, Produced 12)",
+		coinOnly.Error(),
+	)
+}
