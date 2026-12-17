@@ -1228,6 +1228,7 @@ func (e *UtxoFailure) unmarshalPayload(data []byte, era uint8) error {
 	); ok {
 		newErr, err = decodeMismatchUtxoFailure(
 			data,
+			era,
 			failureType,
 			kind,
 			nested,
@@ -1322,6 +1323,7 @@ func mismatchUtxoFailureKind(era uint8, tag int) (int, bool, bool) {
 // form.
 func decodeMismatchUtxoFailure(
 	data []byte,
+	era uint8,
 	tag int,
 	kind int,
 	nestedOK bool,
@@ -1371,12 +1373,20 @@ func decodeMismatchUtxoFailure(
 	}
 	switch kind {
 	case mismatchValueNotConserved:
+		// Shelley and Allegra values are a bare coin.
+		multiAsset := era != EraIdShelley && era != EraIdAllegra
 		ret := &ValueNotConservedUtxo{UtxoFailureErrorBase: base}
-		ret.Consumed, ret.ConsumedAssets, err = decodeFailureValue(first)
+		ret.Consumed, ret.ConsumedAssets, err = decodeFailureValue(
+			first,
+			multiAsset,
+		)
 		if err != nil {
 			return nil, err
 		}
-		ret.Produced, ret.ProducedAssets, err = decodeFailureValue(second)
+		ret.Produced, ret.ProducedAssets, err = decodeFailureValue(
+			second,
+			multiAsset,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -1413,14 +1423,16 @@ func decodeMismatchPair[T any](first, second cbor.RawMessage, a, b *T) error {
 	return err
 }
 
-// decodeFailureValue decodes a ledger Value: a bare coin, or
-// [coin, multiasset] from Mary on (Mary/Value.hs encCBOR MaryValue).
+// decodeFailureValue decodes a ledger Value: a bare coin, or, when
+// multiAsset is set (Mary on), [coin, multiasset] (Mary/Value.hs encCBOR
+// MaryValue).
 func decodeFailureValue(
 	data cbor.RawMessage,
+	multiAsset bool,
 ) (uint64, *common.MultiAsset[common.MultiAssetTypeOutput], error) {
 	var coin uint64
-	if _, err := cbor.Decode(data, &coin); err == nil {
-		return coin, nil, nil
+	if _, err := cbor.Decode(data, &coin); err == nil || !multiAsset {
+		return coin, nil, err
 	}
 	parts, err := decodeFailureFields(data, "value")
 	if err != nil {

@@ -466,3 +466,38 @@ func TestUtxoMismatchDijkstraNested(t *testing.T) {
 	assert.Equal(t, 3, coll.MaxAllowed)
 	assert.Equal(t, 5, coll.Supplied)
 }
+
+// Shelley and Allegra values are a bare coin, so [coin, multiasset] there
+// is malformed and must not decode as a typed error.
+func TestUtxoMismatchPreMaryMultiAssetNotTyped(t *testing.T) {
+	t.Parallel()
+	policy := make([]byte, 28)
+	name := []byte("tok")
+	for _, era := range utxoMismatchEras[:2] {
+		t.Run(era.name, func(t *testing.T) {
+			t.Parallel()
+			for _, payload := range [][]any{
+				{
+					UtxoFailureValueNotConservedUtxo,
+					[]any{
+						testMultiAssetValue(policy, name, 5000000, 7),
+						uint64(4000000),
+					},
+				},
+				{
+					UtxoFailureValueNotConservedUtxo,
+					uint64(5000000),
+					testMultiAssetValue(policy, name, 4000000, 3),
+				},
+			} {
+				decoded, err := NewTxSubmitErrorFromCbor(
+					utxoPayloadWire(t, era.era, payload),
+				)
+				require.NoError(t, err)
+				leaf := utxoLeaf(decoded)
+				_, typed := leaf.(*ValueNotConservedUtxo)
+				assert.False(t, typed, "%v decoded as %T", payload, leaf)
+			}
+		})
+	}
+}
