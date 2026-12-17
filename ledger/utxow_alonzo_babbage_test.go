@@ -113,7 +113,11 @@ func TestAlonzoBabbageUtxowLeafFailures(t *testing.T) {
 			check: func(t *testing.T, err error) {
 				got, ok := err.(*MissingRequiredDatums)
 				require.True(t, ok, "got %T: %v", err, err)
-				assert.Equal(t, uint8(AlonzoUtxowMissingRequiredDatums), got.Type)
+				assert.Equal(
+					t,
+					uint8(AlonzoUtxowMissingRequiredDatums),
+					got.Type,
+				)
 				require.Len(t, got.Missing, 1)
 				assert.Equal(t, datumA, got.Missing[0].Bytes())
 				require.Len(t, got.Received, 2)
@@ -307,7 +311,8 @@ func TestAlonzoUtxowPPViewHashesDontMatchLegacyFlat(t *testing.T) {
 }
 
 // Real lists of more than 23 elements are indefinite-length on the wire
-// (cardano-ledger-binary Encoding/Encoder.hs encodeList/variableListLenEncoding).
+// (cardano-ledger-binary Encoding/Encoder.hs encodeList and
+// variableListLenEncoding).
 func TestAlonzoUtxowExtraRedeemersIndefinite(t *testing.T) {
 	t.Parallel()
 	// [7, [_ [1, 4], [0, 9]]] in the ApplyTxError envelope.
@@ -329,14 +334,17 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 	cases := map[string]struct {
 		era     uint8
 		failure []any
+		want    string
 	}{
 		"alonzo MissingRequiredDatums without received": {
 			EraIdAlonzo,
 			[]any{uint(AlonzoUtxowMissingRequiredDatums), []any{datum}},
+			"MissingRequiredDatums: expected 3 elements, got 2",
 		},
 		"alonzo MissingRedeemers with extra field": {
 			EraIdAlonzo,
 			[]any{uint(AlonzoUtxowMissingRedeemers), []any{}, []any{}},
+			"MissingRedeemers: expected 2 elements, got 3",
 		},
 		"alonzo PPViewHashesDontMatch with a 3-element mismatch": {
 			EraIdAlonzo,
@@ -344,6 +352,7 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 				uint(AlonzoUtxowPPViewHashesDontMatch),
 				[]any{[]any{}, []any{}, []any{}},
 			},
+			"PPViewHashesDontMatch: expected 2-element mismatch, got 3",
 		},
 		"alonzo ScriptIntegrityHashMismatch without bytes": {
 			EraIdAlonzo,
@@ -351,6 +360,7 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 				uint(AlonzoUtxowScriptIntegrityHashMismatch),
 				[]any{[]any{}, []any{}},
 			},
+			"ScriptIntegrityHashMismatch: expected 3 elements, got 2",
 		},
 		"babbage ScriptIntegrityHashMismatch with two declared hashes": {
 			EraIdBabbage,
@@ -362,6 +372,7 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 				},
 				[]any{},
 			},
+			"declared: expected 0 or 1 elements, got 2",
 		},
 		"babbage ScriptIntegrityHashMismatch with a short hash": {
 			EraIdBabbage,
@@ -370,10 +381,12 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 				[]any{[]any{bytesOf(0xE1, 31)}, []any{}},
 				[]any{},
 			},
+			"ScriptIntegrityHashMismatch declared: ",
 		},
 		"babbage MalformedScriptWitnesses without hashes": {
 			EraIdBabbage,
 			[]any{uint(BabbageUtxowMalformedScriptWitnesses)},
+			"UtxowFailure (Babbage): expected at least 2 elements",
 		},
 	}
 	for name, tc := range cases {
@@ -382,7 +395,7 @@ func TestAlonzoBabbageUtxowLeafArity(t *testing.T) {
 			data, err := cbor.Encode(tc.failure)
 			require.NoError(t, err)
 			f := &UtxowFailure{era: tc.era}
-			require.Error(t, f.UnmarshalCBOR(data))
+			require.ErrorContains(t, f.UnmarshalCBOR(data), tc.want)
 		})
 	}
 }
