@@ -16,6 +16,7 @@ package connection
 
 import (
 	"net"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -59,4 +60,55 @@ func TestConnectionIdString(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestNewConnectionIdSharesEqualTCPAddrs(t *testing.T) {
+	t.Parallel()
+	tcp := func(port int) *net.TCPAddr {
+		return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	}
+	first := NewConnectionId(tcp(4001), tcp(4002))
+	second := NewConnectionId(tcp(4001), tcp(4002))
+	require.True(t, first == second)
+	require.NotEqual(t, first, NewConnectionId(tcp(4001), tcp(4003)))
+	require.IsType(t, &net.TCPAddr{}, second.LocalAddr)
+}
+
+// Every node-to-client connection on a socket has the same address pair, so
+// sharing Unix addresses would give distinct live connections equal ids.
+func TestNewConnectionIdKeepsUnixAddrsDistinct(t *testing.T) {
+	t.Parallel()
+	unix := func(name string) *net.UnixAddr {
+		return &net.UnixAddr{Name: name, Net: "unix"}
+	}
+	first := NewConnectionId(unix("node.socket"), unix(""))
+	second := NewConnectionId(unix("node.socket"), unix(""))
+	require.False(t, first == second)
+}
+
+// Not t.Parallel: it forces garbage collection and reads the process-wide
+// address table.
+func TestNewConnectionIdReleasesUnreferencedTCPAddrs(t *testing.T) {
+	const key = "127.0.0.1:4100"
+	func() {
+		id := NewConnectionId(
+			&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4100},
+			nil,
+		)
+		require.NotNil(t, id.LocalAddr)
+	}()
+	released := func() bool {
+		tcpAddrsMu.Lock()
+		defer tcpAddrsMu.Unlock()
+		_, ok := tcpAddrs[key]
+		return !ok
+	}
+	for range 50 {
+		runtime.GC()
+		if released() {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatal("an address no id references stayed in the table")
 }
