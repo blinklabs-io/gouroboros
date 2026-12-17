@@ -41,11 +41,12 @@ const (
 	ShelleyUtxowMissingScriptWitnesses     = 2
 	ShelleyUtxowScriptWitnessNotValidating = 3
 	ShelleyUtxowUtxoFailure                = 4
-	ShelleyUtxowMissingTxBodyMetadataHash  = 5
-	ShelleyUtxowMissingTxMetadata          = 6
-	ShelleyUtxowConflictingMetadataHash    = 7
-	ShelleyUtxowInvalidMetadata            = 8
-	ShelleyUtxowExtraneousScriptWitnesses  = 9
+	ShelleyUtxowMIRInsufficientGenesisSigs = 5
+	ShelleyUtxowMissingTxBodyMetadataHash  = 6
+	ShelleyUtxowMissingTxMetadata          = 7
+	ShelleyUtxowConflictingMetadataHash    = 8
+	ShelleyUtxowInvalidMetadata            = 9
+	ShelleyUtxowExtraneousScriptWitnesses  = 10
 
 	// Babbage UTXOW failure tags
 	BabbageUtxowAlonzoInBabbage             = 1
@@ -149,17 +150,16 @@ const (
 	DijkstraUtxoTooManyCollateralInputs   = 17
 	DijkstraUtxoNoCollateralInputs        = 18
 
-	// Dijkstra-only UTXO failure tags 19-24 (confirmed against
+	// Dijkstra-only UTXO failure tags 19-23 (confirmed against
 	// cardano-ledger eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/
 	// Rules/Utxo.hs, EncCBOR/DecCBOR instances for
-	// DijkstraUtxoPredFailure). Tag 23 is deliberately absent: Dijkstra's
-	// decCBOR has no case for it (falls through to `Invalid n`), so there
-	// is no real constructor at tag 23 to map here.
-	DijkstraUtxoIncorrectTotalCollateral        = 19
-	DijkstraUtxoBabbageOutputTooSmallUTxO       = 20
-	DijkstraUtxoBabbageNonDisjointRefInputs     = 21
-	DijkstraUtxoPtrPresentInCollateralReturn    = 22
-	DijkstraUtxoWithdrawalsExceedAccountBalance = 24
+	// DijkstraUtxoPredFailure at cardano-ledger-dijkstra 0.5.0.0). There
+	// is no constructor at tag 24.
+	DijkstraUtxoIncorrectTotalCollateral      = 19
+	DijkstraUtxoBabbageOutputTooSmallUTxO     = 20
+	DijkstraUtxoBabbageNonDisjointRefInputs   = 21
+	DijkstraUtxoPtrPresentInCollateralReturn  = 22
+	DijkstraUtxoValueNotConservedInLegacyMode = 23
 
 	UtxoFailureFromAlonzo = 1
 
@@ -290,7 +290,7 @@ func getEraSpecificUtxoFailureConstants(
 		// Aliasing this to Conway's map/constants would misdecode a
 		// Dijkstra OutputBootAddrAttrsTooBig (tag 9) as
 		// OutputTooSmallUTxO, a Dijkstra OutputTooBigUTxO (tag 10) as
-		// OutputBootAddrAttrsTooBig, and so on. Tags 19-24 (beyond
+		// OutputBootAddrAttrsTooBig, and so on. Tags 19-23 (beyond
 		// NoCollateralInputs at 18) are confirmed against
 		// cardano-ledger's EncCBOR/DecCBOR instances for
 		// DijkstraUtxoPredFailure: 19=IncorrectTotalCollateralField,
@@ -299,11 +299,13 @@ func getEraSpecificUtxoFailureConstants(
 		// since their field layout is unchanged in Dijkstra),
 		// 22=PtrPresentInCollateralReturn (new: the collateral return
 		// output uses a pointer-address stake reference, which Dijkstra
-		// disallows), and 24=WithdrawalsExceedAccountBalance (new:
-		// per-account withdrawals across a tx batch exceed the account's
-		// original balance). Tag 23 does not exist in Dijkstra's decCBOR
-		// (it falls through to `Invalid n` there), so it is deliberately
-		// left unmapped here too instead of being invented. Tag 8
+		// disallows), and 23=ValueNotConservedInLegacyMode (new: a
+		// legacy-mode top-level transaction does not self-balance;
+		// cardano-ledger-dijkstra 0.4.0.0 and later). Tag 24 does not
+		// exist: cardano-ledger-dijkstra 0.3.0.0 alone had a UTXO
+		// constructor there, removed in 0.4.0.0 (CHANGELOG), so it falls
+		// through to `Invalid n` and is left unmapped here instead of
+		// being invented. Tag 8
 		// (ConwayUtxoWrongNetworkWithdrawal) is likewise absent from
 		// Dijkstra's encCBOR/decCBOR: the constructor list jumps
 		// directly from WrongNetwork at tag 7 to
@@ -311,29 +313,29 @@ func getEraSpecificUtxoFailureConstants(
 		// through to `Invalid n` there and must not be mapped to
 		// WrongNetworkWithdrawal here.
 		dijkstraMap := map[int]any{
-			ConwayUtxoUtxosFailure:                      &UtxosFailure{},
-			ConwayUtxoBadInputsUTxO:                     &BadInputsUtxo{},
-			ConwayUtxoOutsideValidityIntervalUTxO:       &OutsideValidityIntervalUtxo{},
-			ConwayUtxoMaxTxSizeUTxO:                     &MaxTxSizeUtxo{},
-			ConwayUtxoInputSetEmptyUTxO:                 &InputSetEmptyUtxo{},
-			ConwayUtxoFeeTooSmallUTxO:                   &FeeTooSmallUtxo{},
-			ConwayUtxoValueNotConservedUTxO:             &ValueNotConservedUtxo{},
-			ConwayUtxoWrongNetwork:                      &WrongNetwork{},
-			DijkstraUtxoOutputBootAddrAttrsTooBig:       &OutputBootAddrAttrsTooBig{},
-			DijkstraUtxoOutputTooBigUTxO:                &OutputTooBigUtxo{},
-			DijkstraUtxoInsufficientCollateral:          &InsufficientCollateral{},
-			DijkstraUtxoScriptsNotPaidUTxO:              &ScriptsNotPaidUtxo{},
-			DijkstraUtxoExUnitsTooBigUTxO:               &ExUnitsTooBigUtxo{},
-			DijkstraUtxoCollateralContainsNonADA:        &CollateralContainsNonADA{},
-			DijkstraUtxoWrongNetworkInTxBody:            &WrongNetworkInTxBody{},
-			DijkstraUtxoOutsideForecast:                 &OutsideForecast{},
-			DijkstraUtxoTooManyCollateralInputs:         &TooManyCollateralInputs{},
-			DijkstraUtxoNoCollateralInputs:              &NoCollateralInputs{},
-			DijkstraUtxoIncorrectTotalCollateral:        &IncorrectTotalCollateralField{},
-			DijkstraUtxoBabbageOutputTooSmallUTxO:       &BabbageOutputTooSmallUTxO{},
-			DijkstraUtxoBabbageNonDisjointRefInputs:     &BabbageNonDisjointRefInputs{},
-			DijkstraUtxoPtrPresentInCollateralReturn:    &PtrPresentInCollateralReturn{},
-			DijkstraUtxoWithdrawalsExceedAccountBalance: &WithdrawalsExceedAccountBalance{},
+			ConwayUtxoUtxosFailure:                    &UtxosFailure{},
+			ConwayUtxoBadInputsUTxO:                   &BadInputsUtxo{},
+			ConwayUtxoOutsideValidityIntervalUTxO:     &OutsideValidityIntervalUtxo{},
+			ConwayUtxoMaxTxSizeUTxO:                   &MaxTxSizeUtxo{},
+			ConwayUtxoInputSetEmptyUTxO:               &InputSetEmptyUtxo{},
+			ConwayUtxoFeeTooSmallUTxO:                 &FeeTooSmallUtxo{},
+			ConwayUtxoValueNotConservedUTxO:           &ValueNotConservedUtxo{},
+			ConwayUtxoWrongNetwork:                    &WrongNetwork{},
+			DijkstraUtxoOutputBootAddrAttrsTooBig:     &OutputBootAddrAttrsTooBig{},
+			DijkstraUtxoOutputTooBigUTxO:              &OutputTooBigUtxo{},
+			DijkstraUtxoInsufficientCollateral:        &InsufficientCollateral{},
+			DijkstraUtxoScriptsNotPaidUTxO:            &ScriptsNotPaidUtxo{},
+			DijkstraUtxoExUnitsTooBigUTxO:             &ExUnitsTooBigUtxo{},
+			DijkstraUtxoCollateralContainsNonADA:      &CollateralContainsNonADA{},
+			DijkstraUtxoWrongNetworkInTxBody:          &WrongNetworkInTxBody{},
+			DijkstraUtxoOutsideForecast:               &OutsideForecast{},
+			DijkstraUtxoTooManyCollateralInputs:       &TooManyCollateralInputs{},
+			DijkstraUtxoNoCollateralInputs:            &NoCollateralInputs{},
+			DijkstraUtxoIncorrectTotalCollateral:      &IncorrectTotalCollateralField{},
+			DijkstraUtxoBabbageOutputTooSmallUTxO:     &BabbageOutputTooSmallUTxO{},
+			DijkstraUtxoBabbageNonDisjointRefInputs:   &BabbageNonDisjointRefInputs{},
+			DijkstraUtxoPtrPresentInCollateralReturn:  &PtrPresentInCollateralReturn{},
+			DijkstraUtxoValueNotConservedInLegacyMode: &ValueNotConservedInLegacyMode{},
 		}
 		return dijkstraMap,
 			DijkstraUtxoOutputTooBigUTxO,
@@ -366,7 +368,7 @@ func getEraSpecificUtxoFailureConstants(
 		// audit here.
 		shelleyMap := map[int]any{
 			UtxoFailureBadInputsUtxo:               &BadInputsUtxo{},
-			UtxoFailureOutsideValidityIntervalUtxo: &OutsideValidityIntervalUtxo{},
+			UtxoFailureOutsideValidityIntervalUtxo: &ExpiredUtxo{},
 			UtxoFailureMaxTxSizeUtxo:               &MaxTxSizeUtxo{},
 			UtxoFailureInputSetEmpty:               &InputSetEmptyUtxo{},
 			UtxoFailureFeeTooSmallUtxo:             &FeeTooSmallUtxo{},
@@ -857,32 +859,36 @@ func (e *UtxowFailure) unmarshalShelley(
 	tmpFailure []cbor.RawMessage,
 	failureType int,
 ) error {
-	var newErr error
 	switch failureType {
-	case ShelleyUtxowInvalidWitnesses:
-		newErr = &InvalidWitnessesUTXOW{}
-	case ShelleyUtxowMissingVKeyWitnesses:
-		newErr = &MissingVKeyWitnessesUTXOW{}
-	case ShelleyUtxowMissingScriptWitnesses:
-		newErr = &MissingScriptWitnessesUTXOW{}
-	case ShelleyUtxowScriptWitnessNotValidating:
-		newErr = &ScriptWitnessNotValidatingUTXOW{}
 	case ShelleyUtxowUtxoFailure:
 		// UTXO failures - use era-aware UtxoFailure
-		newErr = &UtxoFailure{}
-	case ShelleyUtxowMissingTxBodyMetadataHash:
-		newErr = &MissingTxBodyMetadataHash{}
-	case ShelleyUtxowMissingTxMetadata:
-		newErr = &MissingTxMetadata{}
-	case ShelleyUtxowConflictingMetadataHash:
-		newErr = &ConflictingMetadataHash{}
-	case ShelleyUtxowInvalidMetadata:
-		newErr = &InvalidMetadata{}
-		// InvalidMetadata has no payload
-		e.Err = newErr
+		if len(tmpFailure) < 2 {
+			return errors.New(
+				"UtxowFailure (Shelley): UTXO failure missing payload",
+			)
+		}
+		utxoErr := &UtxoFailure{}
+		if err := utxoErr.unmarshalPayload(tmpFailure[1], e.era); err != nil {
+			return err
+		}
+		e.Err = utxoErr
 		return nil
-	case ShelleyUtxowExtraneousScriptWitnesses:
-		newErr = &ExtraneousScriptWitnessesUTXOW{}
+	case ShelleyUtxowInvalidWitnesses,
+		ShelleyUtxowMissingVKeyWitnesses,
+		ShelleyUtxowMissingScriptWitnesses,
+		ShelleyUtxowScriptWitnessNotValidating,
+		ShelleyUtxowMIRInsufficientGenesisSigs,
+		ShelleyUtxowMissingTxBodyMetadataHash,
+		ShelleyUtxowMissingTxMetadata,
+		ShelleyUtxowConflictingMetadataHash,
+		ShelleyUtxowInvalidMetadata,
+		ShelleyUtxowExtraneousScriptWitnesses:
+		leaf, err := decodeShelleyUtxowLeaf(failureType, tmpFailure)
+		if err != nil {
+			return err
+		}
+		e.Err = leaf
+		return nil
 	default:
 		e.Err = &UnknownUtxowFailureError{
 			Era:         e.era,
@@ -891,26 +897,6 @@ func (e *UtxowFailure) unmarshalShelley(
 		}
 		return nil
 	}
-	if failureType == ShelleyUtxowUtxoFailure && len(tmpFailure) < 2 {
-		return errors.New(
-			"UtxowFailure (Shelley): UTXO failure missing payload",
-		)
-	}
-	if len(tmpFailure) >= 2 {
-		if failureType == ShelleyUtxowUtxoFailure {
-			utxoErr := &UtxoFailure{}
-			if err := utxoErr.unmarshalPayload(tmpFailure[1], e.era); err != nil {
-				return err
-			}
-			e.Err = utxoErr
-			return nil
-		}
-		if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-			return err
-		}
-	}
-	e.Err = newErr
-	return nil
 }
 
 // unmarshalAlonzo handles Alonzo era UTXOW failures.
@@ -1264,6 +1250,9 @@ const (
 	mismatchValueNotConserved
 	mismatchWrongNetworkInTxBody
 	mismatchTooManyCollateralInputs
+	mismatchExUnitsTooBig
+	mismatchExpired
+	mismatchValueNotConservedLegacy
 )
 
 // mismatchUtxoFailureKind reports whether the era's UTXO failure tag
@@ -1273,11 +1262,17 @@ const (
 // Shelley..Babbage and Dijkstra encode the Mismatch with `To m`, a nested
 // list (Shelley/Rules/Utxo.hs, Alonzo/Rules/Utxo.hs, Dijkstra/Rules/Utxo.hs;
 // BaseTypes.hs encCBOR Mismatch). Conway uses `ToGroup`, the flat form, and
-// needs this path only for ValueNotConservedUTxO, whose values may be
-// [coin, multiasset].
+// needs this path for ValueNotConservedUTxO, whose values may be
+// [coin, multiasset], and for ExUnitsTooBigUTxO, whose values are ExUnits.
+// Shelley tag 1 is ExpiredUTxO (Shelley/Rules/Utxo.hs:238); Allegra on use
+// that tag for OutsideValidityIntervalUTxO.
 func mismatchUtxoFailureKind(era uint8, tag int) (int, bool, bool) {
 	switch era {
 	case EraIdShelley, EraIdAllegra, EraIdMary, EraIdAlonzo, EraIdBabbage:
+		if era == EraIdShelley &&
+			tag == UtxoFailureOutsideValidityIntervalUtxo {
+			return mismatchExpired, true, true
+		}
 		switch tag {
 		case UtxoFailureMaxTxSizeUtxo:
 			return mismatchMaxTxSize, true, true
@@ -1292,11 +1287,16 @@ func mismatchUtxoFailureKind(era uint8, tag int) (int, bool, bool) {
 				return mismatchWrongNetworkInTxBody, true, true
 			case UtxoFailureTooManyCollateralInputs:
 				return mismatchTooManyCollateralInputs, true, true
+			case UtxoFailureExUnitsTooBigUtxoAlonzo:
+				return mismatchExUnitsTooBig, true, true
 			}
 		}
 	case EraIdConway:
-		if tag == ConwayUtxoValueNotConservedUTxO {
+		switch tag {
+		case ConwayUtxoValueNotConservedUTxO:
 			return mismatchValueNotConserved, false, true
+		case ConwayUtxoExUnitsTooBigUTxO:
+			return mismatchExUnitsTooBig, false, true
 		}
 	case EraIdDijkstra:
 		switch tag {
@@ -1310,6 +1310,10 @@ func mismatchUtxoFailureKind(era uint8, tag int) (int, bool, bool) {
 			return mismatchWrongNetworkInTxBody, true, true
 		case DijkstraUtxoTooManyCollateralInputs:
 			return mismatchTooManyCollateralInputs, true, true
+		case DijkstraUtxoExUnitsTooBigUTxO:
+			return mismatchExUnitsTooBig, true, true
+		case DijkstraUtxoValueNotConservedInLegacyMode:
+			return mismatchValueNotConservedLegacy, true, true
 		}
 	}
 	return 0, false, false
@@ -1363,34 +1367,61 @@ func decodeMismatchUtxoFailure(
 		return nil, err
 	}
 	// The struct fields of these types are [expected, supplied], except
-	// MaxTxSizeUtxo and ValueNotConservedUtxo, which are
-	// [supplied, expected] like the Mismatch itself.
+	// MaxTxSizeUtxo, ValueNotConservedUtxo, ValueNotConservedInLegacyMode
+	// and ExpiredUtxo, which are [supplied, expected] like the Mismatch
+	// itself.
 	swap := nested &&
-		kind != mismatchMaxTxSize &&
-		kind != mismatchValueNotConserved
+		(kind == mismatchFeeTooSmall ||
+			kind == mismatchWrongNetworkInTxBody ||
+			kind == mismatchTooManyCollateralInputs ||
+			kind == mismatchExUnitsTooBig)
 	if swap {
 		first, second = second, first
 	}
 	switch kind {
-	case mismatchValueNotConserved:
+	case mismatchValueNotConserved, mismatchValueNotConservedLegacy:
 		// Shelley and Allegra values are a bare coin.
 		multiAsset := era != EraIdShelley && era != EraIdAllegra
-		ret := &ValueNotConservedUtxo{UtxoFailureErrorBase: base}
-		ret.Consumed, ret.ConsumedAssets, err = decodeFailureValue(
+		consumed, consumedAssets, err := decodeFailureValue(
 			first,
 			multiAsset,
 		)
 		if err != nil {
 			return nil, err
 		}
-		ret.Produced, ret.ProducedAssets, err = decodeFailureValue(
+		produced, producedAssets, err := decodeFailureValue(
 			second,
 			multiAsset,
 		)
 		if err != nil {
 			return nil, err
 		}
-		return ret, nil
+		if kind == mismatchValueNotConservedLegacy {
+			return &ValueNotConservedInLegacyMode{
+				UtxoFailureErrorBase: base,
+				Consumed:             consumed,
+				Produced:             produced,
+				ConsumedAssets:       consumedAssets,
+				ProducedAssets:       producedAssets,
+			}, nil
+		}
+		return &ValueNotConservedUtxo{
+			UtxoFailureErrorBase: base,
+			Consumed:             consumed,
+			Produced:             produced,
+			ConsumedAssets:       consumedAssets,
+			ProducedAssets:       producedAssets,
+		}, nil
+	case mismatchExUnitsTooBig:
+		ret := &ExUnitsTooBigUtxo{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.MaxAllowed, &ret.Supplied,
+		)
+	case mismatchExpired:
+		ret := &ExpiredUtxo{UtxoFailureErrorBase: base}
+		return ret, decodeMismatchPair(
+			first, second, &ret.Ttl, &ret.Slot,
+		)
 	case mismatchMaxTxSize:
 		ret := &MaxTxSizeUtxo{UtxoFailureErrorBase: base}
 		return ret, decodeMismatchPair(
@@ -1895,17 +1926,67 @@ func (e *ScriptsNotPaidUtxo) Error() string {
 	return fmt.Sprintf("ScriptsNotPaidUtxo (%d UTxOs)", len(e.Utxos))
 }
 
+// ExUnitsTooBigUtxo represents the ExUnitsTooBigUTxO error from
+// cardano-ledger, a Mismatch of ExUnits ([memory, steps] each).
+// CBOR: [15, [supplied, expected]] (Alonzo/Babbage),
+// [14, expected, supplied] (Conway), [13, [supplied, expected]] (Dijkstra)
 type ExUnitsTooBigUtxo struct {
 	UtxoFailureErrorBase
-	MaxAllowed int
-	Supplied   int
+	MaxAllowed common.ExUnits
+	Supplied   common.ExUnits
 }
 
 func (e *ExUnitsTooBigUtxo) Error() string {
 	return fmt.Sprintf(
-		"ExUnitsTooBigUtxo (MaxAllowed %d, Supplied %d)",
-		e.MaxAllowed,
-		e.Supplied,
+		"ExUnitsTooBigUtxo (MaxAllowed (mem %d, steps %d), Supplied (mem %d, steps %d))",
+		e.MaxAllowed.Memory,
+		e.MaxAllowed.Steps,
+		e.Supplied.Memory,
+		e.Supplied.Steps,
+	)
+}
+
+// ExpiredUtxo represents the Shelley ExpiredUTxO error from cardano-ledger:
+// the transaction's time to live is before the current slot. Allegra and
+// later eras use OutsideValidityIntervalUtxo at the same tag.
+// CBOR: [1, [ttl, slot]]; older nodes sent [1, ttl, slot]
+type ExpiredUtxo struct {
+	UtxoFailureErrorBase
+	Ttl  uint64
+	Slot uint64
+}
+
+func (e *ExpiredUtxo) Error() string {
+	return fmt.Sprintf("ExpiredUtxo (TTL %d, Slot %d)", e.Ttl, e.Slot)
+}
+
+// ValueNotConservedInLegacyMode represents the Dijkstra-only
+// ValueNotConservedInLegacyMode error from cardano-ledger: a legacy-mode
+// top-level transaction does not self-balance. Fields follow
+// ValueNotConservedUtxo.
+// CBOR: [23, [supplied, expected]]
+type ValueNotConservedInLegacyMode struct {
+	UtxoFailureErrorBase
+	Consumed       uint64
+	Produced       uint64
+	ConsumedAssets *common.MultiAsset[common.MultiAssetTypeOutput] `cbor:"-"`
+	ProducedAssets *common.MultiAsset[common.MultiAssetTypeOutput] `cbor:"-"`
+}
+
+func (e *ValueNotConservedInLegacyMode) Error() string {
+	if e.ConsumedAssets != nil || e.ProducedAssets != nil {
+		return fmt.Sprintf(
+			"ValueNotConservedInLegacyMode (Consumed %d %s, Produced %d %s)",
+			e.Consumed,
+			e.ConsumedAssets.String(),
+			e.Produced,
+			e.ProducedAssets.String(),
+		)
+	}
+	return fmt.Sprintf(
+		"ValueNotConservedInLegacyMode (Consumed %d, Produced %d)",
+		e.Consumed,
+		e.Produced,
 	)
 }
 
@@ -2175,28 +2256,6 @@ func (e *BabbageNonDisjointRefInputs) Error() string {
 // CBOR: [22, txout]
 type PtrPresentInCollateralReturn = common.PtrPresentInCollateralReturn
 
-// WithdrawalsExceedAccountBalance represents the Dijkstra-only
-// WithdrawalsExceedAccountBalance error from cardano-ledger: total
-// withdrawals for one or more accounts across a transaction batch exceed
-// the account's original balance. The Haskell field is
-// NonEmptyMap AccountAddress (Mismatch RelLTEQ Coin); rather than assume
-// the wire-level encoding of AccountAddress (not otherwise represented in
-// this codebase), the map is preserved as a generic cbor.Value, mirroring
-// the same approach already used for IncorrectWithdrawals and
-// WrongNetworkWithdrawal above.
-// CBOR: [24, {account_address: [supplied, expected], ...}]
-type WithdrawalsExceedAccountBalance struct {
-	UtxoFailureErrorBase
-	Withdrawals cbor.Value
-}
-
-func (e *WithdrawalsExceedAccountBalance) Error() string {
-	return fmt.Sprintf(
-		"WithdrawalsExceedAccountBalance (Withdrawals %v)",
-		e.Withdrawals.Value(),
-	)
-}
-
 // =============================================================================
 // Alonzo UTXOW Predicate Failures (wrapped by Babbage)
 // =============================================================================
@@ -2374,16 +2433,7 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 	if err != nil {
 		return err
 	}
-	var newErr error
 	switch failureType {
-	case ShelleyUtxowInvalidWitnesses:
-		newErr = &InvalidWitnessesUTXOW{}
-	case ShelleyUtxowMissingVKeyWitnesses:
-		newErr = &MissingVKeyWitnessesUTXOW{}
-	case ShelleyUtxowMissingScriptWitnesses:
-		newErr = &MissingScriptWitnessesUTXOW{}
-	case ShelleyUtxowScriptWitnessNotValidating:
-		newErr = &ScriptWitnessNotValidatingUTXOW{}
 	case ShelleyUtxowUtxoFailure:
 		if len(tmpFailure) < 2 {
 			return errors.New(
@@ -2404,19 +2454,22 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 		}
 		e.Err = utxoErr
 		return nil
-	case ShelleyUtxowMissingTxBodyMetadataHash:
-		newErr = &MissingTxBodyMetadataHash{}
-	case ShelleyUtxowMissingTxMetadata:
-		newErr = &MissingTxMetadata{}
-	case ShelleyUtxowConflictingMetadataHash:
-		newErr = &ConflictingMetadataHash{}
-	case ShelleyUtxowInvalidMetadata:
-		newErr = &InvalidMetadata{}
-		// InvalidMetadata has no payload
-		e.Err = newErr
+	case ShelleyUtxowInvalidWitnesses,
+		ShelleyUtxowMissingVKeyWitnesses,
+		ShelleyUtxowMissingScriptWitnesses,
+		ShelleyUtxowScriptWitnessNotValidating,
+		ShelleyUtxowMIRInsufficientGenesisSigs,
+		ShelleyUtxowMissingTxBodyMetadataHash,
+		ShelleyUtxowMissingTxMetadata,
+		ShelleyUtxowConflictingMetadataHash,
+		ShelleyUtxowInvalidMetadata,
+		ShelleyUtxowExtraneousScriptWitnesses:
+		leaf, err := decodeShelleyUtxowLeaf(failureType, tmpFailure)
+		if err != nil {
+			return err
+		}
+		e.Err = leaf
 		return nil
-	case ShelleyUtxowExtraneousScriptWitnesses:
-		newErr = &ExtraneousScriptWitnessesUTXOW{}
 	default:
 		e.Err = &UnknownUtxowFailureError{
 			Era:         era,
@@ -2425,13 +2478,6 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 		}
 		return nil
 	}
-	if len(tmpFailure) >= 2 {
-		if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-			return err
-		}
-	}
-	e.Err = newErr
-	return nil
 }
 
 // AlonzoUtxowFailure wraps Alonzo-era UTXOW failures when encountered in Babbage
@@ -2655,8 +2701,107 @@ func (e *ScriptWitnessNotValidatingUTXOW) Error() string {
 	return sb.String()
 }
 
+// decodeShelleyUtxowLeaf decodes the Shelley UTXOW failures other than the
+// UTXO failure at tag 4 (Shelley/Rules/Utxow.hs encCBOR
+// ShelleyUtxowPredFailure). The payload is the bare constructor argument,
+// not the whole failure list.
+func decodeShelleyUtxowLeaf(
+	failureType int,
+	items []cbor.RawMessage,
+) (error, error) {
+	if failureType == ShelleyUtxowInvalidMetadata {
+		// No payload
+		return &InvalidMetadata{Type: uint8(failureType)}, nil
+	}
+	if len(items) < 2 {
+		return nil, fmt.Errorf(
+			"UTXOW failure tag %d: missing payload",
+			failureType,
+		)
+	}
+	switch failureType {
+	case ShelleyUtxowInvalidWitnesses:
+		ret := &InvalidWitnessesUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.VKeys)
+		return ret, err
+	case ShelleyUtxowMissingVKeyWitnesses:
+		ret := &MissingVKeyWitnessesUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.KeyHashes)
+		return ret, err
+	case ShelleyUtxowMissingScriptWitnesses:
+		ret := &MissingScriptWitnessesUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.ScriptHashes)
+		return ret, err
+	case ShelleyUtxowScriptWitnessNotValidating:
+		ret := &ScriptWitnessNotValidatingUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.ScriptHashes)
+		return ret, err
+	case ShelleyUtxowMIRInsufficientGenesisSigs:
+		ret := &MIRInsufficientGenesisSigsUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.KeyHashes)
+		return ret, err
+	case ShelleyUtxowMissingTxBodyMetadataHash:
+		ret := &MissingTxBodyMetadataHash{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.Hash)
+		return ret, err
+	case ShelleyUtxowMissingTxMetadata:
+		ret := &MissingTxMetadata{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.Hash)
+		return ret, err
+	case ShelleyUtxowConflictingMetadataHash:
+		// The Mismatch is [supplied, expected], the hash in the body and
+		// the hash of the metadata; nodes before the Mismatch change sent
+		// [8, body hash, metadata hash].
+		first, second := items[1], cbor.RawMessage(nil)
+		if len(items) == 3 {
+			second = items[2]
+		} else {
+			pair, err := decodeFailureFields(items[1], "ConflictingMetadataHash")
+			if err != nil {
+				return nil, err
+			}
+			if len(pair) != 2 {
+				return nil, fmt.Errorf(
+					"ConflictingMetadataHash: expected 2-element mismatch, got %d",
+					len(pair),
+				)
+			}
+			first, second = pair[0], pair[1]
+		}
+		ret := &ConflictingMetadataHash{Type: uint8(failureType)}
+		return ret, decodeMismatchPair(first, second, &ret.Found, &ret.Expected)
+	case ShelleyUtxowExtraneousScriptWitnesses:
+		ret := &ExtraneousScriptWitnessesUTXOW{Type: uint8(failureType)}
+		_, err := cbor.Decode(items[1], &ret.ScriptHashes)
+		return ret, err
+	}
+	return nil, fmt.Errorf("UTXOW failure: unexpected tag %d", failureType)
+}
+
+// MIRInsufficientGenesisSigsUTXOW represents a MIR certificate without enough
+// genesis delegate signatures (Shelley through Babbage)
+// CBOR: [5, [keyhash, ...]]
+type MIRInsufficientGenesisSigsUTXOW struct {
+	cbor.StructAsArray
+	Type      uint8
+	KeyHashes []common.Blake2b224
+}
+
+func (e *MIRInsufficientGenesisSigsUTXOW) Error() string {
+	var sb strings.Builder
+	sb.WriteString("MIRInsufficientGenesisSigsUTXOW ([")
+	for idx, hash := range e.KeyHashes {
+		sb.WriteString(hash.String())
+		if idx < len(e.KeyHashes)-1 {
+			sb.WriteString(", ")
+		}
+	}
+	sb.WriteString("])")
+	return sb.String()
+}
+
 // MissingTxBodyMetadataHash represents missing metadata hash in tx body
-// CBOR: [5, auxdatahash]
+// CBOR: [6, auxdatahash] (Shelley to Babbage)
 type MissingTxBodyMetadataHash struct {
 	cbor.StructAsArray
 	Type uint8
@@ -2668,7 +2813,7 @@ func (e *MissingTxBodyMetadataHash) Error() string {
 }
 
 // MissingTxMetadata represents missing metadata when hash is present
-// CBOR: [6, auxdatahash]
+// CBOR: [7, auxdatahash] (Shelley to Babbage)
 type MissingTxMetadata struct {
 	cbor.StructAsArray
 	Type uint8
@@ -2680,7 +2825,8 @@ func (e *MissingTxMetadata) Error() string {
 }
 
 // ConflictingMetadataHash represents metadata hash mismatch
-// CBOR: [7, [expected, found]]
+// CBOR: [8, [found, expected]] (Shelley to Babbage); Found is the hash in
+// the body, Expected the hash of the metadata
 type ConflictingMetadataHash struct {
 	cbor.StructAsArray
 	Type     uint8
@@ -2697,7 +2843,7 @@ func (e *ConflictingMetadataHash) Error() string {
 }
 
 // InvalidMetadata represents invalid metadata format
-// CBOR: [8]
+// CBOR: [9] (Shelley to Babbage)
 type InvalidMetadata struct {
 	cbor.StructAsArray
 	Type uint8
@@ -2708,7 +2854,7 @@ func (e *InvalidMetadata) Error() string {
 }
 
 // ExtraneousScriptWitnessesUTXOW represents unnecessary script witnesses
-// CBOR: [9, [scripthash, ...]]
+// CBOR: [10, [scripthash, ...]] (Shelley to Babbage)
 type ExtraneousScriptWitnessesUTXOW struct {
 	cbor.StructAsArray
 	Type         uint8
