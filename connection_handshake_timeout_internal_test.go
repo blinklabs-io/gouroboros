@@ -213,3 +213,49 @@ func TestHandshakeStateTimeoutOption(t *testing.T) {
 		t.Fatal("state timeout did not end setup")
 	}
 }
+
+// TestCloseEndsPendingHandshakeBeforeStateTimeout checks that closing a
+// connection whose handshake is pending ends setup at once. The state
+// timeout is set far beyond the test, so a prompt end can only come from
+// the close.
+func TestCloseEndsPendingHandshakeBeforeStateTimeout(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	local, peerConn := net.Pipe()
+	defer func() { _ = peerConn.Close() }()
+	go func() { _, _ = io.Copy(io.Discard, peerConn) }()
+	created := make(chan *Connection, 1)
+	result := make(chan error, 1)
+	go func() {
+		_, err := New(
+			WithConnection(local),
+			WithServer(true),
+			WithNodeToNode(true),
+			WithNetworkMagic(ouroboros_mock.MockNetworkMagic),
+			WithHandshakeTimeout(time.Hour),
+			WithHandshakeStateTimeout(time.Hour),
+			func(c *Connection) {
+				c.beforeHandshakeHook = func() { created <- c }
+			},
+		)
+		result <- err
+	}()
+	var c *Connection
+	select {
+	case c = <-created:
+	case <-time.After(5 * time.Second):
+		t.Fatal("setup did not reach the handshake")
+	}
+	require.Eventually(t, func() bool {
+		c.protocolMu.RLock()
+		defer c.protocolMu.RUnlock()
+		return c.handshake != nil
+	}, 5*time.Second, 5*time.Millisecond, "handshake never started")
+	require.NoError(t, c.Close(context.Background()))
+	select {
+	case err := <-result:
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "handshake did not complete")
+	case <-time.After(5 * time.Second):
+		t.Fatal("close did not end the pending handshake")
+	}
+}
