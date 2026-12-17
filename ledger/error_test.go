@@ -1098,7 +1098,7 @@ func TestShelleyUtxowFailure_Error(t *testing.T) {
 // =============================================================================
 
 func TestUtxowFailure_EraAwareDecoding_Shelley(t *testing.T) {
-	// Test Shelley era decoding (tag 8 = InvalidMetadata)
+	// Test Shelley era decoding (tag 9 = InvalidMetadata)
 	cborData, err := cbor.Encode([]any{uint(ShelleyUtxowInvalidMetadata)})
 	require.NoError(t, err)
 
@@ -1112,7 +1112,7 @@ func TestUtxowFailure_EraAwareDecoding_Shelley(t *testing.T) {
 }
 
 func TestUtxowFailure_EraAwareDecoding_Allegra(t *testing.T) {
-	// Test Allegra era uses same tags as Shelley (tag 8 = InvalidMetadata)
+	// Test Allegra era uses same tags as Shelley (tag 9 = InvalidMetadata)
 	cborData, err := cbor.Encode([]any{uint(ShelleyUtxowInvalidMetadata)})
 	require.NoError(t, err)
 
@@ -1126,7 +1126,7 @@ func TestUtxowFailure_EraAwareDecoding_Allegra(t *testing.T) {
 }
 
 func TestUtxowFailure_EraAwareDecoding_Mary(t *testing.T) {
-	// Test Mary era uses same tags as Shelley (tag 8 = InvalidMetadata)
+	// Test Mary era uses same tags as Shelley (tag 9 = InvalidMetadata)
 	cborData, err := cbor.Encode([]any{uint(ShelleyUtxowInvalidMetadata)})
 	require.NoError(t, err)
 
@@ -1165,7 +1165,7 @@ func TestShelleyUtxowFailure_Constants(t *testing.T) {
 	// Verify Shelley UTXOW failure constants are defined correctly
 	// These should match the Cardano ledger specification
 
-	// Shelley constants should be 0-9
+	// Shelley constants should be 0-10
 	assert.Equal(t, 0, ShelleyUtxowInvalidWitnesses)
 	assert.Equal(t, 1, ShelleyUtxowMissingVKeyWitnesses)
 	assert.Equal(t, 2, ShelleyUtxowMissingScriptWitnesses)
