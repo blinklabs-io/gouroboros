@@ -91,8 +91,8 @@ var (
 
 	// MessageSubmissionV2MinVersion is the minimum Cardano NtN protocol
 	// version that uses Message Submission V2 (no StInit, MsgDone only from
-	// StIdle). Standalone DMQ NodeToNodeV_2 is version 2 and is handled by
-	// isMessageSubmissionV2.
+	// StIdle). Standalone DMQ NodeToNodeV_2 and NodeToNodeV_3 are versions 2
+	// and 3 and are handled by isMessageSubmissionV2.
 	MessageSubmissionV2MinVersion uint16 = 15
 
 	// stateMapV1 is the V1 state map: tx-submission's (ouroboros-network
@@ -349,6 +349,7 @@ func roleFor(version uint16, side protocol.ProtocolRole) protocol.ProtocolRole {
 
 func isMessageSubmissionV2(version uint16) bool {
 	return version == protocol.ProtocolVersionDMQNtN2 ||
+		version == protocol.ProtocolVersionDMQNtN3 ||
 		version >= MessageSubmissionV2MinVersion
 }
 
