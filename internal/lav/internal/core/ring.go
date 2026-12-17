@@ -155,15 +155,73 @@ func crtSub(a, b *CRT) (out CRT) {
 	return out
 }
 
+// centerQ0 maps a coefficient to its residue modulo Q0 in [-30, 30].
+func centerQ0(x int32) int64 {
+	r := reduceSigned(int64(x), Q0, ^uint64(0)/Q0)
+	if r > Q0/2 {
+		r -= Q0
+	}
+	return r
+}
+
+// mulQ0 multiplies in Z/61[X]/(X^32+1). It packs four centred coefficients
+// of b into each 64-bit word, 16 bits apiece, so one multiply by a
+// coefficient of a performs four multiply-adds. Every product coefficient is
+// a sum of at most 32 terms of magnitude at most 30*30, so |c| <= 28800 fits
+// a signed 16-bit lane and the lanes unpack exactly despite carries between
+// them.
 func mulQ0(a, b *[32]int32) (out [32]int32) {
-	var coeff [64]int32
-	for i, x := range a {
-		for j, y := range b {
-			coeff[i+j] += x * y
+	var ca [32]int64
+	// cb holds b at offset 3, with zeros on both sides, so every shifted
+	// packing reads in bounds without a branch.
+	var cb [40]int64
+	canonical := true
+	for i := range a {
+		x, y := a[i], b[i]
+		if uint32(x) >= Q0 || uint32(y) >= Q0 {
+			canonical = false
+			break
+		}
+		ca[i] = int64(x) - Q0*int64((Q0/2-x)>>31&1)
+		cb[i+3] = int64(y) - Q0*int64((Q0/2-y)>>31&1)
+	}
+	if !canonical {
+		for i := range a {
+			ca[i] = centerQ0(a[i])
+			cb[i+3] = centerQ0(b[i])
 		}
 	}
-	for i := range out {
-		out[i] = int32(reduceSigned(int64(coeff[i]-coeff[i+32]), Q0, ^uint64(0)/Q0))
+	// packed[s][g] holds b[4g-s .. 4g-s+3], so coefficient i = 4m+s of a
+	// adds a[i]*packed[s][g] to output group m+g.
+	var packed [4][9]int64
+	for s := range 4 {
+		for g := range 9 {
+			k := 4*g - s + 3
+			packed[s][g] = cb[k] + cb[k+1]<<16 + cb[k+2]<<32 + cb[k+3]<<48
+		}
+	}
+	// Output group G (coefficients 4G..4G+3) collects a[4m+s]*packed[s][G-m]
+	// over m; summing it in a register avoids a read-modify-write per term.
+	var acc [16]int64
+	for G := range 16 {
+		var sum int64
+		for m := max(0, G-8); m <= min(7, G); m++ {
+			g, base := G-m, 4*m
+			sum += ca[base]*packed[0][g] + ca[base+1]*packed[1][g] +
+				ca[base+2]*packed[2][g] + ca[base+3]*packed[3][g]
+		}
+		acc[G] = sum
+	}
+	// X^32 = -1: fold the upper half onto the lower one while still packed.
+	// Coefficient k and k+32 together collect exactly 32 terms, so the
+	// difference still fits a signed 16-bit lane.
+	for G := range 8 {
+		w := acc[G] - acc[G+8]
+		for l := range 4 {
+			lane := int64(int16(w))
+			out[4*G+l] = int32(reduceSigned(lane, Q0, ^uint64(0)/Q0))
+			w = (w - lane) >> 16
+		}
 	}
 	return out
 }

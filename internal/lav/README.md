@@ -46,9 +46,14 @@ The proof no longer carries alpha, gamma, V, V' or C; it carries the seed.
 The prover also rejects a response above the reference norm bound, which the
 verifier would reject.
 
+`mulQ0` in `internal/core/ring.go` multiplies modulo 61 with four centred
+coefficients packed into each 64-bit word instead of the schoolbook loop.
+Its results are unchanged; `TestMulQ0MatchesReference` checks it against the
+schoolbook product.
+
 Removed from the vendored tree: the compact and packed profiles, the C
 bridge, and the Rust and C interoperability tests. Upstream files otherwise
-keep their contents; the changes are in `internal/core/{fs,lanes,lanes_membership,plus,rounding,lav,encoding}.go`
+keep their contents; the changes are in `internal/core/{fs,lanes,lanes_membership,plus,rounding,lav,encoding,ring}.go`
 and the public API in `lav.go`.
 
 This code is experimental and unaudited; the security of the changed
