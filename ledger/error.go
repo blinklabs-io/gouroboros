@@ -62,6 +62,7 @@ const (
 	AlonzoUtxowPPViewHashesDontMatch        = 4
 	AlonzoUtxowUnspendableUTxONoDatumHash   = 6
 	AlonzoUtxowExtraRedeemers               = 7
+	AlonzoUtxowScriptIntegrityHashMismatch  = 8
 
 	// Legacy constant for backward compatibility
 	UTXOWFailureUtxoFailure = 2
@@ -923,9 +924,7 @@ func (e *UtxowFailure) unmarshalAlonzo(
 	if len(tmpFailure) < 2 {
 		return errors.New("UtxowFailure (Alonzo): expected at least 2 elements")
 	}
-	var newErr error
-	switch failureType {
-	case AlonzoUtxowShelleyInAlonzo:
+	if failureType == AlonzoUtxowShelleyInAlonzo {
 		// Shelley UTXOW failures wrapped in Alonzo
 		shelleyErr := &ShelleyUtxowFailure{}
 		if err := shelleyErr.unmarshalCBORWithEra(tmpFailure[1], e.era); err != nil {
@@ -933,19 +932,12 @@ func (e *UtxowFailure) unmarshalAlonzo(
 		}
 		e.Err = shelleyErr
 		return nil
-	case AlonzoUtxowMissingRedeemers:
-		newErr = &MissingRedeemers{}
-	case AlonzoUtxowMissingRequiredDatums:
-		newErr = &MissingRequiredDatums{}
-	case AlonzoUtxowNotAllowedSupplementalDatums:
-		newErr = &NotAllowedSupplementalDatums{}
-	case AlonzoUtxowPPViewHashesDontMatch:
-		newErr = &PPViewHashesDontMatch{}
-	case AlonzoUtxowUnspendableUTxONoDatumHash:
-		newErr = &UnspendableUTxONoDatumHash{}
-	case AlonzoUtxowExtraRedeemers:
-		newErr = &ExtraRedeemers{}
-	default:
+	}
+	leaf, ok, err := decodeAlonzoUtxowLeaf(tmpFailure, failureType)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		e.Err = &UnknownUtxowFailureError{
 			Era:         e.era,
 			FailureType: failureType,
@@ -953,10 +945,7 @@ func (e *UtxowFailure) unmarshalAlonzo(
 		}
 		return nil
 	}
-	if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-		return err
-	}
-	e.Err = newErr
+	e.Err = leaf
 	return nil
 }
 
@@ -972,7 +961,6 @@ func (e *UtxowFailure) unmarshalBabbage(
 			"UtxowFailure (Babbage): expected at least 2 elements",
 		)
 	}
-	var newErr error
 	switch failureType {
 	case BabbageUtxowAlonzoInBabbage:
 		// Alonzo UTXOW failures wrapped in Babbage
@@ -990,20 +978,12 @@ func (e *UtxowFailure) unmarshalBabbage(
 		}
 		e.Err = babbageErr
 		return nil
-	case BabbageUtxowMalformedScriptWitnesses:
-		newErr = &MalformedScriptWitnesses{}
-	case BabbageUtxowMalformedReferenceScripts:
-		newErr = &MalformedReferenceScripts{}
-	case BabbageUtxowScriptIntegrityHashMismatch:
-		// Babbage script integrity hash mismatch - use generic for complex structure
-		if tmpErr, err := NewGenericErrorFromCbor(data); err != nil {
-			return err
-		} else {
-			newErr = tmpErr
-		}
-		e.Err = newErr
-		return nil
-	default:
+	}
+	leaf, ok, err := decodeBabbageUtxowLeaf(tmpFailure, failureType)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		e.Err = &UnknownUtxowFailureError{
 			Era:         e.era,
 			FailureType: failureType,
@@ -1011,10 +991,7 @@ func (e *UtxowFailure) unmarshalBabbage(
 		}
 		return nil
 	}
-	if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-		return err
-	}
-	e.Err = newErr
+	e.Err = leaf
 	return nil
 }
 
@@ -2264,13 +2241,17 @@ func (e *NotAllowedSupplementalDatums) Error() string {
 	)
 }
 
-// PPViewHashesDontMatch represents protocol parameter view hash mismatch
-// CBOR: [4, [expected, computed]]
+// PPViewHashesDontMatch represents protocol parameter view hash mismatch.
+// Alonzo and Babbage CBOR: [4, [declared, computed]], or the older flat
+// [4, declared, computed]. Expected holds the first element, the script
+// integrity hash declared in the transaction body (mismatchSupplied in the
+// ledger's Mismatch); Computed holds the second, the hash the ledger computed
+// (mismatchExpected). Each is StrictMaybe ScriptIntegrityHash: [] or [hash].
 type PPViewHashesDontMatch struct {
 	cbor.StructAsArray
 	Type     uint8
-	Expected cbor.Value // StrictMaybe ScriptIntegrityHash
-	Computed cbor.Value // StrictMaybe ScriptIntegrityHash
+	Expected cbor.Value // declared in the transaction body
+	Computed cbor.Value // computed by the ledger
 }
 
 func (e *PPViewHashesDontMatch) Error() string {
@@ -2472,9 +2453,7 @@ func (e *AlonzoUtxowFailure) unmarshalFields(
 	if err != nil {
 		return err
 	}
-	var newErr error
-	switch failureType {
-	case AlonzoUtxowShelleyInAlonzo:
+	if failureType == AlonzoUtxowShelleyInAlonzo {
 		// Shelley failures wrapped in Alonzo - use ShelleyUtxowFailure
 		shelleyErr := &ShelleyUtxowFailure{}
 		if err := shelleyErr.unmarshalCBORWithEra(tmpFailure[1], era); err != nil {
@@ -2482,19 +2461,12 @@ func (e *AlonzoUtxowFailure) unmarshalFields(
 		}
 		e.Err = shelleyErr
 		return nil
-	case AlonzoUtxowMissingRedeemers:
-		newErr = &MissingRedeemers{}
-	case AlonzoUtxowMissingRequiredDatums:
-		newErr = &MissingRequiredDatums{}
-	case AlonzoUtxowNotAllowedSupplementalDatums:
-		newErr = &NotAllowedSupplementalDatums{}
-	case AlonzoUtxowPPViewHashesDontMatch:
-		newErr = &PPViewHashesDontMatch{}
-	case AlonzoUtxowUnspendableUTxONoDatumHash:
-		newErr = &UnspendableUTxONoDatumHash{}
-	case AlonzoUtxowExtraRedeemers:
-		newErr = &ExtraRedeemers{}
-	default:
+	}
+	leaf, ok, err := decodeAlonzoUtxowLeaf(tmpFailure, failureType)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		e.Err = &UnknownUtxowFailureError{
 			Era:         era,
 			FailureType: failureType,
@@ -2502,10 +2474,7 @@ func (e *AlonzoUtxowFailure) unmarshalFields(
 		}
 		return nil
 	}
-	if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-		return err
-	}
-	e.Err = newErr
+	e.Err = leaf
 	return nil
 }
 
@@ -2838,4 +2807,299 @@ func (e *ConwayUtxowFailure) unmarshalFields(
 	}
 	e.Err = newErr
 	return nil
+}
+
+// =============================================================================
+// Alonzo and Babbage UTXOW leaf failures
+// =============================================================================
+
+// ScriptIntegrityHashMismatch is the computed script integrity hash not
+// matching the one in the transaction body, Alonzo tag 8 and Babbage tag 5.
+// CBOR: [tag, [declared, computed], preimage], where declared and computed
+// are StrictMaybe ScriptIntegrityHash and preimage is StrictMaybe ByteString,
+// each [] or [x]. Declared is the hash in the transaction body and Computed
+// the hash the ledger computed; nil means absent. Preimage is the bytes the
+// ledger hashed to get Computed, nil when absent. The type is decode only.
+type ScriptIntegrityHashMismatch struct {
+	Type     uint8
+	Declared *common.Blake2b256
+	Computed *common.Blake2b256
+	Preimage []byte
+}
+
+func (e *ScriptIntegrityHashMismatch) Error() string {
+	return fmt.Sprintf(
+		"ScriptIntegrityHashMismatch (Declared %s, Computed %s)",
+		optionalHashString(e.Declared),
+		optionalHashString(e.Computed),
+	)
+}
+
+func optionalHashString(h *common.Blake2b256) string {
+	if h == nil {
+		return "none"
+	}
+	return h.String()
+}
+
+// decodeAlonzoUtxowLeaf decodes the Alonzo UTXOW constructors other than
+// the Shelley wrapper (tag 0). tmpFailure is the constructor's list:
+// `Sum Con tag !> To x !> To y` puts the tag and each field in one flat
+// list. ok is false for a tag it does not know.
+//
+// cardano-ledger-alonzo-1.18.0.0, Alonzo/Rules/Utxow.hs:179-188 (EncCBOR)
+// and :200-215 (DecCBOR). Alonzo (protocol version 5-6) and Babbage (7-8)
+// encode sets without the tag 258 that encodeSet adds from version 9
+// (cardano-ledger-binary-1.10.1.0, Encoding/Encoder.hs:471-490), and
+// Haskell encodes a NonEmptySet as the Set (cardano-data
+// Data/Set/NonEmpty.hs, deriving newtype EncCBOR).
+func decodeAlonzoUtxowLeaf(
+	tmpFailure []cbor.RawMessage,
+	failureType int,
+) (error, bool, error) {
+	switch failureType {
+	case AlonzoUtxowMissingRedeemers:
+		// [1, [[purpose, script_hash], ...]]
+		ret := &MissingRedeemers{Type: AlonzoUtxowMissingRedeemers}
+		err := decodeFailureLeaf(
+			"MissingRedeemers", tmpFailure, &ret.Missing,
+		)
+		return ret, true, err
+	case AlonzoUtxowMissingRequiredDatums:
+		// [2, missing_datum_hashes, received_datum_hashes]
+		ret := &MissingRequiredDatums{Type: AlonzoUtxowMissingRequiredDatums}
+		err := decodeFailureLeaf(
+			"MissingRequiredDatums", tmpFailure, &ret.Missing, &ret.Received,
+		)
+		return ret, true, err
+	case AlonzoUtxowNotAllowedSupplementalDatums:
+		// [3, unallowed_datum_hashes, acceptable_datum_hashes]
+		ret := &NotAllowedSupplementalDatums{
+			Type: AlonzoUtxowNotAllowedSupplementalDatums,
+		}
+		err := decodeFailureLeaf(
+			"NotAllowedSupplementalDatums",
+			tmpFailure,
+			&ret.Unallowed,
+			&ret.Acceptable,
+		)
+		return ret, true, err
+	case AlonzoUtxowPPViewHashesDontMatch:
+		ret, err := decodePPViewHashesDontMatch(tmpFailure)
+		return ret, true, err
+	case AlonzoUtxowUnspendableUTxONoDatumHash:
+		// [6, [txin, ...]]
+		ret := &UnspendableUTxONoDatumHash{
+			Type: AlonzoUtxowUnspendableUTxONoDatumHash,
+		}
+		err := decodeFailureLeaf(
+			"UnspendableUTxONoDatumHash", tmpFailure, &ret.Inputs,
+		)
+		return ret, true, err
+	case AlonzoUtxowExtraRedeemers:
+		// [7, [[purpose_tag, index], ...]]
+		ret := &ExtraRedeemers{Type: AlonzoUtxowExtraRedeemers}
+		err := decodeFailureLeaf(
+			"ExtraRedeemers", tmpFailure, &ret.Redeemers,
+		)
+		return ret, true, err
+	case AlonzoUtxowScriptIntegrityHashMismatch:
+		ret, err := decodeScriptIntegrityHashMismatch(
+			tmpFailure,
+			AlonzoUtxowScriptIntegrityHashMismatch,
+		)
+		return ret, true, err
+	}
+	return nil, false, nil
+}
+
+// decodeBabbageUtxowLeaf decodes the Babbage UTXOW constructors that are
+// neither the Alonzo wrapper (tag 1) nor the UTXO failure (tag 2).
+// cardano-ledger-babbage-1.15.0.1, Babbage/Rules/Utxow.hs:164-172 (EncCBOR)
+// and :183-191 (DecCBOR).
+func decodeBabbageUtxowLeaf(
+	tmpFailure []cbor.RawMessage,
+	failureType int,
+) (error, bool, error) {
+	switch failureType {
+	case BabbageUtxowMalformedScriptWitnesses:
+		// [3, script_hashes]
+		ret := &MalformedScriptWitnesses{
+			Type: BabbageUtxowMalformedScriptWitnesses,
+		}
+		err := decodeFailureLeaf(
+			"MalformedScriptWitnesses", tmpFailure, &ret.ScriptHashes,
+		)
+		return ret, true, err
+	case BabbageUtxowMalformedReferenceScripts:
+		// [4, script_hashes]
+		ret := &MalformedReferenceScripts{
+			Type: BabbageUtxowMalformedReferenceScripts,
+		}
+		err := decodeFailureLeaf(
+			"MalformedReferenceScripts", tmpFailure, &ret.ScriptHashes,
+		)
+		return ret, true, err
+	case BabbageUtxowScriptIntegrityHashMismatch:
+		ret, err := decodeScriptIntegrityHashMismatch(
+			tmpFailure,
+			BabbageUtxowScriptIntegrityHashMismatch,
+		)
+		return ret, true, err
+	}
+	return nil, false, nil
+}
+
+// decodeFailureLeaf decodes the fields after the tag of a constructor into
+// targets, one field each. A constructor has a fixed arity, so a list of any
+// other length is rejected.
+func decodeFailureLeaf(
+	label string,
+	tmpFailure []cbor.RawMessage,
+	targets ...any,
+) error {
+	if len(tmpFailure) != len(targets)+1 {
+		return fmt.Errorf(
+			"%s: expected %d elements, got %d",
+			label,
+			len(targets)+1,
+			len(tmpFailure),
+		)
+	}
+	for idx, target := range targets {
+		if _, err := cbor.Decode(tmpFailure[idx+1], target); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+	}
+	return nil
+}
+
+// decodeMismatchFields returns the supplied and expected halves of a
+// Mismatch-carrying constructor's fields. The current form is nested,
+// [tag, [supplied, expected]] (cardano-ledger-core-1.23.0.0,
+// BaseTypes.hs:861-866, `To m`). Alonzo before cardano-ledger-alonzo-1.12.0.0
+// sent PPViewHashesDontMatch as the flat [tag, supplied, expected]
+// (Alonzo/Rules/Utxow.hs `PPViewHashesDontMatch x y`, 1.10.0.0:193), so a
+// list of three is accepted as well.
+func decodeMismatchFields(
+	label string,
+	tmpFailure []cbor.RawMessage,
+) (cbor.RawMessage, cbor.RawMessage, error) {
+	switch len(tmpFailure) {
+	case 2:
+		pair, err := decodeFailureFields(tmpFailure[1], label+" mismatch")
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(pair) != 2 {
+			return nil, nil, fmt.Errorf(
+				"%s: expected 2-element mismatch, got %d",
+				label,
+				len(pair),
+			)
+		}
+		return pair[0], pair[1], nil
+	case 3:
+		return tmpFailure[1], tmpFailure[2], nil
+	}
+	return nil, nil, fmt.Errorf(
+		"%s: expected 2 or 3 elements, got %d",
+		label,
+		len(tmpFailure),
+	)
+}
+
+// decodePPViewHashesDontMatch decodes Alonzo and Babbage tag 4. Expected
+// holds the first element of the Mismatch (mismatchSupplied, the hash in the
+// transaction body) and Computed the second (mismatchExpected, the hash the
+// ledger computed).
+func decodePPViewHashesDontMatch(
+	tmpFailure []cbor.RawMessage,
+) (*PPViewHashesDontMatch, error) {
+	first, second, err := decodeMismatchFields(
+		"PPViewHashesDontMatch",
+		tmpFailure,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ret := &PPViewHashesDontMatch{Type: AlonzoUtxowPPViewHashesDontMatch}
+	if _, err := cbor.Decode(first, &ret.Expected); err != nil {
+		return nil, err
+	}
+	if _, err := cbor.Decode(second, &ret.Computed); err != nil {
+		return nil, err
+	}
+	return ret, nil
+}
+
+// decodeScriptIntegrityHashMismatch decodes Alonzo tag 8 and Babbage tag 5:
+// [tag, [declared, computed], preimage]
+// (Alonzo/Rules/Utxow.hs:188, Babbage/Rules/Utxow.hs:172).
+func decodeScriptIntegrityHashMismatch(
+	tmpFailure []cbor.RawMessage,
+	tag uint8,
+) (*ScriptIntegrityHashMismatch, error) {
+	const label = "ScriptIntegrityHashMismatch"
+	if len(tmpFailure) != 3 {
+		return nil, fmt.Errorf(
+			"%s: expected 3 elements, got %d",
+			label,
+			len(tmpFailure),
+		)
+	}
+	pair, err := decodeFailureFields(tmpFailure[1], label+" mismatch")
+	if err != nil {
+		return nil, err
+	}
+	if len(pair) != 2 {
+		return nil, fmt.Errorf(
+			"%s: expected 2-element mismatch, got %d",
+			label,
+			len(pair),
+		)
+	}
+	ret := &ScriptIntegrityHashMismatch{Type: tag}
+	if ret.Declared, err = decodeStrictMaybe[common.Blake2b256](
+		pair[0], label+" declared",
+	); err != nil {
+		return nil, err
+	}
+	if ret.Computed, err = decodeStrictMaybe[common.Blake2b256](
+		pair[1], label+" computed",
+	); err != nil {
+		return nil, err
+	}
+	preimage, err := decodeStrictMaybe[[]byte](tmpFailure[2], label+" preimage")
+	if err != nil {
+		return nil, err
+	}
+	if preimage != nil {
+		ret.Preimage = *preimage
+	}
+	return ret, nil
+}
+
+// decodeStrictMaybe decodes a StrictMaybe, [] for nothing and [x] for x,
+// returning nil for nothing.
+func decodeStrictMaybe[T any](data cbor.RawMessage, label string) (*T, error) {
+	items, err := decodeFailureFields(data, label)
+	if err != nil {
+		return nil, err
+	}
+	switch len(items) {
+	case 0:
+		return nil, nil
+	case 1:
+		ret := new(T)
+		if _, err := cbor.Decode(items[0], ret); err != nil {
+			return nil, fmt.Errorf("%s: %w", label, err)
+		}
+		return ret, nil
+	}
+	return nil, fmt.Errorf(
+		"%s: expected 0 or 1 elements, got %d",
+		label,
+		len(items),
+	)
 }
