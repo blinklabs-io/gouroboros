@@ -77,11 +77,12 @@ func TestGetProtocolVersionMapDMQNtN(t *testing.T) {
 		true,
 		true,
 	)
-	require.Len(t, m, 2, "DMQ N2N should advertise V1 and V2")
+	require.Len(t, m, 3, "DMQ N2N should advertise V1, V2 and V3")
 
 	for _, version := range []uint16{
 		ProtocolVersionDMQNtN1,
 		ProtocolVersionDMQNtN2,
+		ProtocolVersionDMQNtN3,
 	} {
 		v, ok := m[version]
 		require.True(t, ok, "DMQ N2N version %d missing", version)
@@ -95,7 +96,11 @@ func TestGetProtocolVersionMapDMQNtN(t *testing.T) {
 func TestGetProtocolVersionsDMQNtN(t *testing.T) {
 	assert.Equal(
 		t,
-		[]uint16{ProtocolVersionDMQNtN1, ProtocolVersionDMQNtN2},
+		[]uint16{
+			ProtocolVersionDMQNtN1,
+			ProtocolVersionDMQNtN2,
+			ProtocolVersionDMQNtN3,
+		},
 		GetProtocolVersionsDMQNtN(),
 	)
 }
@@ -115,6 +120,11 @@ func TestGetProtocolVersionDMQResolvable(t *testing.T) {
 		t,
 		GetProtocolVersion(ProtocolVersionDMQNtN2).NewVersionDataFromCborFunc,
 		"DMQ N2N versions are not reachable via GetProtocolVersion",
+	)
+	require.NotNil(
+		t,
+		GetProtocolVersion(ProtocolVersionDMQNtN3).NewVersionDataFromCborFunc,
+		"DMQ N2N version 3 is not reachable via GetProtocolVersion",
 	)
 }
 

@@ -582,9 +582,11 @@ func (s *Server) handleReplyMessages(msg protocol.Message) error {
 		if s.config.Authenticator == nil {
 			return errors.New("dmq: message authenticator not configured")
 		}
-		errs, commitAuthentication = s.config.Authenticator.PrepareEach(
-			checked,
-		)
+		prepareEach := s.config.Authenticator.PrepareEach
+		if isMessageSubmissionUnpaced(s.protoVersion) {
+			prepareEach = s.config.Authenticator.PrepareEachUnpaced
+		}
+		errs, commitAuthentication = prepareEach(checked)
 		for i, err := range errs {
 			if err != nil {
 				refuse(checked[i], err)
