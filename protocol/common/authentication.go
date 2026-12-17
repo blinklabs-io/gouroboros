@@ -85,10 +85,18 @@ var (
 	ErrMessageBodySize = errors.New(
 		"protocol/common: message body size out of range",
 	)
-	// ErrMessageTooFrequent is returned when a pool's message arrives less
-	// than the minimum delay after the last message accepted from that pool.
+	// ErrMessageTooFrequent is returned when a message's expiry lies less
+	// than the minimum delay from the expiry of another message accepted
+	// from the same pool (dmq-node's SigTooFrequent).
 	ErrMessageTooFrequent = errors.New(
-		"protocol/common: message too soon after the pool's last message",
+		"protocol/common: message expiry too close to the pool's other messages",
+	)
+	// ErrOpCertCounterRegressed is returned when a message's operational
+	// certificate counter is below the highest counter seen from the same
+	// pool (dmq-node's InvalidOCertCounter). Like ErrMessageTooFrequent it
+	// is not evidence of a misbehaving peer.
+	ErrOpCertCounterRegressed = errors.New(
+		"protocol/common: opcert number went backwards",
 	)
 	// ErrStakeDistributionUnavailable wraps a StakeAuthority error: the
 	// node cannot tell yet whether the issuing pool holds stake.
@@ -137,22 +145,24 @@ type MessageAuthenticator struct {
 	mu             sync.Mutex
 	kesOpCertCache map[PoolKeyHash]uint64
 
-	// lastSig and acceptedIDs back the per-pool rate limit, guarded by mu.
-	// lastSig holds the time of each pool's last accepted message;
-	// acceptedIDs the IDs of accepted, unexpired messages, which verify
-	// again without the rate limit or the opcert counter check, as dmq-node
-	// never re-validates a message already in its mempool. Both are written only once every
-	// check has passed, so their keys are staked pools and the messages
-	// those pools signed: at most one per pool per minSigDelay, kept until
-	// expiry.
-	lastSig     map[PoolKeyHash]time.Time
+	// expiries and acceptedIDs back the per-pool spacing limit, guarded by
+	// mu. expiries holds the expiry of each message accepted from a pool,
+	// which later messages of the pool must differ from by at least
+	// minSigDelay; acceptedIDs the IDs of accepted, unexpired messages,
+	// which verify again without the spacing or the opcert counter check, as
+	// dmq-node never re-validates a message already in its mempool. Both are
+	// written only once every check has passed, so their keys are staked
+	// pools and the messages those pools signed: at most one per pool per
+	// minSigDelay of expiry. An expiry is forgotten minSigDelay after it
+	// passes, as dmq-node's SigSpacing does.
+	expiries    map[PoolKeyHash][]uint32
 	acceptedIDs map[string]uint32
 	lastPrune   time.Time
 	minSigDelay time.Duration
 	now         func() time.Time
 
 	// parent and batchAccepted are set only on PrepareMessages' private
-	// authenticator: rate-limit lookups fall through to parent, and the
+	// authenticator: spacing lookups fall through to parent, and the
 	// batch's acceptances wait in batchAccepted until commit.
 	parent        *MessageAuthenticator
 	batchAccepted []rateRecord
@@ -161,7 +171,8 @@ type MessageAuthenticator struct {
 	maxKESEvolutions uint64
 }
 
-// rateRecord is one accepted message, as the rate limit records it.
+// rateRecord is one accepted message, as the spacing limit records it: at is
+// the time the batch was verified, which dates the pruning only.
 type rateRecord struct {
 	pool      PoolKeyHash
 	id        string
@@ -195,9 +206,10 @@ type MessageAuthenticatorConfig struct {
 	// MaxKESEvolutions is the Shelley genesis maxKESEvolutions parameter.
 	// Defaults to 62 (Cardano mainnet) when zero.
 	MaxKESEvolutions uint64
-	// MinSigDelay is the least time between two messages accepted from one
-	// pool. Defaults to DefaultMinSigDelay when zero; a negative value turns
-	// the limit off, as a vcMinSigDelay of zero does in dmq-node.
+	// MinSigDelay is the least gap between the expiries of two messages
+	// accepted from one pool, whatever the times they arrive. Defaults to
+	// DefaultMinSigDelay when zero; a negative value turns the limit off, as
+	// a vcMinSigDelay of zero does in dmq-node.
 	MinSigDelay time.Duration
 	// Now returns the current time, read once per verification call.
 	// Defaults to time.Now.
@@ -237,7 +249,7 @@ func NewMessageAuthenticator(
 		now = time.Now
 	}
 	return &MessageAuthenticator{
-		lastSig:          make(map[PoolKeyHash]time.Time),
+		expiries:         make(map[PoolKeyHash][]uint32),
 		acceptedIDs:      make(map[string]uint32),
 		minSigDelay:      minSigDelay,
 		now:              now,
@@ -267,7 +279,8 @@ func NewNoOpAuthenticator(logger *slog.Logger) *MessageAuthenticator {
 // VerifyMessage performs complete message authentication as per CIP-0137.
 // It verifies: message ID, pool-ID derivation and stake-distribution
 // authorization, operational certificate, KES signature, and KES period
-// rotation. Returns error if verification fails (which is a protocol
+// rotation, then spacing of the message's expiry from the pool's other
+// messages. Returns error if verification fails (which is a protocol
 // violation and should result in peer disconnection).
 func (m *MessageAuthenticator) VerifyMessage(msg *DmqMessage) error {
 	if m.disableValidation {
@@ -276,7 +289,7 @@ func (m *MessageAuthenticator) VerifyMessage(msg *DmqMessage) error {
 	if msg == nil {
 		return errors.New("message is nil")
 	}
-	// Prepare and commit, so that the counter and the rate limit are
+	// Prepare and commit, so that the counter and the spacing are
 	// recorded together or not at all.
 	return m.VerifyMessages([]DmqMessage{*msg})
 }
@@ -292,10 +305,10 @@ func (m *MessageAuthenticator) PrepareMessages(
 
 // PrepareAdmitted verifies a batch another node has already admitted, such
 // as a local node's notifications, as PrepareMessages does but without the
-// per-pool rate limit: the admitting node applied it at the times it
-// accepted each message, which the receiver cannot see, so two messages of
-// one pool accepted a minute apart may arrive together. Nothing is recorded
-// for the rate limit.
+// per-pool expiry spacing: the admitting node applied it when it accepted
+// each message, and may have accepted a message since expired from its
+// state, so messages of one pool whose expiries lie closer than the minimum
+// delay may arrive together. Nothing is recorded for the spacing.
 func (m *MessageAuthenticator) PrepareAdmitted(
 	messages []DmqMessage,
 ) (func() error, error) {
@@ -432,7 +445,7 @@ func (m *MessageAuthenticator) prepare(
 		defer m.mu.Unlock()
 		// The batch's own acceptances so far, over the recorded state.
 		issues := make(map[PoolKeyHash]uint64)
-		lastAt := make(map[PoolKeyHash]time.Time)
+		batchExpiries := make(map[PoolKeyHash][]uint32)
 		ids := make(map[string]struct{})
 		var passed []preparedMessage
 		for _, p := range prepared {
@@ -452,7 +465,8 @@ func (m *MessageAuthenticator) prepare(
 			}
 			if exists && p.issue < current {
 				verdicts[p.index] = fmt.Errorf(
-					"opcert number went backwards: previous=%d, current=%d",
+					"%w: previous=%d, current=%d",
+					ErrOpCertCounterRegressed,
 					current,
 					p.issue,
 				)
@@ -465,19 +479,21 @@ func (m *MessageAuthenticator) prepare(
 				}
 			}
 			if rate != nil {
-				last, seen := lastAt[p.pool]
-				if !seen {
-					last, seen = m.lastSig[p.pool]
-				}
-				if seen && m.tooSoon(rate.at, last) {
-					verdicts[p.index] = fmt.Errorf(
-						"%w: %s since the last",
-						ErrMessageTooFrequent,
-						rate.at.Sub(last),
+				if other, conflict := m.spacingConflict(
+					rate.expiresAt,
+					m.expiries[p.pool],
+					batchExpiries[p.pool],
+				); conflict {
+					verdicts[p.index] = m.tooFrequentError(
+						rate.expiresAt,
+						other,
 					)
 					continue
 				}
-				lastAt[p.pool] = rate.at
+				batchExpiries[p.pool] = append(
+					batchExpiries[p.pool],
+					rate.expiresAt,
+				)
 				ids[rate.id] = struct{}{}
 			}
 			if !exists || p.issue > current {
@@ -525,13 +541,14 @@ func (m *MessageAuthenticator) VerifyMessageWithSlot(
 // batch's private authenticator, so the counter it records goes to the batch's
 // snapshot and the rate record to batchAccepted, both until commit.
 //
-// After the body size and the rate limit, the checks run in dmq-node's
-// order (Validate.hs 150-212): message ID, the claimed KES period against
-// the opcert's window, the pool's stake, the opcert counter, then the cold
-// and KES signatures. The first failure names the error, and a
-// node-to-node receiver drops a message for some errors (the pool holds no
-// stake) but disconnects for others (a KES period past the window), so the
-// order decides what happens to a message with both.
+// After the body size, the checks run in dmq-node's order (Validate.hs):
+// message ID, the claimed KES period against the opcert's window, the
+// pool's stake, the cold and KES signatures, the opcert counter, then the
+// spacing of the message's expiry from the pool's other messages. The first
+// failure names the error, and a node-to-node receiver drops a message for
+// some errors (the pool holds no stake) but disconnects for others (a bad
+// signature), so the order decides what happens to a message with both: a
+// forged message is refused as invalid, never as too frequent.
 func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 	if m.disableValidation {
 		return nil
@@ -552,18 +569,8 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 		return fmt.Errorf("compute pool id: %w", err)
 	}
 
-	// The rate limit comes first, as in dmq-node (Validate.hs 124-145,
-	// after only the expiry checks), so a too-frequent message is refused
-	// as such whatever else is wrong with it.
 	now := m.now()
-	held, last, seen := m.rateLookup(poolID, string(msg.ID()))
-	if !held && seen && m.tooSoon(now, last) {
-		return fmt.Errorf(
-			"%w: %s since the last",
-			ErrMessageTooFrequent,
-			now.Sub(last),
-		)
-	}
+	held := m.holds(msg)
 
 	// Step 1: Verify deterministic message ID before heavier auth checks.
 	if err := m.verifyMessageID(msg); err != nil {
@@ -588,17 +595,7 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 		return ErrPoolNotInStakeDistribution
 	}
 
-	// Step 4: The opcert counter has not gone backwards. Recorded only in
-	// the last step, once every check has passed. A held message is exempt:
-	// dmq-node drops a message it already holds before validating it, so a
-	// pool's later, higher counter never refuses it.
-	if !held {
-		if err := m.checkKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
-			return fmt.Errorf("KES period rotation verification failed: %w", err)
-		}
-	}
-
-	// Step 5: Verify operational certificate validity
+	// Step 4: Verify operational certificate validity
 	if err := m.verifyOperationalCertificate(&msg.OperationalCertificate, msg.ColdVerificationKey); err != nil {
 		return fmt.Errorf(
 			"operational certificate verification failed: %w",
@@ -606,28 +603,46 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 		)
 	}
 
-	// Step 6: Verify KES signature over message payload.
+	// Step 5: Verify KES signature over message payload.
 	if err := m.verifyKESSignature(msg); err != nil {
 		return fmt.Errorf("KES signature verification failed: %w", err)
 	}
 
-	// Step 7: Verify KES period rotation (opcert number doesn't go backwards).
-	// Not updated until every earlier check has passed, so a message that
-	// fails an earlier check cannot poison replay protection for a later,
-	// legitimately higher-numbered certificate from the same pool.
-	if !held {
-		if err := m.verifyKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
-			return fmt.Errorf("KES period rotation verification failed: %w", err)
-		}
-		// Held until commit, which re-checks the rate limit against the
-		// state at that time.
-		m.batchAccepted = append(m.batchAccepted, rateRecord{
-			pool:      poolID,
-			id:        string(msg.ID()),
-			expiresAt: msg.Payload.ExpiresAt,
-			at:        now,
-		})
+	// A held message skips the counter and spacing checks: dmq-node drops a
+	// message it already holds before validating it, so a pool's later,
+	// higher counter or a neighbouring expiry never refuses it.
+	if held {
+		return nil
 	}
+
+	// Step 6: The opcert counter has not gone backwards, then the expiry is
+	// spaced from the pool's other messages. Both follow the signature
+	// checks, so a forged message never reaches them.
+	if err := m.checkKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
+		return fmt.Errorf("KES period rotation verification failed: %w", err)
+	}
+	if other, conflict := m.poolSpacingConflict(
+		poolID,
+		msg.Payload.ExpiresAt,
+	); conflict {
+		return m.tooFrequentError(msg.Payload.ExpiresAt, other)
+	}
+
+	// Step 7: Record the counter, which is not updated until every earlier
+	// check has passed, so a message that fails one cannot poison replay
+	// protection for a later, legitimately higher-numbered certificate from
+	// the same pool.
+	if err := m.verifyKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
+		return fmt.Errorf("KES period rotation verification failed: %w", err)
+	}
+	// Held until commit, which re-checks the spacing against the
+	// state at that time.
+	m.batchAccepted = append(m.batchAccepted, rateRecord{
+		pool:      poolID,
+		id:        string(msg.ID()),
+		expiresAt: msg.Payload.ExpiresAt,
+		at:        now,
+	})
 	return nil
 }
 
@@ -638,25 +653,10 @@ func (m *MessageAuthenticator) holds(msg *DmqMessage) bool {
 	if err != nil {
 		return false
 	}
-	held, _, _ := m.rateLookup(poolID, string(msg.ID()))
-	return held
-}
-
-// rateLookup reports whether message id is already accepted, and the time
-// of pool's last accepted message. In a batch the batch's own acceptances
-// come first.
-func (m *MessageAuthenticator) rateLookup(
-	pool PoolKeyHash,
-	id string,
-) (bool, time.Time, bool) {
-	var last time.Time
-	seen := false
+	id := string(msg.ID())
 	for _, r := range m.batchAccepted {
-		if r.id == id {
-			return true, time.Time{}, false
-		}
-		if r.pool == pool {
-			last, seen = r.at, true
+		if r.pool == poolID && r.id == id {
+			return true
 		}
 	}
 	owner := m
@@ -665,28 +665,76 @@ func (m *MessageAuthenticator) rateLookup(
 	}
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
-	if _, held := owner.acceptedIDs[id]; held {
-		return true, time.Time{}, false
-	}
-	if !seen {
-		last, seen = owner.lastSig[pool]
-	}
-	return false, last, seen
+	_, held := owner.acceptedIDs[id]
+	return held
 }
 
-// tooSoon reports whether a message of a pool at time at comes less than
-// the minimum delay after the pool's last accepted message, at last. With the
-// limit off nothing is too soon, even a time before last: a batch's time is
-// read before the batch is verified, so another message of the pool can be
-// accepted after it.
-func (m *MessageAuthenticator) tooSoon(at, last time.Time) bool {
-	return m.minSigDelay > 0 && at.Sub(last) < m.minSigDelay
+// poolSpacingConflict looks for an accepted expiry of pool within the
+// minimum delay of expiresAt: this batch's acceptances first, then the
+// authenticator's.
+func (m *MessageAuthenticator) poolSpacingConflict(
+	pool PoolKeyHash,
+	expiresAt uint32,
+) (uint32, bool) {
+	var batch []uint32
+	for _, r := range m.batchAccepted {
+		if r.pool == pool {
+			batch = append(batch, r.expiresAt)
+		}
+	}
+	owner := m
+	if m.parent != nil {
+		owner = m.parent
+	}
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	return m.spacingConflict(expiresAt, batch, owner.expiries[pool])
+}
+
+// spacingConflict returns a value of recorded that lies less than the
+// minimum delay from expiresAt, in either direction, as dmq-node's
+// SigSpacing.insert does. With the limit off nothing conflicts.
+func (m *MessageAuthenticator) spacingConflict(
+	expiresAt uint32,
+	recorded ...[]uint32,
+) (uint32, bool) {
+	if m.minSigDelay <= 0 {
+		return 0, false
+	}
+	for _, values := range recorded {
+		for _, v := range values {
+			gap := expiresAt - v
+			if v > expiresAt {
+				gap = v - expiresAt
+			}
+			if time.Duration(gap)*time.Second < m.minSigDelay {
+				return v, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func (m *MessageAuthenticator) tooFrequentError(
+	expiresAt uint32,
+	other uint32,
+) error {
+	return fmt.Errorf(
+		"%w: expiresAt=%d, recorded expiresAt=%d, minimum gap %s",
+		ErrMessageTooFrequent,
+		expiresAt,
+		other,
+		m.minSigDelay,
+	)
 }
 
 // recordRateLocked stores r and, at most once a minute, forgets accepted IDs
-// whose messages have expired. The caller holds m.mu.
+// whose messages have expired and expiries that passed more than the minimum
+// delay ago. The caller holds m.mu.
 func (m *MessageAuthenticator) recordRateLocked(r rateRecord) {
-	m.lastSig[r.pool] = r.at
+	if m.minSigDelay > 0 {
+		m.expiries[r.pool] = append(m.expiries[r.pool], r.expiresAt)
+	}
 	m.acceptedIDs[r.id] = r.expiresAt
 	if r.at.Sub(m.lastPrune) < time.Minute {
 		return
@@ -696,6 +744,20 @@ func (m *MessageAuthenticator) recordRateLocked(r rateRecord) {
 		if !r.at.Before(time.Unix(int64(expiresAt), 0)) {
 			delete(m.acceptedIDs, id)
 		}
+	}
+	horizon := r.at.Add(-m.minSigDelay)
+	for pool, values := range m.expiries {
+		kept := values[:0]
+		for _, v := range values {
+			if time.Unix(int64(v), 0).After(horizon) {
+				kept = append(kept, v)
+			}
+		}
+		if len(kept) == 0 {
+			delete(m.expiries, pool)
+			continue
+		}
+		m.expiries[pool] = kept
 	}
 }
 
@@ -931,7 +993,8 @@ func (m *MessageAuthenticator) verifyKESPeriodRotation(
 	// If we've seen this pool before, opcert number must be >= previous
 	if exists && opcert.IssueNumber < lastOpCertNumber {
 		return fmt.Errorf(
-			"opcert number went backwards: previous=%d, current=%d",
+			"%w: previous=%d, current=%d",
+			ErrOpCertCounterRegressed,
 			lastOpCertNumber,
 			opcert.IssueNumber,
 		)
@@ -954,7 +1017,8 @@ func (m *MessageAuthenticator) checkKESPeriodRotation(
 	if last, exists := m.kesOpCertCache[poolID]; exists &&
 		opcert.IssueNumber < last {
 		return fmt.Errorf(
-			"opcert number went backwards: previous=%d, current=%d",
+			"%w: previous=%d, current=%d",
+			ErrOpCertCounterRegressed,
 			last,
 			opcert.IssueNumber,
 		)

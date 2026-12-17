@@ -66,6 +66,23 @@ func (p *ratePool) messageWithIssue(
 	issue uint64,
 ) DmqMessage {
 	t.Helper()
+	return p.messageExpiring(t, tag, forged, issue, rateExpiry)
+}
+
+// rateExpiry is the expiry message gives every message, so messages of one
+// pool conflict under the spacing limit unless a test spaces them.
+var rateExpiry = uint32(time.Now().Add(time.Hour).Unix())
+
+// messageExpiring signs a message as messageWithIssue does, expiring at
+// expiresAt.
+func (p *ratePool) messageExpiring(
+	t *testing.T,
+	tag byte,
+	forged bool,
+	issue uint64,
+	expiresAt uint32,
+) DmqMessage {
+	t.Helper()
 	opcert := OperationalCertificate{
 		KESVerificationKey: p.kesPub,
 		IssueNumber:        issue,
@@ -80,7 +97,7 @@ func (p *ratePool) messageWithIssue(
 	payload := DmqMessagePayload{
 		MessageBody: bytes.Repeat([]byte{tag}, 100),
 		KESPeriod:   100,
-		ExpiresAt:   uint32(time.Now().Add(time.Hour).Unix()),
+		ExpiresAt:   expiresAt,
 	}
 	payloadCbor, err := cbor.Encode(payload)
 	require.NoError(t, err)
@@ -123,45 +140,48 @@ func verifyOne(auth *MessageAuthenticator, msg DmqMessage) error {
 	return auth.VerifyMessages([]DmqMessage{msg})
 }
 
-// TestVerifyMessageRateLimitAsReference checks the per-pool rate limit
-// against dmq-node a267003c14e9:
-//   - src/DMQ/Protocol/SigSubmission/Validate.hs 124-145: a message is
-//     refused (SigTooFrequent) when less than vcMinSigDelay has passed since
-//     the pool's last accepted message; the time is recorded only when the
-//     message is accepted, since a refused message leaves the validation
-//     state unchanged (96-100);
-//   - src/DMQ/Policy.hs 52-55: vcMinSigDelay is 60 s;
-//   - ouroboros-network 4646039f Ouroboros/Network/TxSubmission/Mempool/
-//     Simple.hs 183-245: one timestamp per batch, and a message already
-//     accepted is a duplicate that is not validated again, so the limit
-//     never refuses it.
+// TestVerifyMessageRateLimitAsReference checks the per-pool spacing against
+// dmq-node 0.8.0.0:
+//   - src/DMQ/Protocol/SigSubmission/SigSpacing.hs: two messages of a pool
+//     conflict (SigTooFrequent) when their sigExpiresAt differ by less than
+//     vcMinSigDelay, in either direction and whatever their arrival times; a
+//     refused message leaves the state unchanged;
+//   - src/DMQ/Policy.hs: vcMinSigDelay is 60 s;
+//   - ouroboros-network Ouroboros/Network/TxSubmission/Mempool/Simple.hs: a
+//     message already accepted is a duplicate that is not validated again,
+//     so the spacing never refuses it.
 //
 // dmq-node ships no vectors for this rule; the cases are derived from that
 // code and signed here.
 func TestVerifyMessageRateLimitAsReference(t *testing.T) {
-	t.Run("a second message within 60 s is refused", func(t *testing.T) {
+	t.Run("expiries under 60 s apart are refused whatever the arrival gap", func(t *testing.T) {
 		auth, stake, clock := newRateAuthenticator(t)
 		pool := newRatePool(t, stake)
-		require.NoError(t, verifyOne(auth, pool.message(t, 1, false)))
-		clock.t = clock.t.Add(60*time.Second - time.Millisecond)
-		require.ErrorIs(
-			t, verifyOne(auth, pool.message(t, 2, false)), ErrMessageTooFrequent,
-		)
-		clock.t = clock.t.Add(time.Millisecond)
-		require.NoError(t, verifyOne(auth, pool.message(t, 3, false)))
+		at := func(tag byte, offset int64) DmqMessage {
+			return pool.messageExpiring(
+				t, tag, false, 1, uint32(int64(rateExpiry)+offset),
+			)
+		}
+		require.NoError(t, verifyOne(auth, at(1, 0)))
+		clock.t = clock.t.Add(time.Hour)
+		require.ErrorIs(t, verifyOne(auth, at(2, 59)), ErrMessageTooFrequent)
+		require.ErrorIs(t, verifyOne(auth, at(3, -59)), ErrMessageTooFrequent)
+		require.NoError(t, verifyOne(auth, at(4, 60)))
+		require.NoError(t, verifyOne(auth, at(5, -60)))
+		require.ErrorIs(t, verifyOne(auth, at(6, -30)), ErrMessageTooFrequent)
 	})
-	t.Run("a refused message records no time", func(t *testing.T) {
-		auth, stake, clock := newRateAuthenticator(t)
+	t.Run("a refused message records no expiry", func(t *testing.T) {
+		auth, stake, _ := newRateAuthenticator(t)
 		pool := newRatePool(t, stake)
-		require.Error(t, verifyOne(auth, pool.message(t, 1, true)))
-		clock.t = clock.t.Add(time.Second)
-		require.NoError(t, verifyOne(auth, pool.message(t, 2, false)))
-		clock.t = clock.t.Add(30 * time.Second)
+		at := func(tag byte, forged bool, offset uint32) DmqMessage {
+			return pool.messageExpiring(t, tag, forged, 1, rateExpiry+offset)
+		}
+		require.Error(t, verifyOne(auth, at(1, true, 0)))
+		require.NoError(t, verifyOne(auth, at(2, false, 1)))
 		require.ErrorIs(
-			t, verifyOne(auth, pool.message(t, 3, false)), ErrMessageTooFrequent,
+			t, verifyOne(auth, at(3, false, 30)), ErrMessageTooFrequent,
 		)
-		clock.t = clock.t.Add(30 * time.Second)
-		require.NoError(t, verifyOne(auth, pool.message(t, 4, false)))
+		require.NoError(t, verifyOne(auth, at(4, false, 61)))
 	})
 	t.Run("an accepted message verifies again", func(t *testing.T) {
 		auth, stake, clock := newRateAuthenticator(t)
@@ -171,9 +191,25 @@ func TestVerifyMessageRateLimitAsReference(t *testing.T) {
 		clock.t = clock.t.Add(time.Second)
 		require.NoError(t, verifyOne(auth, first))
 		require.NoError(t, auth.VerifyMessage(&first))
-		// Verifying it again did not move the pool's last time.
-		clock.t = clock.t.Add(59 * time.Second)
-		require.NoError(t, verifyOne(auth, pool.message(t, 2, false)))
+		require.NoError(t, verifyOne(auth, pool.messageExpiring(
+			t, 2, false, 1, rateExpiry+60,
+		)))
+	})
+	t.Run("an expiry blocks for 60 s after it passes", func(t *testing.T) {
+		auth, stake, clock := newRateAuthenticator(t)
+		pool := newRatePool(t, stake)
+		require.NoError(t, verifyOne(auth, pool.message(t, 1, false)))
+		clock.t = time.Unix(int64(rateExpiry)+30, 0)
+		require.ErrorIs(
+			t,
+			verifyOne(auth, pool.messageExpiring(
+				t, 2, false, 1, rateExpiry+59,
+			)),
+			ErrMessageTooFrequent,
+		)
+		require.NoError(t, verifyOne(auth, pool.messageExpiring(
+			t, 3, false, 1, rateExpiry+60,
+		)))
 	})
 	t.Run("pools are limited separately", func(t *testing.T) {
 		auth, stake, _ := newRateAuthenticator(t)
@@ -217,7 +253,9 @@ func TestVerifyMessageRateLimitAsReference(t *testing.T) {
 		require.NoError(t, commitA())
 		require.NoError(t, commitB())
 		clock.t = clock.t.Add(60 * time.Second)
-		require.NoError(t, verifyOne(auth, pool.message(t, 2, false)))
+		require.NoError(t, verifyOne(auth, pool.messageExpiring(
+			t, 2, false, 1, rateExpiry+60,
+		)))
 	})
 }
 
