@@ -1171,11 +1171,12 @@ func TestShelleyUtxowFailure_Constants(t *testing.T) {
 	assert.Equal(t, 2, ShelleyUtxowMissingScriptWitnesses)
 	assert.Equal(t, 3, ShelleyUtxowScriptWitnessNotValidating)
 	assert.Equal(t, 4, ShelleyUtxowUtxoFailure)
-	assert.Equal(t, 5, ShelleyUtxowMissingTxBodyMetadataHash)
-	assert.Equal(t, 6, ShelleyUtxowMissingTxMetadata)
-	assert.Equal(t, 7, ShelleyUtxowConflictingMetadataHash)
-	assert.Equal(t, 8, ShelleyUtxowInvalidMetadata)
-	assert.Equal(t, 9, ShelleyUtxowExtraneousScriptWitnesses)
+	assert.Equal(t, 5, ShelleyUtxowMIRInsufficientGenesisSigs)
+	assert.Equal(t, 6, ShelleyUtxowMissingTxBodyMetadataHash)
+	assert.Equal(t, 7, ShelleyUtxowMissingTxMetadata)
+	assert.Equal(t, 8, ShelleyUtxowConflictingMetadataHash)
+	assert.Equal(t, 9, ShelleyUtxowInvalidMetadata)
+	assert.Equal(t, 10, ShelleyUtxowExtraneousScriptWitnesses)
 }
 
 func TestUtxowFailure_EraConstantsConsistency(t *testing.T) {
@@ -2110,47 +2111,20 @@ func TestUtxoFailure_DijkstraPtrPresentInCollateralReturn(t *testing.T) {
 	)
 }
 
-// TestUtxoFailure_DijkstraWithdrawalsExceedAccountBalance verifies that the
-// new Dijkstra-only WithdrawalsExceedAccountBalance failure (tag 24)
-// round-trips through UtxoFailure.UnmarshalCBOR as
-// *WithdrawalsExceedAccountBalance instead of falling back to
+// TestUtxoFailure_DijkstraTag24Unmapped verifies that tag 24 has no
+// constructor in cardano-ledger-dijkstra 0.5.0.0 (Dijkstra/Rules/Utxo.hs
+// decCBOR ends at 23). Only 0.3.0.0 had a constructor at tag 24, removed
+// from DijkstraUtxoPredFailure in 0.4.0.0, so it surfaces as
 // *UnknownUtxoFailureError.
-func TestUtxoFailure_DijkstraWithdrawalsExceedAccountBalance(t *testing.T) {
+func TestUtxoFailure_DijkstraTag24Unmapped(t *testing.T) {
+	t.Parallel()
 	innerCbor, err := cbor.Encode(
 		[]any{
-			uint(DijkstraUtxoWithdrawalsExceedAccountBalance),
+			uint(24),
 			map[uint64][]any{
 				1: {uint64(5_000_000), uint64(1_000_000)},
 			},
 		},
-	)
-	require.NoError(t, err)
-	cborData, err := cbor.Encode(
-		[]any{uint8(EraIdDijkstra), cbor.RawMessage(innerCbor)},
-	)
-	require.NoError(t, err)
-
-	var utxoErr UtxoFailure
-	err = utxoErr.UnmarshalCBOR(cborData)
-	require.NoError(t, err)
-
-	decoded, ok := utxoErr.Err.(*WithdrawalsExceedAccountBalance)
-	require.True(
-		t,
-		ok,
-		"Expected *WithdrawalsExceedAccountBalance, got %T",
-		utxoErr.Err,
-	)
-	require.NotNil(t, decoded.Withdrawals.Value())
-}
-
-// TestUtxoFailure_DijkstraTag23Unmapped verifies that tag 23 (which has no
-// corresponding constructor in Dijkstra's decCBOR -- it falls through to
-// `Invalid n` in cardano-ledger) surfaces as *UnknownUtxoFailureError
-// instead of being misdecoded as some other constructor.
-func TestUtxoFailure_DijkstraTag23Unmapped(t *testing.T) {
-	innerCbor, err := cbor.Encode(
-		[]any{uint(23), []any{}},
 	)
 	require.NoError(t, err)
 	cborData, err := cbor.Encode(
@@ -2169,7 +2143,39 @@ func TestUtxoFailure_DijkstraTag23Unmapped(t *testing.T) {
 		"Expected *UnknownUtxoFailureError, got %T",
 		utxoErr.Err,
 	)
-	assert.Equal(t, 23, decoded.FailureType)
+	assert.Equal(t, 24, decoded.FailureType)
+}
+
+// TestUtxoFailure_DijkstraTag23ValueNotConservedInLegacyMode verifies that
+// tag 23 is ValueNotConservedInLegacyMode (cardano-ledger-dijkstra 0.5.0.0
+// Dijkstra/Rules/Utxo.hs:520, `To mm`), a nested [supplied, expected] Mismatch of Values.
+func TestUtxoFailure_DijkstraTag23ValueNotConservedInLegacyMode(t *testing.T) {
+	t.Parallel()
+	innerCbor, err := cbor.Encode(
+		[]any{
+			uint(23),
+			[]any{uint64(5_000_000), uint64(4_000_000)},
+		},
+	)
+	require.NoError(t, err)
+	cborData, err := cbor.Encode(
+		[]any{uint8(EraIdDijkstra), cbor.RawMessage(innerCbor)},
+	)
+	require.NoError(t, err)
+
+	var utxoErr UtxoFailure
+	err = utxoErr.UnmarshalCBOR(cborData)
+	require.NoError(t, err)
+
+	decoded, ok := utxoErr.Err.(*ValueNotConservedInLegacyMode)
+	require.True(
+		t,
+		ok,
+		"Expected *ValueNotConservedInLegacyMode, got %T",
+		utxoErr.Err,
+	)
+	assert.Equal(t, uint64(5_000_000), decoded.Consumed)
+	assert.Equal(t, uint64(4_000_000), decoded.Produced)
 }
 
 // TestUtxoFailure_DijkstraTag8Unmapped verifies that tag 8
