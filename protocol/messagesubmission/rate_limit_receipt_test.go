@@ -64,3 +64,53 @@ func TestServerRefusesOnlyTheTooFrequentMessage(t *testing.T) {
 		"the accepted messages are recorded and verify again",
 	)
 }
+
+// TestServerV3DeliversUnpacedMessagesOfOnePool checks a reply of two
+// messages of one pool. dmq-node version 3 sends a pool's messages without
+// per-pool pacing, so the receiver delivers both and keeps the connection;
+// version 2 still refuses the second as too frequent.
+func TestServerV3DeliversUnpacedMessagesOfOnePool(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		version   uint16
+		wantBoth  bool
+		wantError error
+	}{
+		{"v3", protocol.ProtocolVersionDMQNtN3, true, nil},
+		{"v2", protocol.ProtocolVersionDMQNtN2, false, pcommon.ErrMessageTooFrequent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, _ := serverTestSignedMessages(t, []string{"a1", "a2"}, []uint64{1, 1})
+			authenticator, err := pcommon.NewMessageAuthenticator(
+				pcommon.MessageAuthenticatorConfig{
+					StakeAuthority: serverTestStakeAuthority{},
+				},
+			)
+			require.NoError(t, err)
+			var delivered [][]byte
+			cfg := NewConfig(
+				WithAuthenticator(authenticator),
+				WithReplyMessagesFunc(
+					func(_ CallbackContext, msgs []pcommon.DmqMessage) {
+						for i := range msgs {
+							delivered = append(delivered, msgs[i].ID())
+						}
+					},
+				),
+			)
+			server := NewServer(newTestProtoOptions(tc.version), &cfg)
+			serverTestRequest(server, a...)
+
+			err = server.handleReplyMessages(NewMsgReplyMessages(tc.version, a))
+			if tc.wantBoth {
+				require.NoError(t, err)
+				require.Equal(t, [][]byte{a[0].ID(), a[1].ID()}, delivered)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantError)
+			require.Equal(t, [][]byte{a[0].ID()}, delivered)
+		})
+	}
+}

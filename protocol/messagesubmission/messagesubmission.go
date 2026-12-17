@@ -353,6 +353,13 @@ func isMessageSubmissionV2(version uint16) bool {
 		version >= MessageSubmissionV2MinVersion
 }
 
+// isMessageSubmissionUnpaced reports whether the peer sends a pool's messages
+// without per-pool pacing, so a receiver applies no per-pool rate limit.
+// dmq-node version 3 does; versions 1 and 2 pace.
+func isMessageSubmissionUnpaced(version uint16) bool {
+	return version == protocol.ProtocolVersionDMQNtN3
+}
+
 // MessageSubmission is a wrapper object that holds the client and server instances
 type MessageSubmission struct {
 	Client *Client

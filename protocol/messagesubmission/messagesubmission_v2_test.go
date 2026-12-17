@@ -251,9 +251,10 @@ func TestDMQNtNVersionSelectsCorrectStateMap(t *testing.T) {
 	assert.True(t, isMessageSubmissionV2(v3Client.protoVersion))
 	assert.Equal(
 		t,
-		roleFor(protocol.ProtocolVersionDMQNtN2, protocol.ProtocolRoleClient),
-		roleFor(protocol.ProtocolVersionDMQNtN3, protocol.ProtocolRoleClient),
+		v2Client.Protocol.Role(),
+		v3Client.Protocol.Role(),
 	)
+	assert.Equal(t, protocol.ProtocolRoleServer, v3Client.Protocol.Role())
 }
 
 func TestVersionZeroDefaultsToV1(t *testing.T) {

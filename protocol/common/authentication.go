@@ -317,6 +317,16 @@ func (m *MessageAuthenticator) PrepareEach(
 	return errs, func() []error { return judge(false) }
 }
 
+// PrepareEachUnpaced judges a batch as PrepareEach does but without the
+// per-pool rate limit, for a peer that sends a pool's messages without
+// pacing. Nothing is recorded for the rate limit.
+func (m *MessageAuthenticator) PrepareEachUnpaced(
+	messages []DmqMessage,
+) (errs []error, commit func() (commitErrs []error)) {
+	errs, judge := m.prepare(messages, false, false)
+	return errs, func() []error { return judge(false) }
+}
+
 func (m *MessageAuthenticator) prepareAll(
 	messages []DmqMessage,
 	rateLimit bool,
