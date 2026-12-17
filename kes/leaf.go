@@ -115,6 +115,16 @@ func (l fndsaLeaf) SignWithKey(seed, msg []byte) ([]byte, []byte, error) {
 	return vk, sig, err
 }
 
+// ExpandKey derives the FN-DSA signing key and verification key from seed.
+func (l fndsaLeaf) ExpandKey(seed []byte) ([]byte, []byte, error) {
+	return l.keyGen(seed)
+}
+
+// SignExpanded signs msg with a signing key from ExpandKey.
+func (fndsaLeaf) SignExpanded(sk, msg []byte) ([]byte, error) {
+	return fndsa.Sign(nil, sk, fndsa.DOMAIN_NONE, 0, msg)
+}
+
 func (fndsaLeaf) Verify(vk, msg, sig []byte) bool {
 	return fndsa.Verify(vk, fndsa.DOMAIN_NONE, 0, msg, sig)
 }

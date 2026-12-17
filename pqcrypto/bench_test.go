@@ -215,6 +215,14 @@ func benchmarkKES(b *testing.B, s kes.SumScheme) {
 			}
 		}
 	})
+	// Loading a stored key derives the active leaf's expanded key once.
+	b.Run("Load", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := s.SecretKeyFromBytes(sk.Period, sk.Data); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 	b.Run("Update0", func(b *testing.B) {
 		benchmarkKESUpdateFrom(b, s, seed, 0)
 	})
@@ -238,9 +246,7 @@ func benchmarkKESUpdateFrom(
 	}
 	for b.Loop() {
 		b.StopTimer()
-		k := &kes.SumSecretKey{}
-		*k = *base
-		k.Data = bytes.Clone(base.Data)
+		k := base.Clone()
 		b.StartTimer()
 		if _, err := s.Update(k); err != nil {
 			b.Fatal(err)

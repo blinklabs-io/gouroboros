@@ -46,6 +46,18 @@ type LeafScheme interface {
 	Verify(vkey []byte, msg []byte, sig []byte) bool
 }
 
+// keyExpander is implemented by a leaf scheme whose key derivation from a
+// seed costs far more than a signature, as FN-DSA's does. A secret key then
+// holds the active leaf's expanded key, derived once when the leaf becomes
+// active, and signing uses it instead of deriving the key again.
+type keyExpander interface {
+	// ExpandKey derives the leaf signing key and verification key from a
+	// SeedSize seed. The verification key must equal PublicKey(seed).
+	ExpandKey(seed []byte) (sk, vk []byte, err error)
+	// SignExpanded signs msg with a signing key from ExpandKey.
+	SignExpanded(sk, msg []byte) ([]byte, error)
+}
+
 // SumScheme is the Malkin-Micciancio-Miner sum composition over an arbitrary
 // leaf scheme, using the same seed expansion, secret key layout and
 // signature layout as Cardano's Sum KES. With an Ed25519 leaf it produces the
@@ -81,11 +93,25 @@ type SumScheme struct {
 }
 
 // SumSecretKey is a secret key for a SumScheme.
+//
+// Data must not be modified in place: for a leaf scheme with costly key
+// derivation the key also holds the active leaf's expanded key, which is
+// derived from Data and is not refreshed when Data changes.
 type SumSecretKey struct {
 	Period    uint64
 	Data      []byte
 	scheme    SumScheme
 	publicKey []byte
+	// leafSK and leafVK are the active leaf's expanded signing key and its
+	// verification key, set only for a leaf scheme that is a keyExpander.
+	leafSK []byte
+	leafVK []byte
+}
+
+// expandedLeaf receives the expanded key of the leaf that keyGen makes
+// active.
+type expandedLeaf struct {
+	sk, vk []byte
 }
 
 // Zeroize erases the secret material held by the key. The non-secret public
@@ -97,6 +123,25 @@ func (sk *SumSecretKey) Zeroize() {
 	cryptoutil.Wipe(sk.Data)
 	sk.Data = nil
 	sk.Period = 0
+	cryptoutil.Wipe(sk.leafSK)
+	sk.leafSK = nil
+	sk.leafVK = nil
+}
+
+// Clone returns an independent copy of the key, including the expanded leaf
+// key, so evolving or erasing either copy leaves the other intact.
+func (sk *SumSecretKey) Clone() *SumSecretKey {
+	if sk == nil {
+		return nil
+	}
+	return &SumSecretKey{
+		Period:    sk.Period,
+		Data:      bytes.Clone(sk.Data),
+		scheme:    sk.scheme,
+		publicKey: bytes.Clone(sk.publicKey),
+		leafSK:    bytes.Clone(sk.leafSK),
+		leafVK:    bytes.Clone(sk.leafVK),
+	}
 }
 
 // PublicKey returns the 32-byte root verification key.
@@ -186,32 +231,53 @@ func (s SumScheme) KeyGen(seed []byte) (*SumSecretKey, []byte, error) {
 		)
 	}
 	data := make([]byte, s.SecretKeySize())
-	vk, err := s.keyGen(s.Depth, seed, data)
+	var leaf expandedLeaf
+	vk, err := s.keyGen(s.Depth, seed, data, &leaf)
 	if err != nil {
 		cryptoutil.Wipe(data)
+		cryptoutil.Wipe(leaf.sk)
 		return nil, nil, err
 	}
 	return &SumSecretKey{
 		Data:      data,
 		scheme:    s,
 		publicKey: vk,
+		leafSK:    leaf.sk,
+		leafVK:    leaf.vk,
 	}, vk, nil
 }
 
 // keyGen writes the active-path secret key for a subtree into data, laid out
 // as child key || right seed || left vk || right vk, and returns the subtree's
-// verification key.
-func (s SumScheme) keyGen(depth uint64, seed, data []byte) ([]byte, error) {
+// verification key. The subtree's first leaf is the one that becomes active,
+// so for a keyExpander leaf its expanded key is stored in leaf.
+func (s SumScheme) keyGen(
+	depth uint64,
+	seed, data []byte,
+	leaf *expandedLeaf,
+) ([]byte, error) {
 	if depth == 0 {
 		copy(data[:kesSeedSize], seed)
-		return s.leafNode(seed)
+		ke, ok := s.Leaf.(keyExpander)
+		if !ok {
+			return s.leafNode(seed)
+		}
+		sk, vk, err := ke.ExpandKey(seed)
+		if err != nil {
+			return nil, err
+		}
+		leaf.sk, leaf.vk = sk, vk
+		if s.HashedLeaves {
+			return hashLeaf(vk), nil
+		}
+		return vk, nil
 	}
 	leftSeed := expandSeed(seed, 0x01)
 	defer cryptoutil.Wipe(leftSeed)
 	rightSeed := expandSeed(seed, 0x02)
 	defer cryptoutil.Wipe(rightSeed)
 	childSize := s.skSize(depth - 1)
-	leftVk, err := s.keyGen(depth-1, leftSeed, data[:childSize])
+	leftVk, err := s.keyGen(depth-1, leftSeed, data[:childSize], leaf)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +361,7 @@ func (s SumScheme) Sign(
 		)
 	}
 	sig := make([]byte, s.SignatureSize())
-	if err := s.sign(s.Depth, period, sk.Data, msg, sig); err != nil {
+	if err := s.sign(s.Depth, period, sk, sk.Data, msg, sig); err != nil {
 		return nil, err
 	}
 	return sig, nil
@@ -303,10 +369,11 @@ func (s SumScheme) Sign(
 
 func (s SumScheme) sign(
 	depth, period uint64,
+	sk *SumSecretKey,
 	data, msg, sig []byte,
 ) error {
 	if depth == 0 {
-		return s.signLeaf(data[:kesSeedSize], msg, sig)
+		return s.signLeaf(sk, data[:kesSeedSize], msg, sig)
 	}
 	childSize := s.skSize(depth - 1)
 	childSig := s.sigSize(depth - 1)
@@ -326,7 +393,7 @@ func (s SumScheme) sign(
 	if period >= half {
 		period -= half
 	}
-	return s.sign(depth-1, period, data[:childSize], msg, sig[:childSig])
+	return s.sign(depth-1, period, sk, data[:childSize], msg, sig[:childSig])
 }
 
 // keyedSigner is implemented by a leaf scheme that can return the
@@ -337,11 +404,19 @@ type keyedSigner interface {
 }
 
 // signLeaf writes the leaf signature into sig, followed by the leaf
-// verification key in the hashed compact scheme.
-func (s SumScheme) signLeaf(seed, msg, sig []byte) error {
+// verification key in the hashed compact scheme. It signs with the key's
+// expanded leaf key when it has one, and derives the leaf key from the seed
+// otherwise.
+func (s SumScheme) signLeaf(sk *SumSecretKey, seed, msg, sig []byte) error {
 	var vk, leafSig []byte
 	var err error
+	ke, expands := s.Leaf.(keyExpander)
 	switch ks, ok := s.Leaf.(keyedSigner); {
+	case expands && sk.leafSK != nil:
+		leafSig, err = ke.SignExpanded(sk.leafSK, msg)
+		if s.HashedLeaves {
+			vk = sk.leafVK
+		}
 	case !s.HashedLeaves:
 		leafSig, err = s.Leaf.Sign(seed, msg)
 	case ok:
@@ -383,8 +458,10 @@ func (s SumScheme) Update(sk *SumSecretKey) (*SumSecretKey, error) {
 	}
 	data := make([]byte, len(sk.Data))
 	copy(data, sk.Data)
-	if err := s.update(s.Depth, sk.Period, data); err != nil {
+	var leaf expandedLeaf
+	if err := s.update(s.Depth, sk.Period, data, &leaf); err != nil {
 		cryptoutil.Wipe(data)
+		cryptoutil.Wipe(leaf.sk)
 		return nil, err
 	}
 	evolved := &SumSecretKey{
@@ -392,12 +469,18 @@ func (s SumScheme) Update(sk *SumSecretKey) (*SumSecretKey, error) {
 		Data:      data,
 		scheme:    s,
 		publicKey: sk.publicKey,
+		leafSK:    leaf.sk,
+		leafVK:    leaf.vk,
 	}
 	sk.Zeroize()
 	return evolved, nil
 }
 
-func (s SumScheme) update(depth, period uint64, data []byte) error {
+func (s SumScheme) update(
+	depth, period uint64,
+	data []byte,
+	leaf *expandedLeaf,
+) error {
 	if depth == 0 {
 		cryptoutil.Wipe(data[:kesSeedSize])
 		return nil
@@ -406,16 +489,16 @@ func (s SumScheme) update(depth, period uint64, data []byte) error {
 	half := uint64(1) << (depth - 1)
 	switch {
 	case period+1 < half:
-		return s.update(depth-1, period, data[:childSize])
+		return s.update(depth-1, period, data[:childSize], leaf)
 	case period+1 == half:
 		seed := data[childSize : childSize+kesSeedSize]
-		if _, err := s.keyGen(depth-1, seed, data[:childSize]); err != nil {
+		if _, err := s.keyGen(depth-1, seed, data[:childSize], leaf); err != nil {
 			return err
 		}
 		cryptoutil.Wipe(seed)
 		return nil
 	default:
-		return s.update(depth-1, period-half, data[:childSize])
+		return s.update(depth-1, period-half, data[:childSize], leaf)
 	}
 }
 
@@ -541,6 +624,13 @@ func (s SumScheme) SecretKeyFromBytes(period uint64, data []byte) (*SumSecretKey
 		return nil, err
 	}
 	sk.publicKey = vk
+	if ke, ok := s.Leaf.(keyExpander); ok {
+		// The active leaf's seed leads the stored data.
+		if sk.leafSK, sk.leafVK, err = ke.ExpandKey(sk.Data[:kesSeedSize]); err != nil {
+			sk.Zeroize()
+			return nil, err
+		}
+	}
 	return sk, nil
 }
 
