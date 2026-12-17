@@ -215,23 +215,37 @@ func benchmarkKES(b *testing.B, s kes.SumScheme) {
 			}
 		}
 	})
+	b.Run("Update0", func(b *testing.B) {
+		benchmarkKESUpdateFrom(b, s, seed, 0)
+	})
 	// The update at period 31 regenerates the whole right half of the tree.
 	b.Run("Update31", func(b *testing.B) {
-		base, _, _ := s.KeyGen(seed)
-		for range 31 {
-			base, _ = s.Update(base)
-		}
-		for b.Loop() {
-			b.StopTimer()
-			k := &kes.SumSecretKey{}
-			*k = *base
-			k.Data = bytes.Clone(base.Data)
-			b.StartTimer()
-			if _, err := s.Update(k); err != nil {
-				b.Fatal(err)
-			}
-		}
+		benchmarkKESUpdateFrom(b, s, seed, 31)
 	})
+}
+
+// benchmarkKESUpdateFrom measures one key evolution from the given period,
+// restoring the key before each iteration so every step starts there.
+func benchmarkKESUpdateFrom(
+	b *testing.B,
+	s kes.SumScheme,
+	seed []byte,
+	period int,
+) {
+	base, _, _ := s.KeyGen(seed)
+	for range period {
+		base, _ = s.Update(base)
+	}
+	for b.Loop() {
+		b.StopTimer()
+		k := &kes.SumSecretKey{}
+		*k = *base
+		k.Data = bytes.Clone(base.Data)
+		b.StartTimer()
+		if _, err := s.Update(k); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func BenchmarkLaV(b *testing.B) {
