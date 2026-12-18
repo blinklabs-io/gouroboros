@@ -77,6 +77,16 @@ func dialSilentPeer(
 	case c := <-created:
 		return c, peer, result
 	case err := <-result:
+		// The hook runs on the goroutine that later sends result, so a
+		// connection the hook sent is already in created. When the hook
+		// ends setup, both channels are ready and select picks either.
+		select {
+		case c := <-created:
+			// Hand the result back for the caller to read.
+			result <- err
+			return c, peer, result
+		default:
+		}
 		t.Fatalf("setup returned before creating the handshake: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("setup did not reach the handshake")
