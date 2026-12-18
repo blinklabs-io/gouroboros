@@ -80,7 +80,7 @@ func TestDijkstraDirectDepositsCountAsProducedValue(t *testing.T) {
 		nil,
 	)
 	depositTx.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): dijkstraDepositAmount,
+		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(dijkstraDepositAmount),
 	}
 	var depositErr shelley.ValueNotConservedUtxoError
 	require.ErrorAs(t, rule(depositTx, 0, ls, pp), &depositErr)
@@ -125,7 +125,7 @@ func TestDijkstraDirectDepositsConserveWhenFunded(t *testing.T) {
 		nil,
 	)
 	tx.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): dijkstraDepositAmount,
+		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(dijkstraDepositAmount),
 	}
 	require.NoError(t, rule(tx, 0, ls, pp))
 
@@ -134,7 +134,7 @@ func TestDijkstraDirectDepositsConserveWhenFunded(t *testing.T) {
 		nil,
 	)
 	withDonation.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): dijkstraDepositAmount - 1,
+		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(dijkstraDepositAmount - 1),
 	}
 	withDonation.Body.TxDonation = 1
 	require.NoError(t, rule(withDonation, 0, ls, pp))
@@ -153,7 +153,7 @@ func TestDijkstraDirectDepositsFoldAcrossTransactionLevels(t *testing.T) {
 	rule := dijkstraRule(t, common.UtxoValidationRuleValueNotConserved)
 
 	deposits := DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): dijkstraDepositAmount,
+		dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(dijkstraDepositAmount),
 	}
 	topTx := dijkstraSubUtxoTopLevelTx(
 		[]shelley.ShelleyTransactionInput{input},

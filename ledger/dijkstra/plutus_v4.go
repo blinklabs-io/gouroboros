@@ -742,7 +742,10 @@ func dijkstraDirectDepositsV4(
 		}
 		pairs[idx] = [2]data.PlutusData{
 			credential.ToPlutusData(),
-			data.NewInteger(new(big.Int).SetUint64(deposits[addressBytes])),
+			dijkstraValuePlutusData(
+				deposits[addressBytes].Amount,
+				deposits[addressBytes].Assets,
+			),
 		}
 	}
 	return data.NewMap(pairs), nil

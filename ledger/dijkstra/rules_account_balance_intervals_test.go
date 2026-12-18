@@ -257,7 +257,7 @@ func TestDijkstraAccountBalanceIntervalsCoverSubTransactions(t *testing.T) {
 	var changedErr BalancesOutsideAccountBalanceIntervalsError
 	require.ErrorAs(t, rule(newTx(
 		DijkstraSubTransactionBody{
-			TxWithdrawals: map[*common.Address]uint64{address: balance},
+			TxWithdrawals: map[*common.Address]DijkstraValue{address: NewDijkstraCoinValue(balance)},
 		},
 		wrong,
 	), 0, ls, pp), &changedErr)
@@ -265,7 +265,7 @@ func TestDijkstraAccountBalanceIntervalsCoverSubTransactions(t *testing.T) {
 	require.ErrorAs(t, rule(newTx(
 		DijkstraSubTransactionBody{
 			TxDirectDeposits: DijkstraDirectDeposits{
-				dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): 1,
+				dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(1),
 			},
 		},
 		unrelatedWrong,
@@ -273,14 +273,14 @@ func TestDijkstraAccountBalanceIntervalsCoverSubTransactions(t *testing.T) {
 	require.Len(t, unrelatedErr.Mismatches, 1)
 	require.ErrorAs(t, rule(newTx(
 		DijkstraSubTransactionBody{
-			TxWithdrawals: map[*common.Address]uint64{address: balance},
+			TxWithdrawals: map[*common.Address]DijkstraValue{address: NewDijkstraCoinValue(balance)},
 		},
 		unrelatedWrong,
 	), 0, ls, pp), &unrelatedErr)
 	require.NoError(t, rule(newTx(
 		DijkstraSubTransactionBody{
 			TxDirectDeposits: DijkstraDirectDeposits{
-				dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): 1,
+				dijkstraIntervalKey(t, dijkstraDepositAccount(t, 0x11)): NewDijkstraCoinValue(1),
 			},
 		},
 		wrong,
@@ -309,7 +309,7 @@ func TestDijkstraAccountBalanceIntervalsThreadDirectDepositAndStartingState(
 
 	tx := dijkstraSingleSubTx(DijkstraSubTransaction{
 		Body: DijkstraSubTransactionBody{
-			TxDirectDeposits:          DijkstraDirectDeposits{key: deposit},
+			TxDirectDeposits:          DijkstraDirectDeposits{key: NewDijkstraCoinValue(deposit)},
 			TxAccountBalanceIntervals: initialInterval,
 		},
 	})
@@ -351,15 +351,15 @@ func TestDijkstraLegacyChildWithdrawalUsesCurrentBalanceWithoutExactDrain(
 		[]DijkstraSubTransaction{
 			{
 				Body: DijkstraSubTransactionBody{
-					TxWithdrawals: map[*common.Address]uint64{
-						address: firstChildWithdrawal,
+					TxWithdrawals: map[*common.Address]DijkstraValue{
+						address: NewDijkstraCoinValue(firstChildWithdrawal),
 					},
 				},
 				WitnessSet: childWitnesses,
 			},
 			{Body: DijkstraSubTransactionBody{
-				TxWithdrawals: map[*common.Address]uint64{
-					address: secondChildWithdrawal,
+				TxWithdrawals: map[*common.Address]DijkstraValue{
+					address: NewDijkstraCoinValue(secondChildWithdrawal),
 				},
 			}},
 		},
@@ -371,7 +371,7 @@ func TestDijkstraLegacyChildWithdrawalUsesCurrentBalanceWithoutExactDrain(
 
 	require.NoError(t, UtxoValidateWithdrawals(tx, 0, ls, pp))
 
-	tx.Body.TxWithdrawals[address] = topWithdrawal - 1
+	tx.Body.TxWithdrawals[address] = NewDijkstraCoinValue(topWithdrawal - 1)
 	var amountErr shelley.IncorrectWithdrawalAmountError
 	require.ErrorAs(
 		t,
@@ -398,7 +398,7 @@ func TestDijkstraDirectDepositsRequireCurrentNetworkAndRegisteredAccount(
 	)
 	wrongNetworkTx := dijkstraSubUtxoTopLevelTx(nil, nil)
 	wrongNetworkTx.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, wrongNetwork): 1,
+		dijkstraIntervalKey(t, wrongNetwork): NewDijkstraCoinValue(1),
 	}
 	var networkErr WrongNetworkAccountAddressesError
 	require.ErrorAs(t, rule(wrongNetworkTx, 0, ls, pp), &networkErr)
@@ -407,7 +407,7 @@ func TestDijkstraDirectDepositsRequireCurrentNetworkAndRegisteredAccount(
 	unregistered := dijkstraIntervalAddress(t, 0x42)
 	unregisteredTx := dijkstraSubUtxoTopLevelTx(nil, nil)
 	unregisteredTx.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, unregistered): 1,
+		dijkstraIntervalKey(t, unregistered): NewDijkstraCoinValue(1),
 	}
 	var missingErr DirectDepositAccountsMissingError
 	require.ErrorAs(t, rule(unregisteredTx, 0, ls, pp), &missingErr)
@@ -431,7 +431,7 @@ func TestDijkstraDirectDepositsRequireCurrentNetworkAndRegisteredAccount(
 		},
 	}}
 	registeredTx.Body.TxDirectDeposits = DijkstraDirectDeposits{
-		dijkstraIntervalKey(t, registeredAfterCertificate): 1,
+		dijkstraIntervalKey(t, registeredAfterCertificate): NewDijkstraCoinValue(1),
 	}
 	require.NoError(t, rule(registeredTx, 0, ls, pp))
 }
