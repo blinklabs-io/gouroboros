@@ -549,9 +549,23 @@ func dijkstraBodyFieldsV4(body common.TransactionBody) (
 		}
 	}
 	if guardSet != nil {
-		items := make([]data.PlutusData, len(guardSet.Credentials))
+		// Key 14 decodes to either credentials or bare key hashes
+		// (DijkstraGuards.UnmarshalCBOR); the Haskell decoder reads bare
+		// hashes as KeyHashObj, so both forms are txInfoGuards entries.
+		items := make(
+			[]data.PlutusData,
+			0,
+			len(guardSet.Credentials)+len(guardSet.KeyHashes),
+		)
 		for idx := range guardSet.Credentials {
-			items[idx] = guardSet.Credentials[idx].ToPlutusData()
+			items = append(items, guardSet.Credentials[idx].ToPlutusData())
+		}
+		for _, hash := range guardSet.KeyHashes {
+			cred := common.Credential{
+				CredType:   common.CredentialTypeAddrKeyHash,
+				Credential: hash,
+			}
+			items = append(items, cred.ToPlutusData())
 		}
 		guards = data.NewList(items...)
 	}
