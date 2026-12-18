@@ -882,10 +882,7 @@ func (c *Connection) setupConnection() error {
 		c.beforeMuxerHook()
 	}
 	// Populate connection ID
-	c.id = ConnectionId{
-		LocalAddr:  c.conn.LocalAddr(),
-		RemoteAddr: c.conn.RemoteAddr(),
-	}
+	c.id = connection.NewConnectionId(c.conn.LocalAddr(), c.conn.RemoteAddr())
 	// Create muxer instance, unless a Close has already begun shutdown,
 	// which would not see a muxer created after it read c.muxer.
 	c.setupMu.Lock()

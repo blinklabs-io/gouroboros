@@ -16,7 +16,9 @@ package connection
 
 import (
 	"net"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -59,4 +61,62 @@ func TestConnectionIdString(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestNewConnectionIdSharesEqualTCPAddrs(t *testing.T) {
+	t.Parallel()
+	tcp := func(port int) *net.TCPAddr {
+		return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	}
+	first := NewConnectionId(tcp(4001), tcp(4002))
+	second := NewConnectionId(tcp(4001), tcp(4002))
+	require.True(t, first == second)
+	require.NotEqual(t, first, NewConnectionId(tcp(4001), tcp(4003)))
+	require.IsType(t, &net.TCPAddr{}, second.LocalAddr)
+}
+
+// Every node-to-client connection on a socket has the same address pair, so
+// sharing Unix addresses would give distinct live connections equal ids.
+func TestNewConnectionIdKeepsUnixAddrsDistinct(t *testing.T) {
+	t.Parallel()
+	unix := func(name string) *net.UnixAddr {
+		return &net.UnixAddr{Name: name, Net: "unix"}
+	}
+	first := NewConnectionId(unix("node.socket"), unix(""))
+	second := NewConnectionId(unix("node.socket"), unix(""))
+	require.False(t, first == second)
+}
+
+// Not t.Parallel: it forces garbage collection and reads the process-wide
+// address table.
+func TestNewConnectionIdReleasesUnreferencedTCPAddrs(t *testing.T) {
+	const key = "127.0.0.1:4100"
+	tabled := func() bool {
+		tcpAddrsMu.Lock()
+		defer tcpAddrsMu.Unlock()
+		entry, ok := tcpAddrs[key]
+		return ok && entry.Value() != nil
+	}
+	func() {
+		id := NewConnectionId(
+			&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4100},
+			nil,
+		)
+		require.NotNil(t, id.LocalAddr)
+		// Without this the release below would also pass if the address
+		// had never been tabled.
+		require.True(t, tabled(), "a live id's address is missing from the table")
+		runtime.KeepAlive(id)
+	}()
+	// runtime.AddCleanup runs asynchronously after a collection, so collect
+	// until the cleanup has removed the entry. The deadline only bounds a
+	// failure; a correct table releases the entry as soon as it runs.
+	require.Eventually(t, func() bool {
+		runtime.GC()
+		tcpAddrsMu.Lock()
+		defer tcpAddrsMu.Unlock()
+		_, ok := tcpAddrs[key]
+		return !ok
+	}, 30*time.Second, time.Millisecond,
+		"an address no id references stayed in the table")
 }
