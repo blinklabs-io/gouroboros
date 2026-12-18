@@ -390,6 +390,12 @@ func TestClientRejectsCallbackBodySizeMismatch(t *testing.T) {
 
 	err := client.handleRequestTxs(NewMsgRequestTxs([]TxId{txId}))
 	require.ErrorIs(t, err, protocol.ErrProtocolViolationInvalidMessage)
+	var rejected *ReplyRejectedError
+	require.False(
+		t,
+		errors.As(err, &rejected),
+		"a local callback failure is not a peer reply rejection",
+	)
 }
 
 func TestServerRequestTxsRejectsBodyOverConfiguredLimitBeforeDecoding(
@@ -556,4 +562,102 @@ func TestServerRequestTxsAcceptsWireSizeAdvertisementAtConfiguredLimit(
 	got, err := peer.requestTxs(t, []TxId{txId}, []TxBody{body})
 	require.NoError(t, err)
 	require.Equal(t, []TxBody{body}, got)
+}
+
+func TestServerRequestTxsReturnsTypedReplyRejection(t *testing.T) {
+	t.Parallel()
+	bodyA, idA := testShelleyTxBody(t, 1)
+	bodyB, idB := testShelleyTxBody(t, 2)
+	garbage := TxBody{
+		EraId:  uint16(ledger.TxTypeShelley),
+		TxBody: bytes.Repeat([]byte{0xff}, 16),
+	}
+	for _, tc := range []struct {
+		name         string
+		cfg          Config
+		announced    []TxIdAndSize
+		requested    []TxId
+		reply        []TxBody
+		wantReason   ReplyRejectionReason
+		wantSentinel error
+	}{
+		{
+			name:         "more bodies than requested",
+			announced:    []TxIdAndSize{txIdAndSize(bodyA, idA)},
+			requested:    []TxId{idA},
+			reply:        []TxBody{bodyA, bodyA},
+			wantReason:   ReplyRejectionCountExceeded,
+			wantSentinel: protocol.ErrProtocolViolationRequestExceeded,
+		},
+		{
+			name:         "body of an unrequested transaction",
+			announced:    []TxIdAndSize{txIdAndSize(bodyA, idA)},
+			requested:    []TxId{idA},
+			reply:        []TxBody{bodyB},
+			wantReason:   ReplyRejectionUnrequested,
+			wantSentinel: protocol.ErrProtocolViolationInvalidMessage,
+		},
+		{
+			name: "same transaction twice",
+			announced: []TxIdAndSize{
+				txIdAndSize(bodyA, idA),
+				txIdAndSize(bodyB, idB),
+			},
+			requested:    []TxId{idA, idB},
+			reply:        []TxBody{bodyA, bodyA},
+			wantReason:   ReplyRejectionDuplicate,
+			wantSentinel: protocol.ErrProtocolViolationInvalidMessage,
+		},
+		{
+			name:         "body that does not decode",
+			announced:    []TxIdAndSize{{TxId: idA, Size: 16}},
+			requested:    []TxId{idA},
+			reply:        []TxBody{garbage},
+			wantReason:   ReplyRejectionDecode,
+			wantSentinel: protocol.ErrProtocolViolationInvalidMessage,
+		},
+		{
+			name: "advertised size off by more than the tolerance",
+			announced: []TxIdAndSize{{
+				TxId: idA,
+				Size: uint32(len(bodyA.TxBody) + 33),
+			}},
+			requested:    []TxId{idA},
+			reply:        []TxBody{bodyA},
+			wantReason:   ReplyRejectionAdvertisedSize,
+			wantSentinel: protocol.ErrProtocolViolationInvalidMessage,
+		},
+		{
+			name:         "body over the configured size limit",
+			cfg:          NewConfig(WithMaxTxSize(len(bodyA.TxBody) - 1)),
+			announced:    []TxIdAndSize{txIdAndSize(bodyA, idA)},
+			requested:    []TxId{idA},
+			reply:        []TxBody{bodyA},
+			wantReason:   ReplyRejectionBodySize,
+			wantSentinel: protocol.ErrProtocolViolationInvalidMessage,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			peer := newReplyValidationPeerWithConfig(t, tc.cfg)
+			peer.announceTxIds(t, tc.announced)
+
+			got, err := peer.requestTxs(t, tc.requested, tc.reply)
+			require.Nil(t, got)
+			var rejected *ReplyRejectedError
+			require.ErrorAs(t, err, &rejected)
+			require.Equal(t, tc.wantReason, rejected.Reason)
+			require.Equal(t, len(tc.reply), rejected.Bodies)
+			require.ErrorIs(t, err, tc.wantSentinel)
+		})
+	}
+}
+
+func TestServerRequestTxsLocalRequestErrorIsNotAReplyRejection(t *testing.T) {
+	t.Parallel()
+	peer := newReplyValidationPeer(t)
+	_, err := peer.server.RequestTxs([]TxId{testTxId(1, 0x01)})
+	require.ErrorIs(t, err, protocol.ErrProtocolViolationInvalidMessage)
+	var rejected *ReplyRejectedError
+	require.False(t, errors.As(err, &rejected))
 }
