@@ -18,6 +18,7 @@ import (
 	"net"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -90,25 +91,32 @@ func TestNewConnectionIdKeepsUnixAddrsDistinct(t *testing.T) {
 // address table.
 func TestNewConnectionIdReleasesUnreferencedTCPAddrs(t *testing.T) {
 	const key = "127.0.0.1:4100"
+	tabled := func() bool {
+		tcpAddrsMu.Lock()
+		defer tcpAddrsMu.Unlock()
+		entry, ok := tcpAddrs[key]
+		return ok && entry.Value() != nil
+	}
 	func() {
 		id := NewConnectionId(
 			&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4100},
 			nil,
 		)
 		require.NotNil(t, id.LocalAddr)
+		// Without this the release below would also pass if the address
+		// had never been tabled.
+		require.True(t, tabled(), "a live id's address is missing from the table")
+		runtime.KeepAlive(id)
 	}()
-	released := func() bool {
+	// runtime.AddCleanup runs asynchronously after a collection, so collect
+	// until the cleanup has removed the entry. The deadline only bounds a
+	// failure; a correct table releases the entry as soon as it runs.
+	require.Eventually(t, func() bool {
+		runtime.GC()
 		tcpAddrsMu.Lock()
 		defer tcpAddrsMu.Unlock()
 		_, ok := tcpAddrs[key]
 		return !ok
-	}
-	for range 50 {
-		runtime.GC()
-		if released() {
-			return
-		}
-		runtime.Gosched()
-	}
-	t.Fatal("an address no id references stayed in the table")
+	}, 30*time.Second, time.Millisecond,
+		"an address no id references stayed in the table")
 }

@@ -91,6 +91,7 @@ type Connection struct {
 	peerSharingEnabled    bool
 	queryMode             bool
 	handshakeTimeout      time.Duration
+	handshakeStateTimeout time.Duration
 	queryReplyVersionMap  protocol.ProtocolVersionMap
 	protocolMu            sync.RWMutex
 	protocolsReady        bool
@@ -973,7 +974,14 @@ func (c *Connection) setupConnection() error {
 	}
 	// Perform handshake
 	var handshakeFullDuplex bool
-	handshakeConfig := handshake.NewConfig(
+	handshakeOptions := []handshake.HandshakeOptionFunc{}
+	if c.handshakeStateTimeout > 0 {
+		handshakeOptions = append(
+			handshakeOptions,
+			handshake.WithTimeout(c.handshakeStateTimeout),
+		)
+	}
+	handshakeOptions = append(handshakeOptions,
 		handshake.WithProtocolVersionMap(protoVersions),
 		handshake.WithFinishedFunc(
 			func(ctx handshake.CallbackContext, version uint16, versionData protocol.VersionData) error {
@@ -1005,6 +1013,7 @@ func (c *Connection) setupConnection() error {
 			},
 		),
 	)
+	handshakeConfig := handshake.NewConfig(handshakeOptions...)
 	if c.beforeHandshakeHook != nil {
 		c.beforeHandshakeHook()
 	}

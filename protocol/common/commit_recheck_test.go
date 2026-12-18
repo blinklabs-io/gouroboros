@@ -51,6 +51,21 @@ func newRecheckPool(t *testing.T) *recheckPool {
 // opcert counter issue; tag makes each message's ID distinct.
 func (p *recheckPool) message(t *testing.T, issue uint64, tag byte) DmqMessage {
 	t.Helper()
+	return p.messageExpiring(t, issue, tag, recheckExpiry)
+}
+
+// recheckExpiry is the expiry message gives every message, so messages of
+// one pool conflict under the spacing limit unless a test spaces them.
+var recheckExpiry = uint32(time.Now().Add(time.Hour).Unix())
+
+// messageExpiring signs a message as message does, expiring at expiresAt.
+func (p *recheckPool) messageExpiring(
+	t *testing.T,
+	issue uint64,
+	tag byte,
+	expiresAt uint32,
+) DmqMessage {
+	t.Helper()
 	opcert := OperationalCertificate{
 		KESVerificationKey: p.kesPub,
 		IssueNumber:        issue,
@@ -62,7 +77,7 @@ func (p *recheckPool) message(t *testing.T, issue uint64, tag byte) DmqMessage {
 	payload := DmqMessagePayload{
 		MessageBody: bytes.Repeat([]byte{tag}, 100),
 		KESPeriod:   100,
-		ExpiresAt:   uint32(time.Now().Add(time.Hour).Unix()),
+		ExpiresAt:   expiresAt,
 	}
 	payloadCbor, err := cbor.Encode(payload)
 	require.NoError(t, err)

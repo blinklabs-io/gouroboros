@@ -193,6 +193,22 @@ func WithHandshakeTimeout(timeout time.Duration) ConnectionOptionFunc {
 	}
 }
 
+// WithHandshakeStateTimeout sets the timeout of the node-to-node handshake
+// protocol's Propose and Confirm states, which defaults to
+// handshake.ProposeTimeout and handshake.ConfirmTimeout (10 seconds). It
+// applies to node-to-node connections only, since the node-to-client
+// handshake has no state timeouts, and is separate from
+// WithHandshakeTimeout, which bounds how long connection setup waits. A
+// non-positive duration leaves the default in place.
+func WithHandshakeStateTimeout(timeout time.Duration) ConnectionOptionFunc {
+	return func(c *Connection) {
+		if timeout <= 0 {
+			return
+		}
+		c.handshakeStateTimeout = timeout
+	}
+}
+
 // WithBlockFetchConfig specifies BlockFetch protocol config
 func WithBlockFetchConfig(cfg blockfetch.Config) ConnectionOptionFunc {
 	return func(c *Connection) {

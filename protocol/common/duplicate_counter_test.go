@@ -44,12 +44,18 @@ func TestHeldMessageSkipsCounterCheck(t *testing.T) {
 	older := pool.message(t, 1, 1)
 	require.NoError(t, verifyOne(auth, older))
 	clock.t = clock.t.Add(time.Minute)
-	require.NoError(t, verifyOne(auth, pool.message(t, 2, 2)))
+	require.NoError(t, verifyOne(
+		auth, pool.messageExpiring(t, 2, 2, recheckExpiry+60),
+	))
 
 	require.NoError(t, verifyOne(auth, older), "batch of one")
 	errs, commit := auth.PrepareEach([]DmqMessage{older})
 	require.NoError(t, errs[0], "on its own")
 	require.Equal(t, []error{nil}, commit())
 	// The counter recorded for the pool is still the higher one.
-	require.Error(t, verifyOne(auth, pool.message(t, 1, 3)))
+	require.ErrorIs(
+		t,
+		verifyOne(auth, pool.messageExpiring(t, 1, 3, recheckExpiry+120)),
+		ErrOpCertCounterRegressed,
+	)
 }

@@ -139,12 +139,18 @@ const (
 
 // Muxer wraps a connection to allow running multiple mini-protocols over a single connection
 type Muxer struct {
-	errorChan              chan error
-	conn                   net.Conn
-	egress                 egress
-	startChan              chan struct{}
-	startedChan            chan struct{}
-	onceStart              sync.Once
+	errorChan   chan error
+	conn        net.Conn
+	egress      egress
+	startChan   chan struct{}
+	startedChan chan struct{}
+	onceStart   sync.Once
+	parkedChan  chan struct{}
+	onceParked  sync.Once
+	// parkMutex orders closing parkedChan against closing doneChan and
+	// against Start and StartOnce, so parkedChan is never closed once the
+	// muxer has begun to stop or a start has been issued.
+	parkMutex              sync.Mutex
 	doneChan               chan bool
 	waitGroup              sync.WaitGroup
 	waitGroupMutex         sync.Mutex
@@ -1096,6 +1102,7 @@ func NewWithSegmentReadTimeout(
 		conn:               conn,
 		startChan:          make(chan struct{}, 1),
 		startedChan:        make(chan struct{}),
+		parkedChan:         make(chan struct{}),
 		doneChan:           make(chan bool),
 		errorChan:          make(chan error, 10),
 		protocolSenders:    make(map[uint16]map[ProtocolRole]*segmentSender),
@@ -1136,11 +1143,26 @@ func (m *Muxer) ErrorChan() chan error {
 
 // Start unblocks the read loop after the initial handshake to allow it to start processing messages
 func (m *Muxer) Start() {
+	m.parkMutex.Lock()
+	defer m.parkMutex.Unlock()
 	m.onceStart.Do(func() { close(m.startedChan) })
+}
+
+// ReadLoopParked returns a channel that is closed once the read loop has
+// reached the start gate with no start pending, so that it reads nothing
+// from the connection until Start or StartOnce is called afterwards. It
+// stays open if Start or StartOnce was called before the read loop reached
+// the gate, since the loop then passes the gate without waiting, and if the
+// muxer began to stop first. A caller that relies on the loop being blocked
+// must not call Start or StartOnce until it has observed the channel closed.
+func (m *Muxer) ReadLoopParked() <-chan struct{} {
+	return m.parkedChan
 }
 
 // StartOnce unblocks the read loop for one segment.
 func (m *Muxer) StartOnce() {
+	m.parkMutex.Lock()
+	defer m.parkMutex.Unlock()
 	select {
 	case m.startChan <- struct{}{}:
 	default:
@@ -1205,6 +1227,8 @@ func (m *Muxer) Stop(ctx context.Context) error {
 // stop closes doneChan once, which starts the shutdown, and returns.
 func (m *Muxer) stop() {
 	m.onceStop.Do(func() {
+		m.parkMutex.Lock()
+		defer m.parkMutex.Unlock()
 		close(m.doneChan)
 	})
 }
@@ -1559,6 +1583,24 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 	return nil
 }
 
+// signalParked closes parkedChan if the read loop is about to wait at the
+// start gate: the muxer is not stopping and no start is pending.
+func (m *Muxer) signalParked() {
+	m.parkMutex.Lock()
+	defer m.parkMutex.Unlock()
+	select {
+	case <-m.doneChan:
+		return
+	case <-m.startedChan:
+		return
+	default:
+	}
+	if len(m.startChan) > 0 {
+		return
+	}
+	m.onceParked.Do(func() { close(m.parkedChan) })
+}
+
 // readLoop waits for incoming data on the connection, parses the segment, and passes it to the appropriate
 // protocol
 func (m *Muxer) readLoop() {
@@ -1589,6 +1631,7 @@ func (m *Muxer) readLoop() {
 		}
 		// Wait until the muxer is started to continue
 		if !started {
+			m.signalParked()
 			select {
 			case <-m.doneChan:
 				// Break out of read loop if we're shutting down

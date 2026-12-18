@@ -226,6 +226,7 @@ func TestV2VersionSelectsCorrectStateMap(t *testing.T) {
 }
 
 func TestDMQNtNVersionSelectsCorrectStateMap(t *testing.T) {
+	t.Parallel()
 	cfg := NewConfig()
 
 	v1Client := NewClient(
@@ -241,6 +242,19 @@ func TestDMQNtNVersionSelectsCorrectStateMap(t *testing.T) {
 	)
 	assert.Equal(t, protocol.ProtocolVersionDMQNtN2, v2Client.protoVersion)
 	assert.True(t, isMessageSubmissionV2(v2Client.protoVersion))
+
+	v3Client := NewClient(
+		newTestProtoOptions(protocol.ProtocolVersionDMQNtN3),
+		&cfg,
+	)
+	assert.Equal(t, protocol.ProtocolVersionDMQNtN3, v3Client.protoVersion)
+	assert.True(t, isMessageSubmissionV2(v3Client.protoVersion))
+	assert.Equal(
+		t,
+		v2Client.Protocol.Role(),
+		v3Client.Protocol.Role(),
+	)
+	assert.Equal(t, protocol.ProtocolRoleServer, v3Client.Protocol.Role())
 }
 
 func TestVersionZeroDefaultsToV1(t *testing.T) {

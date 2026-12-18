@@ -26,10 +26,12 @@ const ProtocolVersionNtCOffset = 0x8000
 // dmq-node/src/DMQ/NodeToClient/Version.hs).
 const ProtocolVersionDMQNtCOffset = 0x1000
 
-// DMQ node-to-node protocol versions from CIP-0137.
+// DMQ node-to-node protocol versions. Version 3 uses the version data and
+// message submission V2 of version 2.
 const (
 	ProtocolVersionDMQNtN1 uint16 = 1
 	ProtocolVersionDMQNtN2 uint16 = 2
+	ProtocolVersionDMQNtN3 uint16 = 3
 )
 
 type NewVersionDataFromCborFunc func([]byte) (VersionData, error)
@@ -489,12 +491,16 @@ var dmqProtocolVersionsNtC = map[uint16]ProtocolVersion{
 }
 
 // dmqProtocolVersionsNtN maps supported DMQ N2N protocol versions to their
-// version metadata. CIP-0137 defines NodeToNodeV_1 and NodeToNodeV_2.
+// version metadata. dmq-node defines NodeToNodeV_1 through NodeToNodeV_3,
+// all with the same version data.
 var dmqProtocolVersionsNtN = map[uint16]ProtocolVersion{
 	ProtocolVersionDMQNtN1: {
 		NewVersionDataFromCborFunc: NewVersionDataNtN13andUpFromCbor,
 	},
 	ProtocolVersionDMQNtN2: {
+		NewVersionDataFromCborFunc: NewVersionDataNtN13andUpFromCbor,
+	},
+	ProtocolVersionDMQNtN3: {
 		NewVersionDataFromCborFunc: NewVersionDataNtN13andUpFromCbor,
 	},
 }
@@ -600,7 +606,7 @@ func GetProtocolVersionsNtN() []uint16 {
 // GetProtocolVersion returns the protocol version config for the specified protocol version.
 // It searches Cardano NtN/NtC plus DMQ N2C/N2N maps. The key spaces are
 // disjoint for supported Cardano versions: DMQ N2C uses the 0x1000 offset,
-// DMQ N2N uses 1/2, Cardano NtC uses 0x8000, and supported Cardano NtN uses
+// DMQ N2N uses 1-3, Cardano NtC uses 0x8000, and supported Cardano NtN uses
 // 7-16.
 func GetProtocolVersion(version uint16) ProtocolVersion {
 	if v, ok := protocolVersions[version]; ok {

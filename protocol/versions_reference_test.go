@@ -119,7 +119,7 @@ func TestOtherVersionTablesMatchReference(t *testing.T) {
 		require.Equal(t, 2, wireFields(t, dmqNtC))
 		require.Equal(t, query, dmqNtC.Query())
 
-		require.Equal(t, []uint16{1, 2}, GetProtocolVersionsDMQNtN())
+		require.Equal(t, []uint16{1, 2, 3}, GetProtocolVersionsDMQNtN())
 		for version, data := range GetProtocolVersionMapDMQNtN(
 			magic, DiffusionModeInitiatorAndResponder, true, query,
 		) {
@@ -213,4 +213,34 @@ func TestNodeToNodeVersion16DecodeBoundsFieldCount(t *testing.T) {
 		require.Error(t, err)
 	})
 	require.Less(t, allocs, 50.0)
+}
+
+// DMQ node-to-node versions 1, 2 and 3 share the four-field version data
+// (nodeToNodeCodecCBORTerm maps every version to the same codec).
+func TestDMQNtNVersionDataWireFormAllVersions(t *testing.T) {
+	t.Parallel()
+	four := []byte{0x84, 0x18, 0xa4, 0xf4, 0x01, 0xf4}
+	table := GetProtocolVersionMapDMQNtN(
+		164, DiffusionModeInitiatorAndResponder, true, false,
+	)
+	for _, version := range []uint16{
+		ProtocolVersionDMQNtN1,
+		ProtocolVersionDMQNtN2,
+		ProtocolVersionDMQNtN3,
+	} {
+		data, ok := table[version]
+		require.True(t, ok, "version %d missing", version)
+		encoded, err := cbor.Encode(&data)
+		require.NoError(t, err)
+		require.Equal(t, four, encoded, "version %d", version)
+		decoded, err := GetProtocolVersion(version).NewVersionDataFromCborFunc(four)
+		require.NoError(t, err, "version %d", version)
+		require.Equal(t, uint32(164), decoded.NetworkMagic())
+		require.True(t, decoded.PeerSharing())
+		require.False(t, decoded.Query())
+		_, err = GetProtocolVersion(version).NewVersionDataFromCborFunc(
+			[]byte{0x85, 0x18, 0xa4, 0xf4, 0x01, 0xf4, 0xf4},
+		)
+		require.Error(t, err, "version %d refuses five fields", version)
+	}
 }
