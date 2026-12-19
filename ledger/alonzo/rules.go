@@ -820,7 +820,12 @@ func UtxoValidateValueNotConservedUtxo(
 			}
 			if registered {
 				consumedValue.Add(consumedValue, new(big.Int).SetUint64(stakeDeposits[key]))
-				stakeRegistered[key] = false
+				// Only a registration earlier in this transaction is used up by
+				// its deregistration. A credential registered before the
+				// transaction is refunded its recorded deposit every time it
+				// is deregistered (shelleyTotalRefundsTxCerts).
+				delete(stakeRegistered, key)
+				delete(stakeDeposits, key)
 			}
 		case *common.StakeRegistrationCertificate:
 			key := keyForCredential(tmpCert.StakeCredential)
