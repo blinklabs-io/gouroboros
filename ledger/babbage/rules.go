@@ -814,7 +814,9 @@ func UtxoValidateValueNotConservedUtxo(
 				// Only a registration earlier in this transaction is used up by
 				// its deregistration. A credential registered before the
 				// transaction is refunded its recorded deposit every time it
-				// is deregistered (shelleyTotalRefundsTxCerts).
+				// is deregistered (shelleyTotalRefundsTxCerts). The certificate
+				// rules reject a repeated deregistration in a transaction they
+				// check.
 				delete(stakeRegistered, key)
 				delete(stakeDeposits, key)
 			}
