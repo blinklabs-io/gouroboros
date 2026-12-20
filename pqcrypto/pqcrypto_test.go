@@ -384,3 +384,71 @@ func TestConfigKESAlgorithm(t *testing.T) {
 		t.Fatalf("default scheme: %+v", got)
 	}
 }
+
+func TestMLDSA44KESObject(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		alg    AlgID
+		id     uint16
+		scheme kes.SumScheme
+	}{
+		{"Sum6KES-ML-DSA-44", AlgSum6KESMLDSA44, 0xF103, kes.Sum6MLDSA44},
+		{
+			"HashedCompactSum6KES-ML-DSA-44", AlgHashedCompactSum6KESMLDSA44,
+			0xF104, kes.HashedCompactSum6MLDSA44,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if uint16(tc.alg) != tc.id || tc.alg.String() != tc.name {
+				t.Fatalf("alg %#04x %q", uint16(tc.alg), tc.alg)
+			}
+			if got, ok := KESSchemeOf(tc.alg); !ok || got != tc.scheme {
+				t.Fatalf("KESSchemeOf: %v", ok)
+			}
+			// The size table holds the kes package's sizes.
+			spec := algSpecs[tc.alg]
+			if spec.kinds[KindPublicKey] != exact(32) ||
+				spec.kinds[KindSignature] != exact(tc.scheme.SignatureSize()) {
+				t.Fatalf("size table %+v, signature %d", spec, tc.scheme.SignatureSize())
+			}
+			sk, vk, err := tc.scheme.KeyGen(bytes.Repeat([]byte{5}, 32))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := KESAlgorithmOf(sk); err != nil || got != tc.alg {
+				t.Fatalf("KESAlgorithmOf: %v, %v", got, err)
+			}
+			msg := []byte("header body")
+			sig, err := KESSignObject(sk, 0, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sig) != HeaderSize+tc.scheme.SignatureSize() {
+				t.Fatalf("KES object is %d bytes", len(sig))
+			}
+			obj, err := DecodeAs(sig, KindSignature)
+			if err != nil || obj.Alg != tc.alg {
+				t.Fatalf("decode: %v, %v", obj.Alg, err)
+			}
+			if !IsKESSignatureObject(sig) || IsSignatureObject(sig) {
+				t.Fatal("object classification")
+			}
+			if ok, err := KESVerifyObject(vk, 0, msg, sig); !ok || err != nil {
+				t.Fatalf("valid signature: %v, %v", ok, err)
+			}
+			if ok, err := KESVerifyObject(vk, 1, msg, sig); ok || err != nil {
+				t.Fatalf("wrong period: %v, %v", ok, err)
+			}
+			if ok, err := KESVerifyObject(vk, 0, []byte("other"), sig); ok || err != nil {
+				t.Fatalf("wrong message: %v, %v", ok, err)
+			}
+			cfg := &Config{Enabled: true, KES: tc.alg}
+			if cfg.KESScheme() != tc.scheme {
+				t.Fatal("Config.KESScheme")
+			}
+		})
+	}
+}

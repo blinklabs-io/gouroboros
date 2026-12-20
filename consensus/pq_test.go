@@ -342,3 +342,32 @@ func TestCheckLaVOutputAppliesCPraosRule(t *testing.T) {
 	_, err = ev.CheckVRFOutput(out)
 	require.Error(t, err)
 }
+
+func TestPQHeaderMLDSA44KES(t *testing.T) {
+	t.Parallel()
+	for name, alg := range map[string]pqcrypto.AlgID{
+		"plain":  pqcrypto.AlgSum6KESMLDSA44,
+		"hashed": pqcrypto.AlgHashedCompactSum6KESMLDSA44,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, err := buildPQFixture(alg)
+			require.NoError(t, err)
+			obj, err := pqcrypto.DecodeAs(f.header.Signature, pqcrypto.KindSignature)
+			require.NoError(t, err)
+			require.Equal(t, alg, obj.Alg)
+
+			res := NewHeaderValidator(f.networkCfg).ValidateHeader(f.inputCopy())
+			require.Empty(t, res.Errors)
+			require.True(t, res.Valid)
+
+			// The FN-DSA-512 network rejects the ML-DSA-44 header.
+			other := pqTestFixture(t)
+			requireErrorIs(
+				t,
+				NewHeaderValidator(other.networkCfg).ValidateHeader(f.inputCopy()),
+				pqcrypto.ErrLegacyRejected,
+			)
+		})
+	}
+}

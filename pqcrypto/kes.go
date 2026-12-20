@@ -29,6 +29,10 @@ func KESSchemeOf(alg AlgID) (kes.SumScheme, bool) {
 		return kes.Sum6FNDSA512, true
 	case AlgHashedCompactSum6KESFNDSA512:
 		return kes.HashedCompactSum6FNDSA512, true
+	case AlgSum6KESMLDSA44:
+		return kes.Sum6MLDSA44, true
+	case AlgHashedCompactSum6KESMLDSA44:
+		return kes.HashedCompactSum6MLDSA44, true
 	default:
 		return kes.SumScheme{}, false
 	}
@@ -40,6 +44,7 @@ func KESAlgorithmOf(sk *kes.SumSecretKey) (AlgID, error) {
 	scheme := sk.Scheme()
 	for _, alg := range []AlgID{
 		AlgSum6KESFNDSA512, AlgHashedCompactSum6KESFNDSA512,
+		AlgSum6KESMLDSA44, AlgHashedCompactSum6KESMLDSA44,
 	} {
 		if known, _ := KESSchemeOf(alg); known == scheme {
 			return alg, nil

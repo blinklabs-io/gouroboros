@@ -82,7 +82,7 @@ func VerifyKes(
 }
 
 // VerifyKesWithConfig is VerifyKes for a network with the given post-quantum
-// setting: the signature must be a Sum6KES-FN-DSA-512 object when pq is
+// setting: the signature must be a KES object of the scheme pq selects when pq is
 // enabled, and a legacy signature otherwise.
 func VerifyKesWithConfig(
 	header common.BlockHeader,

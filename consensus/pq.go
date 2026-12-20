@@ -26,13 +26,13 @@ import (
 	"github.com/blinklabs-io/gouroboros/vrf"
 )
 
-// PQKESSigner signs header bodies with a Sum6KES-FN-DSA-512 key and returns
+// PQKESSigner signs header bodies with a post-quantum Sum6KES key and returns
 // the signature as a pqcrypto object. It implements KESSigner.
 type PQKESSigner struct {
 	sk *kes.SumSecretKey
 }
 
-// NewPQKESSigner wraps a Sum6KES-FN-DSA-512 secret key.
+// NewPQKESSigner wraps a post-quantum Sum6KES secret key.
 func NewPQKESSigner(sk *kes.SumSecretKey) *PQKESSigner {
 	return &PQKESSigner{sk: sk}
 }
