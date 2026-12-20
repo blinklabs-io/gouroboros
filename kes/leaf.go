@@ -17,6 +17,7 @@ package kes
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 
 	"github.com/blinklabs-io/gouroboros/internal/cryptoutil"
@@ -34,6 +35,12 @@ var (
 	// platform.
 	FNDSA512Leaf LeafScheme = fndsaLeaf{}
 
+	// MLDSA44Leaf is an ML-DSA-44 (FIPS 204) leaf. The 32-byte KES leaf
+	// seed is the FIPS 204 key generation seed, so a seed yields the same
+	// key on every platform. Signatures are made in pure mode with an empty
+	// context and the deterministic variant of FIPS 204.
+	MLDSA44Leaf LeafScheme = mldsa44Leaf{}
+
 	// CardanoSum6 is Cardano's Sum6KES over Ed25519.
 	CardanoSum6 = SumScheme{Depth: CardanoKesDepth, Leaf: Ed25519Leaf}
 	// Sum6FNDSA512 is Sum6KES over an FN-DSA-512 leaf.
@@ -42,6 +49,13 @@ var (
 	// FN-DSA-512 leaf.
 	HashedCompactSum6FNDSA512 = SumScheme{
 		Depth: CardanoKesDepth, Leaf: FNDSA512Leaf, HashedLeaves: true,
+	}
+	// Sum6MLDSA44 is Sum6KES over an ML-DSA-44 leaf.
+	Sum6MLDSA44 = SumScheme{Depth: CardanoKesDepth, Leaf: MLDSA44Leaf}
+	// HashedCompactSum6MLDSA44 is the hashed compact Sum6KES over an
+	// ML-DSA-44 leaf.
+	HashedCompactSum6MLDSA44 = SumScheme{
+		Depth: CardanoKesDepth, Leaf: MLDSA44Leaf, HashedLeaves: true,
 	}
 )
 
@@ -127,4 +141,52 @@ func (fndsaLeaf) SignExpanded(sk, msg []byte) ([]byte, error) {
 
 func (fndsaLeaf) Verify(vk, msg, sig []byte) bool {
 	return fndsa.Verify(vk, fndsa.DOMAIN_NONE, 0, msg, sig)
+}
+
+type mldsa44Leaf struct{}
+
+func (mldsa44Leaf) Name() string { return "ML-DSA-44" }
+
+func (mldsa44Leaf) VerificationKeySize() int {
+	return mldsa.MLDSA44PublicKeySize
+}
+
+func (mldsa44Leaf) SignatureSize() int {
+	return mldsa.MLDSA44SignatureSize
+}
+
+// privateKey derives the key from seed, which crypto/mldsa requires to be
+// exactly 32 bytes. The package keeps the expanded key internally and offers
+// no way to erase it.
+func (mldsa44Leaf) privateKey(seed []byte) (*mldsa.PrivateKey, error) {
+	if len(seed) != kesSeedSize {
+		return nil, errors.New("kes: ML-DSA-44 leaf seed must be 32 bytes")
+	}
+	return mldsa.NewPrivateKey(mldsa.MLDSA44(), seed)
+}
+
+func (l mldsa44Leaf) PublicKey(seed []byte) ([]byte, error) {
+	sk, err := l.privateKey(seed)
+	if err != nil {
+		return nil, err
+	}
+	return sk.PublicKey().Bytes(), nil
+}
+
+func (l mldsa44Leaf) Sign(seed, msg []byte) ([]byte, error) {
+	sk, err := l.privateKey(seed)
+	if err != nil {
+		return nil, err
+	}
+	return sk.SignDeterministic(msg, nil)
+}
+
+// Verify rejects any key or signature that is not a canonical FIPS 204
+// encoding, as crypto/mldsa does.
+func (mldsa44Leaf) Verify(vk, msg, sig []byte) bool {
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA44(), vk)
+	if err != nil {
+		return false
+	}
+	return mldsa.Verify(pk, msg, sig, nil) == nil
 }

@@ -436,3 +436,88 @@ func BenchmarkMaxPeriod(b *testing.B) {
 		})
 	}
 }
+
+// leafBenchSchemes lists the post quantum leaf compositions next to the
+// Ed25519 baseline.
+var leafBenchSchemes = []struct {
+	name   string
+	scheme SumScheme
+}{
+	{"Ed25519", CardanoSum6},
+	{"FNDSA512", Sum6FNDSA512},
+	{"MLDSA44", Sum6MLDSA44},
+	{"HashedCompactFNDSA512", HashedCompactSum6FNDSA512},
+	{"HashedCompactMLDSA44", HashedCompactSum6MLDSA44},
+}
+
+// BenchmarkSumSchemeKeyGen benchmarks full Sum6 key generation per leaf.
+func BenchmarkSumSchemeKeyGen(b *testing.B) {
+	for _, bs := range leafBenchSchemes {
+		b.Run(bs.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				if _, _, err := bs.scheme.KeyGen(benchSeed); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSumSchemeSign benchmarks signing at period 0 per leaf.
+func BenchmarkSumSchemeSign(b *testing.B) {
+	for _, bs := range leafBenchSchemes {
+		b.Run(bs.name, func(b *testing.B) {
+			sk, _, err := bs.scheme.KeyGen(benchSeed)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := bs.scheme.Sign(sk, 0, benchMessage); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSumSchemeVerify benchmarks verification per leaf.
+func BenchmarkSumSchemeVerify(b *testing.B) {
+	for _, bs := range leafBenchSchemes {
+		b.Run(bs.name, func(b *testing.B) {
+			sk, vk, err := bs.scheme.KeyGen(benchSeed)
+			if err != nil {
+				b.Fatal(err)
+			}
+			sig, err := bs.scheme.Sign(sk, 0, benchMessage)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if !bs.scheme.Verify(vk, 0, benchMessage, sig) {
+					b.Fatal("verification failed")
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSumSchemeSizes reports leaf and composed sizes per leaf.
+func BenchmarkSumSchemeSizes(b *testing.B) {
+	for _, bs := range leafBenchSchemes {
+		b.Run(bs.name, func(b *testing.B) {
+			var n int
+			for i := 0; i < b.N; i++ {
+				n = bs.scheme.SignatureSize()
+			}
+			b.ReportMetric(float64(bs.scheme.Leaf.VerificationKeySize()), "leaf-vk-bytes")
+			b.ReportMetric(float64(bs.scheme.Leaf.SignatureSize()), "leaf-sig-bytes")
+			b.ReportMetric(float64(n), "sum6-sig-bytes")
+			b.ReportMetric(float64(bs.scheme.SecretKeySize()), "sum6-sk-bytes")
+		})
+	}
+}
