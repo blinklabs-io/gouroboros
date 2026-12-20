@@ -45,6 +45,12 @@ result with the root. The secret key layout is the plain scheme's with 32-byte
 child keys (608 bytes), so keys are stored and evolved the same way, but the
 two schemes' keys and signatures do not interchange.
 
+`Sum6MLDSA44` and `HashedCompactSum6MLDSA44` use ML-DSA-44 (FIPS 204) leaves,
+as CIP-0213 proposes: the 32-byte leaf seed is the ML-DSA key-generation seed,
+keys and signatures are the raw FIPS 204 encodings (1312 and 2420 bytes), and
+the leaf signs deterministically in pure mode with an empty context. The plain
+signature is 5364 bytes and the hashed compact one 3924.
+
 ## Usage
 
 See the package documentation on [pkg.go.dev](https://pkg.go.dev/github.com/blinklabs-io/gouroboros/kes) for API details.
