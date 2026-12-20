@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/blinklabs-io/ouroboros-mock v0.22.1
-	github.com/blinklabs-io/plutigo v0.13.2
+	github.com/blinklabs-io/plutigo v0.13.3
 	github.com/btcsuite/btcd/btcutil v1.2.0
 	github.com/consensys/gnark-crypto v0.22.0
 	github.com/fxamacker/cbor/v2 v2.10.0
