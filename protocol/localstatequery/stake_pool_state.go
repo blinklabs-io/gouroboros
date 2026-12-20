@@ -404,16 +404,18 @@ func (e *StakePoolStateEntry) UnmarshalCBOR(data []byte) error {
 }
 
 // BlsKeyState is a registered BLS voting key, together with the epoch its
-// registration took effect in.
+// registration took effect in. The ledger keeps the verification key alone; the
+// possession proof is not part of the pool state.
 type BlsKeyState struct {
 	cbor.StructAsArray
-	// Key is the pool's BLS voting key.
-	Key BlsKey
+	// Key is the pool's BLS verification key, as one byte string.
+	Key []byte
 	// RegisteredIn is the epoch the key was registered in.
 	RegisteredIn uint64
 }
 
-// BlsKey is a BLS voting key: the public key and its possession proof.
+// BlsKey is a BLS voting key as carried by a pending pool registration: the
+// public key and its possession proof.
 type BlsKey struct {
 	cbor.StructAsArray
 	// PublicKey is the BLS public key of the pool.
