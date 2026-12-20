@@ -20,7 +20,7 @@ import (
 	"math/big"
 	"math/bits"
 
-	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"golang.org/x/crypto/blake2b"
 )
 
 // ConsensusMode represents the consensus protocol variant.
@@ -248,7 +248,8 @@ func (e *LeaderEligibility) CheckVRFOutput(output []byte) (bool, error) {
 	}
 	var natural big.Int
 	if e.state.mode == ConsensusModeCPraos {
-		natural.SetBytes(VrfLeaderValue(output))
+		leaderValue := vrfLeaderValueHash(output)
+		natural.SetBytes(leaderValue[:])
 	} else {
 		natural.SetBytes(output)
 	}
@@ -262,20 +263,22 @@ func (e *LeaderEligibility) CheckVRFOutput(output []byte) (bool, error) {
 //
 // The result is 32 bytes (256 bits).
 func VrfLeaderValue(vrfOutput []byte) []byte {
-	// Use fixed-size buffer to avoid allocation (VRF output is 64 bytes)
+	hash := vrfLeaderValueHash(vrfOutput)
+	return hash[:]
+}
+
+func vrfLeaderValueHash(vrfOutput []byte) [32]byte {
 	var buf [65]byte // 1 + 64 for VRF output
 	buf[0] = 0x4C    // "L" prefix for domain separation
 	if len(vrfOutput) <= 64 {
 		copy(buf[1:], vrfOutput)
-		hash := common.Blake2b256Hash(buf[:1+len(vrfOutput)])
-		return hash.Bytes()
+		return blake2b.Sum256(buf[:1+len(vrfOutput)])
 	}
-	// Fallback for larger inputs (not expected in normal operation)
+	// The public helper also accepts inputs beyond the 64-byte VRF output.
 	data := make([]byte, 1+len(vrfOutput))
 	data[0] = 0x4C
 	copy(data[1:], vrfOutput)
-	hash := common.Blake2b256Hash(data)
-	return hash.Bytes()
+	return blake2b.Sum256(data)
 }
 
 // VRFOutputToInt interprets output as an unsigned big-endian integer.
