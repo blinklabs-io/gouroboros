@@ -454,3 +454,20 @@ func TestLeaderEligibilityRawOutputUtilities(t *testing.T) {
 	}
 	require.Equal(t, before, output)
 }
+
+// The fixed-size hash runs once per slot when building a leader schedule.
+// Not t.Parallel: testing.AllocsPerRun measures process-wide allocations.
+func TestCPraosLeaderValueHashDoesNotAllocate(t *testing.T) {
+	var output [64]byte
+	for i := range output {
+		output[i] = byte(i)
+	}
+	preimage := append([]byte{'L'}, output[:]...)
+	want := blake2b.Sum256(preimage)
+	var got [32]byte
+	allocs := testing.AllocsPerRun(100, func() {
+		got = vrfLeaderValueHash(output[:])
+	})
+	require.Equal(t, want, got)
+	require.Zero(t, allocs)
+}
