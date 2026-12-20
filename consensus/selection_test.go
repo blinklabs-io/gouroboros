@@ -16,6 +16,7 @@ package consensus
 
 import (
 	"math"
+	"math/big"
 	"math/rand"
 	"testing"
 
@@ -66,6 +67,65 @@ func TestCompareEqualLengthVRFTiebreaker(t *testing.T) {
 	if result <= 0 {
 		t.Error("chain with lower VRF output should be preferred")
 	}
+}
+
+func TestCompareVRFUnsignedOrder(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		a, b []byte
+		want int
+	}{
+		{"missing_loses_to_zero", nil, []byte{0}, -1},
+		{"zero_widths_are_equal", []byte{0}, []byte{0, 0}, 0},
+		{"leading_zero_is_insignificant", []byte{0, 1}, []byte{1}, 0},
+		{"shorter_value_wins", []byte{0, 0xff}, []byte{1, 0}, 1},
+		{"lower_equal_width_value_wins", []byte{1}, []byte{2}, 1},
+	}
+	selector := NewPraosChainSelector(2160)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := NewSimpleChainTip(1000, 100, tc.a)
+			b := NewSimpleChainTip(1000, 100, tc.b)
+			assert.Equal(t, tc.want, selector.Compare(a, b))
+			assert.Equal(t, -tc.want, selector.Compare(b, a))
+		})
+	}
+}
+
+func TestCompareVRFUnsignedOrderMatchesBigInt(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewSource(1))
+	selector := NewPraosChainSelector(2160)
+	for i := range 1000 {
+		aVRF := make([]byte, 1+rng.Intn(65))
+		bVRF := make([]byte, 1+rng.Intn(65))
+		_, _ = rng.Read(aVRF)
+		_, _ = rng.Read(bVRF)
+		want := -new(big.Int).SetBytes(aVRF).Cmp(
+			new(big.Int).SetBytes(bVRF),
+		)
+		a := NewSimpleChainTip(1000, 100, aVRF)
+		b := NewSimpleChainTip(1000, 100, bVRF)
+		assert.Equal(t, want, selector.Compare(a, b), "case %d", i)
+	}
+}
+
+// Not t.Parallel: testing.AllocsPerRun measures process-wide allocations.
+func TestCompareVRFTiebreakDoesNotAllocate(t *testing.T) {
+	var low, high [64]byte
+	low[63] = 1
+	high[0] = 1
+	a := NewSimpleChainTip(1000, 100, low[:])
+	b := NewSimpleChainTip(1000, 100, high[:])
+	selector := NewPraosChainSelector(2160)
+	var result int
+	allocs := testing.AllocsPerRun(100, func() {
+		result = selector.Compare(a, b)
+	})
+	require.Equal(t, 1, result)
+	require.Zero(t, allocs)
 }
 
 func TestCompareEqualChains(t *testing.T) {

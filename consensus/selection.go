@@ -15,9 +15,9 @@
 package consensus
 
 import (
+	"bytes"
 	"log/slog"
 	"math"
-	"math/big"
 	"sync"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -216,19 +216,17 @@ func (p *PraosChainSelector) Compare(a, b ChainTip) int {
 		return 1 // b missing VRF is less preferred
 	}
 
-	aVRF := new(big.Int).SetBytes(aVRFBytes)
-	bVRF := new(big.Int).SetBytes(bVRFBytes)
-
-	// Lower VRF output is preferred, so we negate the comparison
-	cmp := aVRF.Cmp(bVRF)
-	if cmp < 0 {
-		return 1 // a has lower VRF, preferred
+	// SetBytes treats leading zeros as insignificant. Compare the resulting
+	// unsigned big-endian values without constructing big integers.
+	aVRFBytes = bytes.TrimLeft(aVRFBytes, "\x00")
+	bVRFBytes = bytes.TrimLeft(bVRFBytes, "\x00")
+	if len(aVRFBytes) < len(bVRFBytes) {
+		return 1
 	}
-	if cmp > 0 {
-		return -1 // b has lower VRF, preferred
+	if len(aVRFBytes) > len(bVRFBytes) {
+		return -1
 	}
-
-	return 0
+	return -bytes.Compare(aVRFBytes, bVRFBytes)
 }
 
 // IsDeepFork reports whether adopting a candidate that branches at fork
