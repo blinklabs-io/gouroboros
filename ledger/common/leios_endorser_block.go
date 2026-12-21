@@ -25,10 +25,11 @@ import (
 )
 
 // LeiosMaxTxsPerEndorserBlock is the most transaction references an
-// endorser block may carry. The reference node derives it from the 600000-byte
-// endorser block ceiling over the smallest encoded reference, and enforces
-// that byte ceiling rather than counting references.
-const LeiosMaxTxsPerEndorserBlock = 17142
+// endorser block may carry: the CDDL bound on eb_references
+// (`{1*65535 hash32 => uint .size 4}`). The reference bounds the encoded
+// block by bytes (see pcommon.MaxLeiosEndorserBlockSize), which is what
+// limits the count on the wire today.
+const LeiosMaxTxsPerEndorserBlock = 65535
 
 const (
 	cborTypeUnsignedInt   uint8 = 0x00
@@ -40,7 +41,7 @@ const (
 // or indefinite length, from transaction hash to encoded transaction size, in
 // endorser-block order:
 //
-//	endorser_block = { 1*17142 hash32 => uint .size 4 }
+//	endorser_block = { 1*65535 hash32 => uint .size 4 }
 //
 // Leios is an overlay protocol, not a ledger era. This is not a normal ledger
 // block and intentionally does not implement Block.

@@ -307,6 +307,10 @@ type DijkstraBlockBody struct {
 	PerasCertificate []byte
 }
 
+// maxDijkstraBlockTransactions is the CDDL bound on block_body transactions
+// (`[0*65535 block_transaction]`).
+const maxDijkstraBlockTransactions = 65535
+
 // decodeDijkstraBlockTransactions decodes a definite- or indefinite-length
 // transaction array one entry at a time. Each entry can be a single byte, so
 // the declared count must not size any per-entry allocation before the
@@ -317,6 +321,9 @@ func decodeDijkstraBlockTransactions(
 	count, headerSize, indefinite := cbor.ArrayInfo(raw)
 	if count < 0 {
 		return nil, errors.New("decode Dijkstra transactions: not an array")
+	}
+	if !indefinite && count > maxDijkstraBlockTransactions {
+		return nil, dijkstraBlockTransactionCountError(count)
 	}
 	entries := raw[headerSize:]
 	dec, err := cbor.NewStreamDecoder(entries)
@@ -334,6 +341,9 @@ func decodeDijkstraBlockTransactions(
 			}
 			if entries[pos] == 0xff {
 				break
+			}
+			if idx >= maxDijkstraBlockTransactions {
+				return nil, dijkstraBlockTransactionCountError(idx + 1)
 			}
 		}
 		start, length, err := dec.Skip()
@@ -363,6 +373,14 @@ func decodeDijkstraBlockTransactions(
 		txs = append(txs, *tx)
 	}
 	return txs, nil
+}
+
+func dijkstraBlockTransactionCountError(count int) error {
+	return fmt.Errorf(
+		"decode Dijkstra transactions: count %d exceeds %d",
+		count,
+		maxDijkstraBlockTransactions,
+	)
 }
 
 func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {

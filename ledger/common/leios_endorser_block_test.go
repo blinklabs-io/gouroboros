@@ -458,18 +458,22 @@ func leiosEndorserBlockWire(count int) []byte {
 
 func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 	t.Parallel()
+	// Most 35-byte references that fit the 600000-byte ceiling.
+	const maxByBytes = 17142
 	block, err := NewLeiosEndorserBlockFromCbor(
-		leiosEndorserBlockWire(LeiosMaxTxsPerEndorserBlock),
+		leiosEndorserBlockWire(maxByBytes),
 	)
 	require.NoError(t, err)
-	require.Len(t, block.TransactionReferences, LeiosMaxTxsPerEndorserBlock)
+	require.Len(t, block.TransactionReferences, maxByBytes)
 
 	_, err = NewLeiosEndorserBlockFromCbor(
-		leiosEndorserBlockWire(LeiosMaxTxsPerEndorserBlock + 1),
+		leiosEndorserBlockWire(maxByBytes + 1),
 	)
 	require.ErrorContains(t, err, "exceeds 600000")
 
-	refs := make([]LeiosTransactionReference, LeiosMaxTxsPerEndorserBlock+1)
+	// The CDDL bounds the map at 65535 entries; the byte ceiling above is what
+	// binds on the wire, so the count bound shows on the encode side.
+	refs := make([]LeiosTransactionReference, maxByBytes+1)
 	for i := range refs {
 		hash := make([]byte, Blake2b256Size)
 		binary.BigEndian.PutUint32(hash[len(hash)-4:], uint32(i)) // #nosec G115
@@ -479,5 +483,9 @@ func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 		}
 	}
 	_, err = LeiosEndorserBlock{TransactionReferences: refs}.MarshalCBOR()
-	require.ErrorContains(t, err, "not in [1, 17142]")
+	require.NoError(t, err)
+
+	refs = append(refs, make([]LeiosTransactionReference, 65536-len(refs))...)
+	_, err = LeiosEndorserBlock{TransactionReferences: refs}.MarshalCBOR()
+	require.ErrorContains(t, err, "not in [1, 65535]")
 }
