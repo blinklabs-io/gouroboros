@@ -74,6 +74,8 @@ type leaderEligibilityState struct {
 	sigma         big.Int
 	c             big.Int
 	x             big.Int
+	firstLower    big.Int
+	firstUpper    big.Int
 	unconditional bool
 }
 
@@ -194,6 +196,17 @@ func prepareLeaderEligibility(
 	// Negating before the floor multiplication changes raw boundary decisions.
 	e34Mul(&state.x, &state.sigma, &state.c)
 	state.x.Neg(&state.x)
+	// The first comparator step depends only on x. Its exact E34 error
+	// interval can be shared by every slot decision for this predicate.
+	var nextErr, acc, errorBound big.Int
+	nextErr.Mul(&state.x, &state.x)
+	nextErr.Quo(&nextErr, e34Scale)
+	nextErr.Rsh(&nextErr, 1)
+	acc.Add(e34Scale, &state.x)
+	errorBound.Mul(&nextErr, big.NewInt(3))
+	errorBound.Abs(&errorBound)
+	state.firstLower.Sub(&acc, &errorBound)
+	state.firstUpper.Add(&acc, &errorBound)
 	return state, nil
 }
 
@@ -226,6 +239,12 @@ func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 	denominator.Sub(&e.state.maximum, v)
 	if denominator.Sign() != 0 {
 		q.Quo(&q, &denominator)
+	}
+	if q.Cmp(&e.state.firstUpper) >= 0 {
+		return false, nil
+	}
+	if q.Cmp(&e.state.firstLower) < 0 {
+		return true, nil
 	}
 	classification, _, _, err := e34Compare(&q, &e.state.x)
 	if err != nil {
