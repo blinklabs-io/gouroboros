@@ -35,12 +35,14 @@ type ShelleyLeiosCommitteeQuery struct {
 	simpleQueryBase
 }
 
-// LeiosCommitteeSeat is one seat of a Leios voting committee: its weight and
-// the BLS verification key that votes for it. VKey is nil while the seat has
-// no key (the ledger's SNothing).
+// LeiosCommitteeSeat is one seat of a Leios voting committee: its weight, the
+// BLS verification key that votes for it, and the pool the seat belongs to.
+// VKey is nil while the seat has no key (the ledger's SNothing). The reference
+// node may fill PoolId with 28 zero bytes when it has no pool for the seat.
 type LeiosCommitteeSeat struct {
 	Weight *big.Rat
 	VKey   []byte
+	PoolId lcommon.PoolKeyHash
 }
 
 // LeiosCommitteeResult is the GetLeiosCommittee reply, the ledger's
@@ -164,13 +166,13 @@ func decodeLeiosCommittee(data []byte) ([]LeiosCommitteeSeat, error) {
 
 func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 	var seat LeiosCommitteeSeat
-	fields, err := decodeBoundedArray(data, 2, "Leios committee seat")
+	fields, err := decodeBoundedArray(data, 3, "Leios committee seat")
 	if err != nil {
 		return seat, err
 	}
-	if len(fields) != 2 {
+	if len(fields) != 3 {
 		return seat, fmt.Errorf(
-			"expected [weight, key], got %d fields",
+			"expected [weight, key, pool id], got %d fields",
 			len(fields),
 		)
 	}
@@ -211,6 +213,14 @@ func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 			"key holds %d items, expected 0 or 1",
 			len(maybeKey),
 		)
+	}
+	var poolId []byte
+	if _, err := cbor.Decode([]byte(fields[2]), &poolId); err != nil {
+		return seat, fmt.Errorf("pool id: %w", err)
+	}
+	seat.PoolId, err = lcommon.NewBlake2b224Checked(poolId)
+	if err != nil {
+		return seat, fmt.Errorf("pool id: %w", err)
 	}
 	return seat, nil
 }
@@ -259,7 +269,11 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cbor.Encode([]cbor.RawMessage{weight, keyEncoded})
+	poolId, err := cbor.Encode(seat.PoolId.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("pool id: %w", err)
+	}
+	return cbor.Encode([]cbor.RawMessage{weight, keyEncoded, poolId})
 }
 
 func isLeiosVerificationKeySize(size int) bool {
