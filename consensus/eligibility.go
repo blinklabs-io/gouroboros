@@ -20,8 +20,8 @@ import (
 	"math/big"
 	"math/bits"
 
-	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/pqcrypto"
+	"golang.org/x/crypto/blake2b"
 )
 
 // ConsensusMode represents the consensus protocol variant.
@@ -75,6 +75,8 @@ type leaderEligibilityState struct {
 	sigma         big.Int
 	c             big.Int
 	x             big.Int
+	firstLower    big.Int
+	firstUpper    big.Int
 	unconditional bool
 }
 
@@ -195,6 +197,17 @@ func prepareLeaderEligibility(
 	// Negating before the floor multiplication changes raw boundary decisions.
 	e34Mul(&state.x, &state.sigma, &state.c)
 	state.x.Neg(&state.x)
+	// The first comparator step depends only on x. Its exact E34 error
+	// interval can be shared by every slot decision for this predicate.
+	var nextErr, acc, errorBound big.Int
+	nextErr.Mul(&state.x, &state.x)
+	nextErr.Quo(&nextErr, e34Scale)
+	nextErr.Rsh(&nextErr, 1)
+	acc.Add(e34Scale, &state.x)
+	errorBound.Mul(&nextErr, big.NewInt(3))
+	errorBound.Abs(&errorBound)
+	state.firstLower.Sub(&acc, &errorBound)
+	state.firstUpper.Add(&acc, &errorBound)
 	return state, nil
 }
 
@@ -228,6 +241,12 @@ func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 	if denominator.Sign() != 0 {
 		q.Quo(&q, &denominator)
 	}
+	if q.Cmp(&e.state.firstUpper) >= 0 {
+		return false, nil
+	}
+	if q.Cmp(&e.state.firstLower) < 0 {
+		return true, nil
+	}
 	classification, _, _, err := e34Compare(&q, &e.state.x)
 	if err != nil {
 		return false, err
@@ -249,7 +268,8 @@ func (e *LeaderEligibility) CheckVRFOutput(output []byte) (bool, error) {
 	}
 	var natural big.Int
 	if e.state.mode == ConsensusModeCPraos {
-		natural.SetBytes(VrfLeaderValue(output))
+		leaderValue := vrfLeaderValueHash(output)
+		natural.SetBytes(leaderValue[:])
 	} else {
 		natural.SetBytes(output)
 	}
@@ -286,20 +306,22 @@ func (e *LeaderEligibility) CheckLaVOutput(output []byte) (bool, error) {
 //
 // The result is 32 bytes (256 bits).
 func VrfLeaderValue(vrfOutput []byte) []byte {
-	// Use fixed-size buffer to avoid allocation (VRF output is 64 bytes)
+	hash := vrfLeaderValueHash(vrfOutput)
+	return hash[:]
+}
+
+func vrfLeaderValueHash(vrfOutput []byte) [32]byte {
 	var buf [65]byte // 1 + 64 for VRF output
 	buf[0] = 0x4C    // "L" prefix for domain separation
 	if len(vrfOutput) <= 64 {
 		copy(buf[1:], vrfOutput)
-		hash := common.Blake2b256Hash(buf[:1+len(vrfOutput)])
-		return hash.Bytes()
+		return blake2b.Sum256(buf[:1+len(vrfOutput)])
 	}
-	// Fallback for larger inputs (not expected in normal operation)
+	// The public helper also accepts inputs beyond the 64-byte VRF output.
 	data := make([]byte, 1+len(vrfOutput))
 	data[0] = 0x4C
 	copy(data[1:], vrfOutput)
-	hash := common.Blake2b256Hash(data)
-	return hash.Bytes()
+	return blake2b.Sum256(data)
 }
 
 // VRFOutputToInt interprets output as an unsigned big-endian integer.
