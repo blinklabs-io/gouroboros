@@ -153,6 +153,11 @@ func TestDecodeRawMapMatchesDecodeLedgerMap(t *testing.T) {
 					cbor.IsDuplicateMapKeyError(wantErr),
 					cbor.IsDuplicateMapKeyError(gotErr),
 				)
+				require.Equal(
+					t,
+					cbor.IsDuplicateMapKeyError(wantErr),
+					cbor.IsDuplicateMapKeyError(viewErr),
+				)
 				return
 			}
 			require.NoError(t, gotErr)
@@ -170,10 +175,12 @@ func TestDecodeRawMapViewBorrowsValues(t *testing.T) {
 	data := []byte{0xa1, 0x01, 0x43, 0x11, 0x22, 0x33}
 	fields, _, err := cbor.DecodeRawMapView[uint](data)
 	require.NoError(t, err)
-	require.Equal(t, []byte{0x43, 0x11, 0x22, 0x33}, []byte(fields[1]))
-	require.Equal(t, 4, cap(fields[1]))
+	value, ok := fields[1]
+	require.True(t, ok)
+	require.Equal(t, []byte{0x43, 0x11, 0x22, 0x33}, []byte(value))
+	require.Equal(t, 4, cap(value))
 	data[4] = 0xaa
-	require.Equal(t, byte(0xaa), fields[1][2])
+	require.Equal(t, byte(0xaa), value[2])
 }
 
 // Not t.Parallel: testing.AllocsPerRun measures process-wide allocation.

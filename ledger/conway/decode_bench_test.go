@@ -38,7 +38,8 @@ func BenchmarkConwayTransactionDecode(b *testing.B) {
 			1: []any{[]any{address, uint64(2_000_000)}},
 			2: uint64(170_000),
 		},
-		map[uint]any{}, true, nil,
+		map[uint]any{},
+		true, nil,
 	})
 	if err != nil {
 		b.Fatal(err)
