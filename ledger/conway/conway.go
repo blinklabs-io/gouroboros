@@ -742,7 +742,7 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	if hasRemovedField {
 		return ConwayTransactionBodyFieldError{FieldKey: 6}
 	}
-	fields, _, err := cbor.DecodeRawMap[uint64](cborData)
+	fields, _, err := cbor.DecodeRawMapView[uint64](cborData)
 	if err != nil {
 		return err
 	}
