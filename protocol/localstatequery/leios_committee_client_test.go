@@ -68,8 +68,16 @@ func TestGetLeiosCommittee(t *testing.T) {
 			require.Equal(t, result.Current[0].VKey, result.Next[0].VKey)
 			require.Zero(t, big.NewRat(1, 4).Cmp(result.Next[1].Weight))
 			require.Nil(t, result.Next[1].VKey)
-			require.Equal(t, lcommon.PoolKeyHash(bytes.Repeat([]byte{1}, 28)), result.Current[0].PoolId)
-			require.Equal(t, lcommon.PoolKeyHash(bytes.Repeat([]byte{2}, 28)), result.Current[1].PoolId)
+			require.Equal(
+				t,
+				lcommon.PoolKeyHash(bytes.Repeat([]byte{1}, 28)),
+				result.Current[0].PoolId,
+			)
+			require.Equal(
+				t,
+				lcommon.PoolKeyHash(bytes.Repeat([]byte{2}, 28)),
+				result.Current[1].PoolId,
+			)
 			require.Equal(t, result.Current[0].PoolId, result.Next[0].PoolId)
 			require.Equal(t, result.Current[1].PoolId, result.Next[1].PoolId)
 		},
