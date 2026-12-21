@@ -471,9 +471,40 @@ func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 	)
 	require.ErrorContains(t, err, "exceeds 600000")
 
-	// The CDDL bounds the map at 65535 entries; the byte ceiling above is what
-	// binds on the wire, so the count bound shows on the encode side.
-	refs := make([]LeiosTransactionReference, maxByBytes+1)
+	// A locally built block must obey the same byte ceiling the decoder
+	// enforces, so it never encodes to bytes the decoder refuses.
+	refs := leiosTestReferences(maxByBytes)
+	local := LeiosEndorserBlock{TransactionReferences: refs}
+	require.NoError(t, local.Validate())
+	encoded, err := local.MarshalCBOR()
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded), pcommon.MaxLeiosEndorserBlockSize)
+	decoded, err := NewLeiosEndorserBlockFromCbor(encoded)
+	require.NoError(t, err)
+	require.Equal(t, refs, decoded.TransactionReferences)
+	require.Equal(t, local.Hash(), decoded.Hash())
+
+	over := LeiosEndorserBlock{
+		TransactionReferences: leiosTestReferences(maxByBytes + 1),
+	}
+	require.ErrorContains(t, over.Validate(), "exceeds 600000")
+	_, err = over.MarshalCBOR()
+	require.ErrorContains(t, err, "exceeds 600000")
+	require.Equal(t, Blake2b256{}, over.Hash())
+
+	// The count bound applies on its own once the size check is passed over.
+	tooMany := LeiosEndorserBlock{
+		TransactionReferences: append(
+			leiosTestReferences(maxByBytes+1),
+			make([]LeiosTransactionReference, 65536-maxByBytes-1)...,
+		),
+	}
+	_, err = tooMany.MarshalCBOR()
+	require.ErrorContains(t, err, "not in [1, 65535]")
+}
+
+func leiosTestReferences(count int) []LeiosTransactionReference {
+	refs := make([]LeiosTransactionReference, count)
 	for i := range refs {
 		hash := make([]byte, Blake2b256Size)
 		binary.BigEndian.PutUint32(hash[len(hash)-4:], uint32(i)) // #nosec G115
@@ -482,10 +513,5 @@ func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 			TransactionSize: 1,
 		}
 	}
-	_, err = LeiosEndorserBlock{TransactionReferences: refs}.MarshalCBOR()
-	require.NoError(t, err)
-
-	refs = append(refs, make([]LeiosTransactionReference, 65536-len(refs))...)
-	_, err = LeiosEndorserBlock{TransactionReferences: refs}.MarshalCBOR()
-	require.ErrorContains(t, err, "not in [1, 65535]")
+	return refs
 }

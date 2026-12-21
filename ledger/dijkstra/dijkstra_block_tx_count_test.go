@@ -85,3 +85,26 @@ func TestDijkstraBlockBodyRejectsOversizedTransactionList(t *testing.T) {
 	err := b.UnmarshalCBOR(body)
 	require.ErrorContains(t, err, "exceeds 65535")
 }
+
+// The encoder must not emit a block body the decoder refuses.
+func TestDijkstraBlockBodyMarshalTransactionCountBound(t *testing.T) {
+	t.Parallel()
+	const limit = 65535
+	txp, err := newDijkstraBlockTransactionFromCbor(minimalBlockTransaction)
+	require.NoError(t, err)
+	tx := *txp
+
+	body := DijkstraBlockBody{Transactions: make([]DijkstraTransaction, limit)}
+	for i := range body.Transactions {
+		body.Transactions[i] = tx
+	}
+	encoded, err := body.MarshalCBOR()
+	require.NoError(t, err)
+	var decoded DijkstraBlockBody
+	require.NoError(t, decoded.UnmarshalCBOR(encoded))
+	require.Len(t, decoded.Transactions, limit)
+
+	body.Transactions = append(body.Transactions, tx)
+	_, err = body.MarshalCBOR()
+	require.ErrorContains(t, err, "exceeds 65535")
+}

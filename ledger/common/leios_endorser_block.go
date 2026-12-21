@@ -26,9 +26,9 @@ import (
 
 // LeiosMaxTxsPerEndorserBlock is the most transaction references an
 // endorser block may carry: the CDDL bound on eb_references
-// (`{1*65535 hash32 => uint .size 4}`). The reference bounds the encoded
+// (`{1*65535 hash32 => uint .size 4}`). The reference also bounds the encoded
 // block by bytes (see pcommon.MaxLeiosEndorserBlockSize), which is what
-// limits the count on the wire today.
+// limits the count in practice; Validate and MarshalCBOR enforce both.
 const LeiosMaxTxsPerEndorserBlock = 65535
 
 const (
@@ -140,7 +140,37 @@ func validateLeiosTransactionReferences(
 		}
 		seen[ref.TransactionHash] = struct{}{}
 	}
+	// The decoder rejects any encoding past the byte ceiling, so a block
+	// that encodes larger is one no peer can read back.
+	if size := leiosEncodedReferencesSize(refs); size > pcommon.MaxLeiosEndorserBlockSize {
+		return leiosEncodedSizeError(size)
+	}
 	return nil
+}
+
+// leiosEncodedReferencesSize is the length of the canonical encoding of refs,
+// computed without building it.
+func leiosEncodedReferencesSize(refs []LeiosTransactionReference) int {
+	size := len(encodeCborMapHeader(uint64(len(refs))))
+	for _, ref := range refs {
+		// Two-byte byte-string head and the hash, then the size's head.
+		size += 2 + Blake2b256Size +
+			len(
+				encodeCborTypeHeader(
+					cborTypeUnsignedInt,
+					uint64(ref.TransactionSize),
+				),
+			)
+	}
+	return size
+}
+
+func leiosEncodedSizeError(size int) error {
+	return fmt.Errorf(
+		"leios endorser block of %d bytes exceeds %d",
+		size,
+		pcommon.MaxLeiosEndorserBlockSize,
+	)
 }
 
 func encodeLeiosTransactionReferences(
@@ -169,11 +199,7 @@ func decodeLeiosTransactionReferences(
 	// reference count, so wide CBOR heads can exceed the ceiling well under
 	// LeiosMaxTxsPerEndorserBlock references.
 	if len(raw) > pcommon.MaxLeiosEndorserBlockSize {
-		return nil, fmt.Errorf(
-			"leios endorser block of %d bytes exceeds %d",
-			len(raw),
-			pcommon.MaxLeiosEndorserBlockSize,
-		)
+		return nil, leiosEncodedSizeError(len(raw))
 	}
 	dec, err := cbor.NewStreamDecoder(raw)
 	if err != nil {

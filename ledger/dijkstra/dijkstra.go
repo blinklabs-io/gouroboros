@@ -433,6 +433,13 @@ func (b DijkstraBlockBody) MarshalCBOR() ([]byte, error) {
 	if b.PerasCertificate != nil {
 		perasField = b.PerasCertificate
 	}
+	if len(txs) > maxDijkstraBlockTransactions {
+		return nil, fmt.Errorf(
+			"encode Dijkstra transactions: count %d exceeds %d",
+			len(txs),
+			maxDijkstraBlockTransactions,
+		)
+	}
 	rawTxs := make([]cbor.RawMessage, len(txs))
 	invalid := make(map[uint]struct{}, len(b.InvalidTransactions))
 	for _, idx := range b.InvalidTransactions {
