@@ -91,6 +91,15 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 			feature: "account balance intervals",
 		},
 		{
+			name: "starting account balance intervals",
+			body: DijkstraTransactionBody{
+				TxStartingBalanceIntervals: DijkstraAccountBalanceIntervals{
+					account: &DijkstraAccountBalanceInterval{},
+				},
+			},
+			feature: "starting account balance intervals",
+		},
+		{
 			name: "required top-level guards",
 			body: DijkstraTransactionBody{
 				TxRequiredTopLevelGuards: DijkstraRequiredTopLevelGuards{
@@ -127,13 +136,6 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 			"key-hash guard only": {
 				TxGuards: &DijkstraGuards{
 					Credentials: []common.Credential{keyGuard},
-				},
-			},
-			// cardano-ledger's V1-V3 guard inspects only the account balance
-			// intervals, not the starting intervals.
-			"starting balance intervals only": {
-				TxStartingBalanceIntervals: DijkstraAccountBalanceIntervals{
-					account: &DijkstraAccountBalanceInterval{},
 				},
 			},
 		} {
