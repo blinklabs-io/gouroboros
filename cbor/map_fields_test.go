@@ -137,6 +137,14 @@ func TestDecodeRawMapMatchesDecodeLedgerMap(t *testing.T) {
 		"d9d9f7f6",                 // tagged null
 		"d9d9f7a2400001000100",     // tagged map with a bad key
 		"a101a0",                   // nested map value
+		"a101d9d9f7f6",             // self-described null value
+		"a101d9d9f7a0",             // self-described map value
+		"a101d9d9f7d9d9f7a0",       // repeated self-described value tag
+		"a101d9d9f7d90102800000",   // self-described set value, trailing bytes
+		"a101d9d9f7d9010280",       // self-described set value
+		"a101c1d9d9f7a0",           // other tag before self-described tag
+		"a101d9d9f7c11a00000001",   // self-described other tag
+		"bf01d9d9f7f6ff",           // indefinite map, tagged value
 	} {
 		t.Run(input, func(t *testing.T) {
 			data, err := hex.DecodeString(input)

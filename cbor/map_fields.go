@@ -45,7 +45,8 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return DecodeMapIncremental[K, RawMessage](data, nil)
 }
 
-// DecodeRawMapView is like DecodeRawMap, but values reference data directly.
+// DecodeRawMapView is like DecodeRawMap, but values reference data directly,
+// with any leading self-described CBOR tags removed as DecodeRawMap does.
 // The caller must keep data immutable while using the returned map.
 func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return decodeMapIncremental[K, RawMessage](data, nil, true)
@@ -138,6 +139,12 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 			pos = n - len(rest)
+			// The copying decode drops leading self-described tags from a
+			// RawMessage, so a borrowed value must as well.
+			for pos-start >= 3 && data[start] == 0xd9 &&
+				data[start+1] == 0xd9 && data[start+2] == 0xf7 {
+				start += 3
+			}
 			value = any(RawMessage(data[start:pos:pos])).(V)
 		} else {
 			// RawMessage decodes by appending to its receiver, so a value
