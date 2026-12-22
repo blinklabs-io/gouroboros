@@ -139,11 +139,15 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 			pos = n - len(rest)
-			// The copying decode drops leading self-described tags from a
-			// RawMessage, so a borrowed value must as well.
-			for pos-start >= 3 && data[start] == 0xd9 &&
-				data[start+1] == 0xd9 && data[start+2] == 0xf7 {
-				start += 3
+			// The copying decode drops every leading self-described tag
+			// from a RawMessage, whatever width its head is written in, so
+			// a borrowed value must as well. The item decoded above, so each
+			// head read here is complete.
+			for start < pos && data[start]>>5 == CborTypeTag>>5 {
+				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
+					break
+				}
+				start += tagHeadSize(data[start])
 			}
 			value = any(RawMessage(data[start:pos:pos])).(V)
 		} else {
@@ -161,6 +165,17 @@ func decodeMapIncremental[K comparable, V any](
 		fields[key] = value
 	}
 	return fields, n, nil
+}
+
+// selfDescribedTag is the CBOR tag number the decoder strips before a value.
+const selfDescribedTag = 55799
+
+// tagHeadSize returns the size of the tag head that begins with first.
+func tagHeadSize(first byte) int {
+	if info := first & 0x1f; info >= 24 {
+		return 1 + 1<<(info-24)
+	}
+	return 1
 }
 
 // ValidateMapFields checks required integer keys and rejects explicitly empty

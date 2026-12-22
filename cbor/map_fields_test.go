@@ -112,39 +112,52 @@ func TestValidateMapFieldsRejectsBadKeysWithoutSizingMap(t *testing.T) {
 
 func TestDecodeRawMapMatchesDecodeLedgerMap(t *testing.T) {
 	for _, input := range []string{
-		"a0",                       // empty map
-		"f6",                       // null
-		"80",                       // not a map
-		"a2010002820102",           // definite map
-		"bf010002820102ff",         // indefinite map
-		"a1010000",                 // trailing byte after the map
-		"bb0000000000000001010000", // 64-bit pair count
-		"a1c1010000",               // tagged key
-		"a201000100",               // duplicate key
-		"bf01000100ff",             // duplicate key, indefinite map
-		"a20100180100",             // duplicate key, non-minimal head
-		"a2200001000100",           // negative key
-		"bf0100",                   // indefinite map without break
-		"b9000101",                 // fewer pairs than declared
-		"a2014161024162",           // equal-length byte string values
-		"d9d9f7a10100",             // self-described CBOR tag
-		"d9d9f7d9d9f7a10100",       // repeated self-described CBOR tag
-		"d81ea10100",               // tag 30 around a map
-		"d90102a10100",             // tag 258 around a map
-		"d90103a10100",             // tag 259 around a map
-		"c1a10100",                 // tag 1 around a map
-		"c0a10100",                 // tag 0 around a map
-		"d9d9f7f6",                 // tagged null
-		"d9d9f7a2400001000100",     // tagged map with a bad key
-		"a101a0",                   // nested map value
-		"a101d9d9f7f6",             // self-described null value
-		"a101d9d9f7a0",             // self-described map value
-		"a101d9d9f7d9d9f7a0",       // repeated self-described value tag
-		"a101d9d9f7d90102800000",   // self-described set value, trailing bytes
-		"a101d9d9f7d9010280",       // self-described set value
-		"a101c1d9d9f7a0",           // other tag before self-described tag
-		"a101d9d9f7c11a00000001",   // self-described other tag
-		"bf01d9d9f7f6ff",           // indefinite map, tagged value
+		"a0",                             // empty map
+		"f6",                             // null
+		"80",                             // not a map
+		"a2010002820102",                 // definite map
+		"bf010002820102ff",               // indefinite map
+		"a1010000",                       // trailing byte after the map
+		"bb0000000000000001010000",       // 64-bit pair count
+		"a1c1010000",                     // tagged key
+		"a201000100",                     // duplicate key
+		"bf01000100ff",                   // duplicate key, indefinite map
+		"a20100180100",                   // duplicate key, non-minimal head
+		"a2200001000100",                 // negative key
+		"bf0100",                         // indefinite map without break
+		"b9000101",                       // fewer pairs than declared
+		"a2014161024162",                 // equal-length byte string values
+		"d9d9f7a10100",                   // self-described CBOR tag
+		"d9d9f7d9d9f7a10100",             // repeated self-described CBOR tag
+		"d81ea10100",                     // tag 30 around a map
+		"d90102a10100",                   // tag 258 around a map
+		"d90103a10100",                   // tag 259 around a map
+		"c1a10100",                       // tag 1 around a map
+		"c0a10100",                       // tag 0 around a map
+		"d9d9f7f6",                       // tagged null
+		"d9d9f7a2400001000100",           // tagged map with a bad key
+		"a101a0",                         // nested map value
+		"a101d9d9f7f6",                   // self-described null value
+		"a101d9d9f7a0",                   // self-described map value
+		"a101d9d9f7d9d9f7a0",             // repeated self-described value tag
+		"a101d9d9f7d90102800000",         // self-described set value, trailing bytes
+		"a101d9d9f7d9010280",             // self-described set value
+		"a101c1d9d9f7a0",                 // other tag before self-described tag
+		"a101d9d9f7c11a00000001",         // self-described other tag
+		"bf01d9d9f7f6ff",                 // indefinite map, tagged value
+		"a101da0000d9f7f6",               // 4-byte-argument self-described null value
+		"a101db000000000000d9f7f6",       // 8-byte-argument self-described null value
+		"a101da0000d9f7a0",               // 4-byte-argument self-described map value
+		"a101db000000000000d9f7d9010280", // 8-byte-argument self-described set value
+		"a101da0000d9f7db000000000000d9f7d9d9f7f6", // mixed-width repeated self-described tags
+		"a101d9d9f7da0000d9f7c1a0",                 // self-described tags, then another tag
+		"a101da0000d9f8a0",                         // tag next to the self-described number
+		"a101da0000d9f7",                           // self-described tag without content
+		"a101da0000d9",                             // truncated tag head
+		"a101dc00",                                 // reserved tag head
+		"a101df00",                                 // indefinite tag head
+		"da0000d9f7a10100",                         // 4-byte-argument tag around the map
+		"db000000000000d9f7a10100",                 // 8-byte-argument tag around the map
 	} {
 		t.Run(input, func(t *testing.T) {
 			data, err := hex.DecodeString(input)

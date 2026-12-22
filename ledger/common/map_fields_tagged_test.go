@@ -45,6 +45,32 @@ func TestValidateMapFieldsSelfDescribedValues(t *testing.T) {
 		"tagged non-empty collection": {
 			input: "a102d9d9f78100",
 		},
+		"4-byte tagged null required field": {
+			input:    "a101da0000d9f7f6",
+			required: []uint{1},
+			wantErr:  "required CBOR map field 1 must not be null",
+		},
+		"8-byte tagged null required field": {
+			input:    "a101db000000000000d9f7f6",
+			required: []uint{1},
+			wantErr:  "required CBOR map field 1 must not be null",
+		},
+		"mixed-width tagged undefined required field": {
+			input:    "a101da0000d9f7db000000000000d9f7d9d9f7f7",
+			required: []uint{1},
+			wantErr:  "required CBOR map field 1 must not be undefined",
+		},
+		"4-byte tagged empty collection": {
+			input:   "a102da0000d9f780",
+			wantErr: "CBOR map field 2 must not be empty",
+		},
+		"8-byte tagged non-empty collection": {
+			input: "a102db000000000000d9f78100",
+		},
+		"4-byte tagged zero positive field": {
+			input:   "a103da0000d9f700",
+			wantErr: "CBOR map field 3 must be positive",
+		},
 		"tagged zero positive field": {
 			input:   "a103d9d9f700",
 			wantErr: "CBOR map field 3 must be positive",
