@@ -103,9 +103,16 @@ func ValidateNonNegativeBoundedRatCBORForVersion(raw []byte, version uint) error
 	if tagged.Number != cbor.CborTagRational {
 		return fmt.Errorf("expected CBOR rational tag, got %d", tagged.Number)
 	}
-	if count, _, indefinite := cbor.ArrayInfo(
-		cbor.SkipTags(tagged.Content),
-	); !indefinite && count >= 0 && count != 2 {
+	content := cbor.SkipTags(tagged.Content)
+	count, _, indefinite := cbor.ArrayInfo(content)
+	if indefinite {
+		var err error
+		count, err = cbor.ListLength(content)
+		if err != nil {
+			return err
+		}
+	}
+	if count >= 0 && count != 2 {
 		return errors.New("expected rational numerator and denominator")
 	}
 	var components [2]cbor.RawMessage
