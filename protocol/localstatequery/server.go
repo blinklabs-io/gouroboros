@@ -351,6 +351,13 @@ func (s *Server) handleQuery(msg protocol.Message) error {
 			)
 		}
 	}
+	if queryType, ok := topLevelQueryType(msgQuery.Query); ok &&
+		!topLevelQuerySupported(queryType, s.version) {
+		return fmt.Errorf("%s: %w", ProtocolName, unsupportedQueryError(
+			fmt.Sprintf("top-level query %d", queryType),
+			s.version,
+		))
+	}
 	if queryType, ok := shelleyLeafQueryType(msgQuery.Query); ok &&
 		!shelleyQuerySupported(queryType, s.version) {
 		return fmt.Errorf("%s: %w", ProtocolName, unsupportedQueryError(

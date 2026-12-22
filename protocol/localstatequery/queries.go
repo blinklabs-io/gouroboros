@@ -34,6 +34,9 @@ const (
 	QueryTypeSystemStart  = 1
 	QueryTypeChainBlockNo = 2
 	QueryTypeChainPoint   = 3
+	// QueryTypeDebugLedgerConfig asks for the node's hard-fork ledger
+	// configuration. Only node-to-client version 20 and later carry it.
+	QueryTypeDebugLedgerConfig = 4
 
 	// Block query sub-types
 	QueryTypeShelley  = 0
@@ -147,10 +150,11 @@ func (q *QueryWrapper) UnmarshalCBOR(data []byte) error {
 		data,
 		"",
 		map[int]any{
-			QueryTypeBlock:        &BlockQuery{},
-			QueryTypeSystemStart:  &SystemStartQuery{},
-			QueryTypeChainBlockNo: &ChainBlockNoQuery{},
-			QueryTypeChainPoint:   &ChainPointQuery{},
+			QueryTypeBlock:             &BlockQuery{},
+			QueryTypeSystemStart:       &SystemStartQuery{},
+			QueryTypeChainBlockNo:      &ChainBlockNoQuery{},
+			QueryTypeChainPoint:        &ChainPointQuery{},
+			QueryTypeDebugLedgerConfig: &DebugLedgerConfigQuery{},
 		},
 	)
 	if err != nil {
@@ -898,6 +902,14 @@ type ChainBlockNoQuery struct {
 }
 
 type ChainPointQuery struct {
+	simpleQueryBase
+}
+
+// DebugLedgerConfigQuery is the top-level DebugLedgerConfig query. Its
+// result is the node's hard-fork ledger configuration, whose encoding
+// depends on the node's ledger implementation, so this package carries it
+// as raw CBOR.
+type DebugLedgerConfigQuery struct {
 	simpleQueryBase
 }
 
