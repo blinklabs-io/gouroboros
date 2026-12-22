@@ -92,6 +92,46 @@ func TestProveAndVerify(t *testing.T) {
 	}
 }
 
+func TestPreparedProverMatchesStandaloneProof(t *testing.T) {
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	defer prover.Destroy()
+	inputs := [][]byte{
+		nil,
+		[]byte("test input message"),
+		bytes.Repeat([]byte{0x42}, 256),
+	}
+	for _, alpha := range inputs {
+		wantProof, wantOutput, err := Prove(testSeed, alpha)
+		require.NoError(t, err)
+		proof, output, err := prover.Prove(alpha)
+		require.NoError(t, err)
+		require.Equal(t, wantProof, proof)
+		require.Equal(t, wantOutput, output)
+		verified, err := VerifyAndHash(prover.PublicKey(), proof, alpha)
+		require.NoError(t, err)
+		require.Equal(t, output, verified)
+	}
+}
+
+func TestPreparedProverDestroyPreservesSignerBehavior(t *testing.T) {
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	publicKey := prover.PublicKey()
+	publicKey[0] ^= 0xff
+	require.NotEqual(t, publicKey, prover.PublicKey())
+	prover.Destroy()
+	for _, v := range prover.secretKey {
+		require.Zero(t, v)
+	}
+	proof, output, err := prover.Prove([]byte("after destroy"))
+	require.NoError(t, err)
+	wantProof, wantOutput, err := Prove(make([]byte, SeedSize), []byte("after destroy"))
+	require.NoError(t, err)
+	require.Equal(t, wantProof, proof)
+	require.Equal(t, wantOutput, output)
+}
+
 func TestVerify(t *testing.T) {
 	pk, sk, err := KeyGen(testSeed)
 	if err != nil {
