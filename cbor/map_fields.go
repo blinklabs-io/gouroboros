@@ -163,7 +163,7 @@ func ValidateMapFields(
 	requiredKeys []uint64,
 	nonEmptyKeys []uint64,
 ) error {
-	fields, _, err := DecodeRawMap[uint64](data)
+	fields, _, err := DecodeRawMapView[uint64](data)
 	if err != nil {
 		return fmt.Errorf("decode CBOR integer-keyed map: %w", err)
 	}

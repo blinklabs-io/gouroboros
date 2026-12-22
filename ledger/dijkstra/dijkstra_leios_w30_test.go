@@ -73,7 +73,7 @@ func TestDijkstraLeiosW30PoolKeyGoldenTransaction(t *testing.T) {
 	require.True(t, bytes.Equal(txCbor, encoded))
 }
 
-func stripLegacyAccountBalanceIntervals(t *testing.T, txCbor []byte) []byte {
+func stripLegacyAccountBalanceIntervals(t testing.TB, txCbor []byte) []byte {
 	t.Helper()
 	var txParts []cbor.RawMessage
 	_, err := cbor.Decode(txCbor, &txParts)
