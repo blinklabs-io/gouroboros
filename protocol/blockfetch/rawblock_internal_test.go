@@ -253,8 +253,10 @@ func dijkstraBlockWithBody(t *testing.T, txCount int, cert any) []byte {
 	tx := []byte{
 		0x84, 0xa3, 0x00, 0x80, 0x01, 0x80, 0x02, 0x00, 0xa0, 0xf6, 0xf5,
 	}
-	txs := []byte{0x9a, byte(txCount >> 24), byte(txCount >> 16),
-		byte(txCount >> 8), byte(txCount)}
+	txs := []byte{
+		0x9a, byte(txCount >> 24), byte(txCount >> 16),
+		byte(txCount >> 8), byte(txCount),
+	}
 	txs = append(txs, bytes.Repeat(tx, txCount)...)
 	certCbor, err := cbor.Encode(cert)
 	require.NoError(t, err)
