@@ -109,14 +109,14 @@ func TestStopFromCallbackDoesNotWaitForBusyMutex(t *testing.T) {
 		elapsed time.Duration
 	}
 	stopped := make(chan stopResult, 1)
-	serverCfg := NewConfig(
+	serverCfg := mustNewConfig(
 		WithFindIntersectFunc(func(
 			_ CallbackContext, points []pcommon.Point,
 		) (pcommon.Point, Tip, error) {
 			return points[0], Tip{BlockNumber: 9}, nil
 		}),
 	)
-	clientCfg := NewConfig(
+	clientCfg := mustNewConfig(
 		WithIntersectFoundFunc(func(
 			ctx CallbackContext, _ pcommon.Point, _ Tip,
 		) error {
@@ -152,7 +152,7 @@ func TestGetCurrentTipFromRollCallbackReturnsReplyTip(t *testing.T) {
 		err error
 	}
 	tipDone := make(chan tipResult, 1)
-	serverCfg := NewConfig(
+	serverCfg := mustNewConfig(
 		WithFindIntersectFunc(func(
 			_ CallbackContext, points []pcommon.Point,
 		) (pcommon.Point, Tip, error) {
@@ -168,7 +168,7 @@ func TestGetCurrentTipFromRollCallbackReturnsReplyTip(t *testing.T) {
 		}),
 	)
 	var client *Client
-	clientCfg := NewConfig(
+	clientCfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRollBackwardFunc(func(CallbackContext, pcommon.Point, Tip) error {
 			tip, err := client.GetCurrentTip()
@@ -196,7 +196,7 @@ func TestGetCurrentTipFromRollCallbackReturnsReplyTip(t *testing.T) {
 func TestStopReleasesGetCurrentTipWaitingForBusyMutexInCallback(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	tipErr := make(chan error, 1)
-	serverCfg := NewConfig(
+	serverCfg := mustNewConfig(
 		WithFindIntersectFunc(func(
 			_ CallbackContext, points []pcommon.Point,
 		) (pcommon.Point, Tip, error) {
@@ -204,7 +204,7 @@ func TestStopReleasesGetCurrentTipWaitingForBusyMutexInCallback(t *testing.T) {
 		}),
 	)
 	var client *Client
-	clientCfg := NewConfig(
+	clientCfg := mustNewConfig(
 		WithIntersectFoundFunc(func(CallbackContext, pcommon.Point, Tip) error {
 			entered <- struct{}{}
 			_, err := client.GetCurrentTip()
@@ -253,7 +253,7 @@ func TestGetAvailableBlockRangeReplyShapes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := 0
-			serverCfg := NewConfig(
+			serverCfg := mustNewConfig(
 				WithFindIntersectFunc(func(
 					_ CallbackContext, points []pcommon.Point,
 				) (pcommon.Point, Tip, error) {
@@ -269,7 +269,7 @@ func TestGetAvailableBlockRangeReplyShapes(t *testing.T) {
 					)
 				}),
 			)
-			clientCfg := NewConfig(WithPipelineLimit(3))
+			clientCfg := mustNewConfig(WithPipelineLimit(3))
 			clientCfg.SkipBlockValidation = true
 			client, clientErrors := newTipWorkerPair(t, serverCfg, clientCfg)
 

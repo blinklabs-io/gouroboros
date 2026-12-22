@@ -30,7 +30,7 @@ import (
 func TestServerAnswersRequestNextSentDuringRestart(t *testing.T) {
 	t.Parallel()
 	h := restartwindow.New(t, ProtocolId)
-	server := NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{
 			Muxer:  h.Server,
 			Logger: h.Logger("client done"),

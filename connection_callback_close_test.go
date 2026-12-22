@@ -185,7 +185,7 @@ func TestBlockFetchCallbackClosesConnection(t *testing.T) {
 func TestChainSyncCallbackClosesConnection(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	cc := newCallbackCloser()
-	cfg := chainsync.NewConfig()
+	cfg := mustChainSyncConfig()
 	cfg.FindIntersectFunc = func(
 		ctx chainsync.CallbackContext, _ []pcommon.Point,
 	) (pcommon.Point, chainsync.Tip, error) {
@@ -286,7 +286,7 @@ func TestLeiosFetchCallbackClosesConnection(t *testing.T) {
 func TestLeiosVotesCallbackClosesConnection(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	cc := newCallbackCloser()
-	cfg := leiosvotes.NewConfig()
+	cfg := mustLeiosVotesConfig()
 	cfg.RequestNextFunc = func(
 		ctx leiosvotes.CallbackContext, _ uint64,
 	) ([]leiosvotes.Vote, error) {
@@ -295,7 +295,7 @@ func TestLeiosVotesCallbackClosesConnection(t *testing.T) {
 	}
 	client, server := connectPair(t, nodeToNode(),
 		[]ouroboros.ConnectionOptionFunc{
-			ouroboros.WithLeiosVotesConfig(leiosvotes.NewConfig()),
+			ouroboros.WithLeiosVotesConfig(mustLeiosVotesConfig()),
 		},
 		[]ouroboros.ConnectionOptionFunc{ouroboros.WithLeiosVotesConfig(cfg)})
 	cc.conn.Store(server)

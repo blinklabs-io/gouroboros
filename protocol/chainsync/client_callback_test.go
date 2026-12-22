@@ -823,7 +823,7 @@ func TestPeerRollForwardRejectsTrustedDecodeOnlyPipeline(t *testing.T) {
 				},
 			}
 			require.ErrorIs(t, cfg.validate(), ErrPipelineValidationRequired)
-			require.Panics(t, func() { NewConfig(WithPipeline(p)) })
+			require.Panics(t, func() { mustNewConfig(WithPipeline(p)) })
 			client := NewClient(protocol.ProtocolOptions{
 				ConnectionId: testConnectionId(),
 				Mode:         protocol.ProtocolModeNodeToClient,

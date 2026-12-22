@@ -288,7 +288,7 @@ func syncCertRbOverPipe(
 	errs := make(chan error, 8)
 	var requests int
 	var requestsMu sync.Mutex
-	serverCfg := chainsync.NewConfig(
+	serverCfg := mustNewConfig(
 		chainsync.WithFindIntersectFunc(
 			func(
 				chainsync.CallbackContext,
@@ -319,7 +319,7 @@ func syncCertRbOverPipe(
 		),
 	)
 	received := make(chan any, 1)
-	clientCfg := chainsync.NewConfig(
+	clientCfg := mustNewConfig(
 		chainsync.WithPipelineLimit(1),
 		chainsync.WithRollBackwardFunc(
 			func(

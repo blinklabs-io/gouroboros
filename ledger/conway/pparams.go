@@ -397,12 +397,12 @@ func drepVotingThresholdsUtxorpcWith(
 	return &utxorpc.VotingThresholds{Thresholds: thresholds}, nil
 }
 
+// Update validates and applies a Conway protocol-parameter update. It is
+// equivalent to ApplyUpdate; on error the parameters are left unchanged.
 func (p *ConwayProtocolParameters) Update(
 	paramUpdate *ConwayProtocolParameterUpdate,
-) {
-	if err := p.ApplyUpdate(paramUpdate); err != nil {
-		panic(err)
-	}
+) error {
+	return p.ApplyUpdate(paramUpdate)
 }
 
 // ApplyUpdate validates and applies a Conway protocol-parameter update.
@@ -1009,7 +1009,41 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
+// ToPlutusData converts the update to PlutusData. An update whose cost models
+// cannot be represented (see ToPlutusDataChecked) is converted without its
+// cost-models entry. Use ToPlutusDataChecked to detect that case.
 func (u ConwayProtocolParameterUpdate) ToPlutusData() data.PlutusData {
+	var costModels data.PlutusData
+	if u.CostModels != nil {
+		if cm, err := common.CostModelsToPlutusData(u.CostModels); err == nil {
+			costModels = cm
+		}
+	}
+	return u.plutusData(costModels)
+}
+
+// ToPlutusDataChecked converts the update to PlutusData. It returns an error
+// if the cost models contain a language ID outside the Word8 domain.
+func (u ConwayProtocolParameterUpdate) ToPlutusDataChecked() (
+	data.PlutusData,
+	error,
+) {
+	var costModels data.PlutusData
+	if u.CostModels != nil {
+		cm, err := common.CostModelsToPlutusData(u.CostModels)
+		if err != nil {
+			return nil, err
+		}
+		costModels = cm
+	}
+	return u.plutusData(costModels), nil
+}
+
+// plutusData builds the update's PlutusData map. A non-nil costModels is
+// stored as entry 18.
+func (u ConwayProtocolParameterUpdate) plutusData(
+	costModels data.PlutusData,
+) data.PlutusData {
 	tmpPairs := make([][2]data.PlutusData, 0, 33)
 	push := func(idx int, pd data.PlutusData) {
 		tmpPairs = append(
@@ -1093,8 +1127,8 @@ func (u ConwayProtocolParameterUpdate) ToPlutusData() data.PlutusData {
 			data.NewInteger(new(big.Int).SetUint64(uint64(*u.AdaPerUtxoByte))),
 		)
 	}
-	if u.CostModels != nil {
-		push(18, common.CostModelsToPlutusData(u.CostModels))
+	if costModels != nil {
+		push(18, costModels)
 	}
 	if u.ExecutionCosts != nil {
 		push(19,

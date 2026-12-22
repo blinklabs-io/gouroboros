@@ -128,7 +128,7 @@ func NewClient(
 	cfg *Config,
 ) *Client {
 	if cfg == nil {
-		tmpCfg := NewConfig()
+		tmpCfg := defaultConfig()
 		cfg = &tmpCfg
 	}
 	// Apply defaults for zero values to handle Config{} created without NewConfig()

@@ -34,7 +34,7 @@ import (
 func TestServerMethodsDuringRestart(t *testing.T) {
 	t.Parallel()
 	h := restartwindow.New(t, leiosvotes.ProtocolId)
-	server := leiosvotes.NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{
 			Muxer:  h.Server,
 			Logger: h.Logger("client done"),

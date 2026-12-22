@@ -4008,3 +4008,16 @@ func TestDijkstraUpdate_CostModelsNotAliased(t *testing.T) {
 	src0[0] = -1
 	require.Equal(t, []int64{1, 2}, params.CostModels[0])
 }
+
+func TestDijkstraUpdateReturnsErrorOnInvalidCostModelLanguageID(t *testing.T) {
+	params := &DijkstraProtocolParameters{}
+	upd := &DijkstraProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	require.NotPanics(t, func() {
+		require.Error(t, params.Update(upd))
+	})
+	_, err := upd.ToPlutusDataChecked()
+	require.Error(t, err)
+	require.NotPanics(t, func() { _ = upd.ToPlutusData() })
+}

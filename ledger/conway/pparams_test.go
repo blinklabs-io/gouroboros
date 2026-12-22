@@ -575,11 +575,9 @@ func TestConwayProtocolParameterUpdateCostModelLanguageIDDomain(t *testing.T) {
 		})
 	}
 	var params conway.ConwayProtocolParameters
-	require.Panics(t, func() {
-		params.Update(&conway.ConwayProtocolParameterUpdate{
-			CostModels: map[uint][]int64{256: {1}},
-		})
-	})
+	require.Error(t, params.Update(&conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}))
 }
 
 func TestConwayProtocolParameterUpdateRejectsUnknownTags(t *testing.T) {
@@ -2224,4 +2222,37 @@ func TestConwayUpdateFromGenesis_PlutusV3CostModelNotAliased(t *testing.T) {
 
 	v3[1] = -1
 	assert.Equal(t, int64(2), live[1])
+}
+
+func TestConwayUpdateReturnsErrorOnInvalidCostModelLanguageID(t *testing.T) {
+	base := &conway.ConwayProtocolParameters{
+		CostModels: map[uint][]int64{2: {1, 2, 3}},
+	}
+	upd := &conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	require.NotPanics(t, func() {
+		require.Error(t, base.Update(upd))
+	})
+	assert.Equal(t, map[uint][]int64{2: {1, 2, 3}}, base.CostModels)
+}
+
+func TestConwayUpdateToPlutusDataInvalidCostModelLanguageID(t *testing.T) {
+	minFeeA := uint(7)
+	upd := conway.ConwayProtocolParameterUpdate{
+		MinFeeA:    &minFeeA,
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	_, err := upd.ToPlutusDataChecked()
+	require.Error(t, err)
+	// The unchecked form must not panic and drops only the cost models.
+	require.NotPanics(t, func() {
+		require.NotNil(t, upd.ToPlutusData())
+	})
+	assert.NotNil(t, upd.CostModels, "receiver must not be mutated")
+
+	upd.CostModels = map[uint][]int64{2: {1}}
+	pd, err := upd.ToPlutusDataChecked()
+	require.NoError(t, err)
+	assert.Equal(t, upd.ToPlutusData(), pd)
 }

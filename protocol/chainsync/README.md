@@ -139,7 +139,8 @@ and keep the full window.
 ## Configuration Options
 
 ```go
-chainsync.NewConfig(
+// NewConfig returns an error if an option value is out of range
+cfg, err := chainsync.NewConfig(
     chainsync.WithRollBackwardFunc(rollBackwardCallback),
     chainsync.WithRollForwardFunc(rollForwardCallback),
     chainsync.WithRollForwardRawFunc(rollForwardRawCallback),
