@@ -160,6 +160,7 @@ client.Release()
 - **GetStakePoolState**: State of the registered stake pools, with the delegators of each pool on request. Requires node-to-client version 24
 - **GetLeiosCommittee**: Leios voting committees for the current and next epoch. Requires node-to-client version 24
 - **GetOpCertCounters**: On-chain operational-certificate counters (pool cold-key hash → highest accepted opcert issue number), the counter a synced node enforces
+- **GetDebugLedgerConfig**: The node's hard-fork ledger configuration, as raw CBOR (top-level query 4). Requires node-to-client version 20
 - **DebugChainDepState**: Full consensus chain-dependent state (opcert counters, last slot, and the evolving, candidate, epoch, previous epoch and lab nonces); supports the Praos (Babbage+), TPraos (Shelley–Alonzo) and Praos2 (Leios) serialisations
 
 ## Notes

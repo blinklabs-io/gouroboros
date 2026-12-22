@@ -323,6 +323,33 @@ func (c *Client) GetChainPoint() (*pcommon.Point, error) {
 	return &result, nil
 }
 
+// GetDebugLedgerConfig returns the node's hard-fork ledger configuration
+// as the raw CBOR of the DebugLedgerConfig reply. It returns
+// ErrQueryUnsupportedVersion, without sending anything, on a node-to-client
+// protocol version before 20.
+func (c *Client) GetDebugLedgerConfig() (cbor.RawMessage, error) {
+	c.Protocol.Logger().
+		Debug("calling GetDebugLedgerConfig()",
+			"component", "network",
+			"protocol", ProtocolName,
+			"role", "client",
+			"connection_id", c.callbackContext.ConnectionId.String(),
+		)
+	if !topLevelQuerySupported(QueryTypeDebugLedgerConfig, c.version) {
+		return nil, unsupportedQueryError("DebugLedgerConfig", c.version)
+	}
+	c.busyMutex.Lock()
+	defer c.endCall()
+	query := buildQuery(
+		QueryTypeDebugLedgerConfig,
+	)
+	var result cbor.RawMessage
+	if err := c.runQuery(query, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // GetEraHistory returns the era history
 func (c *Client) GetEraHistory() ([]EraHistoryResult, error) {
 	c.Protocol.Logger().
