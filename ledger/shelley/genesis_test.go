@@ -455,7 +455,7 @@ func genesisWithStakingPool(
 	pool map[string]any,
 ) (shelley.ShelleyGenesis, error) {
 	t.Helper()
-	var config map[string]any
+	config := map[string]any{}
 	require.NoError(t, json.Unmarshal([]byte(shelleyGenesisConfig), &config))
 	staking, ok := config["staking"].(map[string]any)
 	if !ok {
