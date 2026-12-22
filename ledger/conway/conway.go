@@ -622,12 +622,14 @@ func (s *ConwayTransactionInputSet) UnmarshalCBOR(data []byte) error {
 	// This is mostly needed so we can remember whether it was Set-wrapped for CBOR encoding
 	var tmpTag cbor.RawTag
 	s.useSet = false
-	if _, err := cbor.Decode(data, &tmpTag); err == nil {
-		if tmpTag.Number != cbor.CborTagSet {
-			return errors.New("unexpected tag type")
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != cbor.CborTypeArray {
+		if _, err := cbor.Decode(data, &tmpTag); err == nil {
+			if tmpTag.Number != cbor.CborTagSet {
+				return errors.New("unexpected tag type")
+			}
+			data = []byte(tmpTag.Content)
+			s.useSet = true
 		}
-		data = []byte(tmpTag.Content)
-		s.useSet = true
 	}
 	var tmpData []shelley.ShelleyTransactionInput
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
