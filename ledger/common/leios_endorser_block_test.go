@@ -515,3 +515,49 @@ func leiosTestReferences(count int) []LeiosTransactionReference {
 	}
 	return refs
 }
+
+// leiosIndefiniteWireWithWideSizes builds an indefinite-length endorser block
+// of count 35-byte references whose first wide references carry a four-byte
+// size argument. The canonical encoding is a definite map head (three bytes
+// here) and wide sizes in their shortest form, so it differs in length from
+// the received bytes.
+func leiosIndefiniteWireWithWideSizes(count, wide int, pad bool) []byte {
+	wire := []byte{cborIndefiniteMapHead}
+	for i, ref := range leiosTestReferences(count) {
+		wire = append(wire, 0x58, 0x20)
+		wire = append(wire, ref.TransactionHash.Bytes()...)
+		switch {
+		case i < wide:
+			wire = append(wire, 0x1a, 0, 0x01, 0x11, 0x70) // 70000
+		case pad && i == count-1:
+			wire = append(wire, 0x18, 0x01) // non-shortest head
+		default:
+			wire = append(wire, 0x01)
+		}
+	}
+	return append(wire, cborBreakByte)
+}
+
+// The ceiling bounds the bytes received, not their canonical re-encoding: an
+// indefinite map head is shorter than the canonical one, so a received block
+// at exactly the ceiling must stay accepted by decode and Validate.
+func TestLeiosEndorserBlockBoundsReceivedBytesNotCanonical(t *testing.T) {
+	t.Parallel()
+	const count = 17142
+	wire := leiosIndefiniteWireWithWideSizes(count, 7, false)
+	require.Len(t, wire, pcommon.MaxLeiosEndorserBlockSize)
+
+	block, err := NewLeiosEndorserBlockFromCbor(wire)
+	require.NoError(t, err)
+	require.Len(t, block.TransactionReferences, count)
+	require.NoError(t, block.Validate())
+	// Without received bytes the same references encode canonically to one
+	// byte over the ceiling.
+	local := LeiosEndorserBlock{TransactionReferences: block.TransactionReferences}
+	require.ErrorContains(t, local.Validate(), "exceeds 600000")
+
+	over := leiosIndefiniteWireWithWideSizes(count, 7, true)
+	require.Len(t, over, pcommon.MaxLeiosEndorserBlockSize+1)
+	_, err = NewLeiosEndorserBlockFromCbor(over)
+	require.ErrorContains(t, err, "exceeds 600000")
+}

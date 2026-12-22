@@ -28,7 +28,8 @@ import (
 // endorser block may carry: the CDDL bound on eb_references
 // (`{1*65535 hash32 => uint .size 4}`). The reference also bounds the encoded
 // block by bytes (see pcommon.MaxLeiosEndorserBlockSize), which is what
-// limits the count in practice; Validate and MarshalCBOR enforce both.
+// limits the count in practice; Validate and MarshalCBOR enforce both, the
+// byte bound on the received bytes when the block has them.
 const LeiosMaxTxsPerEndorserBlock = 65535
 
 const (
@@ -72,7 +73,7 @@ func (b LeiosEndorserBlock) MarshalCBOR() ([]byte, error) {
 	if raw := b.Cbor(); len(raw) > 0 {
 		return raw, nil
 	}
-	if err := validateLeiosTransactionReferences(b.TransactionReferences); err != nil {
+	if err := validateLeiosLocalReferences(b.TransactionReferences); err != nil {
 		return nil, err
 	}
 	return encodeLeiosTransactionReferences(b.TransactionReferences)
@@ -88,7 +89,7 @@ func (b LeiosEndorserBlock) Hash() Blake2b256 {
 	if raw := b.Cbor(); len(raw) > 0 {
 		return Blake2b256Hash(raw)
 	}
-	if err := validateLeiosTransactionReferences(b.TransactionReferences); err != nil {
+	if err := validateLeiosLocalReferences(b.TransactionReferences); err != nil {
 		return Blake2b256{}
 	}
 	raw, err := encodeLeiosTransactionReferences(b.TransactionReferences)
@@ -98,8 +99,18 @@ func (b LeiosEndorserBlock) Hash() Blake2b256 {
 	return Blake2b256Hash(raw)
 }
 
+// Validate checks the reference set and the byte ceiling. A block that
+// carries received bytes is bounded by those bytes, since the reference bounds
+// what was sent and an indefinite-length map is shorter than its canonical
+// form. A block with no received bytes is bounded by its canonical encoding.
 func (b LeiosEndorserBlock) Validate() error {
-	return validateLeiosTransactionReferences(b.TransactionReferences)
+	if raw := b.Cbor(); len(raw) > 0 {
+		if len(raw) > pcommon.MaxLeiosEndorserBlockSize {
+			return leiosEncodedSizeError(len(raw))
+		}
+		return validateLeiosTransactionReferences(b.TransactionReferences)
+	}
+	return validateLeiosLocalReferences(b.TransactionReferences)
 }
 
 func NewLeiosEndorserBlockFromCbor(
@@ -140,8 +151,17 @@ func validateLeiosTransactionReferences(
 		}
 		seen[ref.TransactionHash] = struct{}{}
 	}
-	// The decoder rejects any encoding past the byte ceiling, so a block
-	// that encodes larger is one no peer can read back.
+	return nil
+}
+
+// validateLeiosLocalReferences additionally bounds the canonical encoding of
+// refs for a block with no received bytes. The decoder rejects any encoding
+// past the byte ceiling, so a block that encodes larger is one no peer can
+// read back.
+func validateLeiosLocalReferences(refs []LeiosTransactionReference) error {
+	if err := validateLeiosTransactionReferences(refs); err != nil {
+		return err
+	}
 	if size := leiosEncodedReferencesSize(refs); size > pcommon.MaxLeiosEndorserBlockSize {
 		return leiosEncodedSizeError(size)
 	}
