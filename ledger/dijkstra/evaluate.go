@@ -41,7 +41,9 @@ type PlutusRedeemerEvaluation struct {
 // returned as a PlutusScriptLevelFailedError naming the failing level and
 // wrapping a conway.PlutusScriptFailedError that carries the messages traced
 // before it; the results of the scripts that succeeded before it are returned
-// with it. Evaluation stops at the first failure.
+// with it. Evaluation stops running scripts at the first failure, but every
+// level's script contexts are still built, so a context error at any level
+// takes precedence over a script failure.
 //
 // It applies the structural checks and runs the scripts exactly as
 // UtxoValidatePlutusScripts does, except that the declared units and the
@@ -86,13 +88,22 @@ func evaluateDijkstraPlutusLevels(
 	budget *common.ExUnits,
 ) ([]PlutusRedeemerEvaluation, error) {
 	var ret []PlutusRedeemerEvaluation
+	// The first script failure is held back so that every later level still
+	// builds its script contexts: the reference ledger translates every
+	// context before running any script, so a later translation error takes
+	// precedence over an earlier execution failure.
+	var firstFailure error
 	for _, level := range levels {
+		levelBudget := budget
+		if firstFailure != nil {
+			levelBudget = &common.ExUnits{}
+		}
 		used, err := evaluateDijkstraPlutusLevel(
 			level,
 			available,
 			ls,
 			pp,
-			budget,
+			levelBudget,
 		)
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
@@ -117,11 +128,11 @@ func evaluateDijkstraPlutusLevels(
 				})
 			}
 		}
-		if err != nil {
-			return ret, err
+		if err != nil && firstFailure == nil {
+			firstFailure = err
 		}
 	}
-	return ret, nil
+	return ret, firstFailure
 }
 
 // evaluateDijkstraPlutusLevel runs one level's Plutus redeemers: V1-V3
@@ -153,8 +164,17 @@ func evaluateDijkstraPlutusLevel(
 		pp,
 		budget,
 	)
+	// A script failure is held while the guard and V4 contexts are built, so
+	// a context error there takes precedence over it. The scripts that follow
+	// are given no budget: their contexts are still built, but they fail on
+	// their first step instead of running.
+	var failure error
 	if err != nil {
-		return used, err
+		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+			return used, err
+		}
+		failure = err
+		budget = &common.ExUnits{}
 	}
 	if level.subTxIndex == nil {
 		guards, err := validateGuardingPlutusScripts(
@@ -167,7 +187,12 @@ func evaluateDijkstraPlutusLevel(
 		)
 		maps.Copy(used, guards)
 		if err != nil {
-			return used, err
+			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+				return used, err
+			}
+			if failure == nil {
+				failure = err
+			}
 		}
 	}
 	v4, err := validateDijkstraPlutusV4Scripts(
@@ -178,5 +203,13 @@ func evaluateDijkstraPlutusLevel(
 		budget,
 	)
 	maps.Copy(used, v4)
-	return used, err
+	if err != nil {
+		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+			return used, err
+		}
+		if failure == nil {
+			failure = err
+		}
+	}
+	return used, failure
 }
