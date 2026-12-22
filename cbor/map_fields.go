@@ -45,6 +45,12 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return DecodeMapIncremental[K, RawMessage](data, nil)
 }
 
+// DecodeRawMapView is like DecodeRawMap, but values reference data directly.
+// The caller must keep data immutable while using the returned map.
+func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
+	return decodeMapIncremental[K, RawMessage](data, nil, true)
+}
+
 // DecodeMapIncremental decodes the CBOR map at the start of data into a Go map
 // with DecodeRawMap's rules, decoding each value as V. It calls checkKey, when
 // not nil, with every key as it decodes and stops with its error, so a caller
@@ -55,6 +61,14 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 func DecodeMapIncremental[K comparable, V any](
 	data []byte,
 	checkKey func(K) error,
+) (map[K]V, int, error) {
+	return decodeMapIncremental[K, V](data, checkKey, false)
+}
+
+func decodeMapIncremental[K comparable, V any](
+	data []byte,
+	checkKey func(K) error,
+	borrowRaw bool,
 ) (map[K]V, int, error) {
 	content := SkipTags(data)
 	tagsSize := len(data) - len(content)
@@ -118,13 +132,22 @@ func DecodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 		}
-		// RawMessage decodes by appending to its receiver, so a value must
-		// start zeroed to avoid sharing the previous value's backing array.
-		value = zeroValue
-		if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
-			return nil, 0, err
+		if borrowRaw {
+			start := pos
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &item); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
+			value = any(RawMessage(data[start:pos:pos])).(V)
+		} else {
+			// RawMessage decodes by appending to its receiver, so a value
+			// must start zeroed to avoid sharing the previous backing array.
+			value = zeroValue
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
 		}
-		pos = n - len(rest)
 		if _, found := fields[key]; found {
 			return nil, 0, &_cbor.DupMapKeyError{Key: key, Index: i}
 		}

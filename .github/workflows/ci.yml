@@ -43,7 +43,7 @@ jobs:
   publish:
     needs: [go-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-library-release.yml@d90d0eef9c2d00ecac430e1b184ac2993ac768fb
+    uses: blinklabs-io/shared-actions/.github/workflows/reuseable-go-library-release.yml@a9b733b6fa031ab612bcc7de128e976dddfd37cf
     permissions:
       attestations: write
       contents: write
