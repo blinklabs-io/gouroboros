@@ -447,6 +447,114 @@ func TestGenesisExtraConfigPoolBlsKeyEncodings(t *testing.T) {
 	}
 }
 
+// genesisWithStakingPool returns the test genesis with pool as its only
+// staking.pools entry.
+func genesisWithStakingPool(
+	t *testing.T,
+	poolID string,
+	pool map[string]any,
+) (shelley.ShelleyGenesis, error) {
+	t.Helper()
+	var config map[string]any
+	require.NoError(t, json.Unmarshal([]byte(shelleyGenesisConfig), &config))
+	staking, ok := config["staking"].(map[string]any)
+	if !ok {
+		staking = map[string]any{"stake": map[string]any{}}
+		config["staking"] = staking
+	}
+	staking["pools"] = map[string]any{poolID: pool}
+	data, err := json.Marshal(config)
+	require.NoError(t, err)
+	return shelley.NewShelleyGenesisFromReader(strings.NewReader(string(data)))
+}
+
+func TestGenesisStakingPoolBlsKey(t *testing.T) {
+	const (
+		poolID = "0aedc455785463235311c990f68742c9043cd79af09ab31c2ba5e195"
+		vrf    = "eb53a17fbad9b7ea0bcf1e1ea89355305600d593b426dfc3084a924d8877d47e"
+		reward = "6079cde665c2035b8d9ac8929307bdd7f20a51e678e9d4a5e39ace3a"
+	)
+	stakingPool := func(blsKey map[string]any) map[string]any {
+		return map[string]any{
+			"cost": 340000000, "margin": 0.0, "pledge": 0,
+			"publicKey": poolID, "vrf": vrf,
+			"rewardAccount": map[string]any{
+				"credential": map[string]any{"key hash": reward},
+				"network":    "Mainnet",
+			},
+			"blsKey": blsKey,
+		}
+	}
+	for _, test := range []struct {
+		name      string
+		keySize   int
+		proofSize int
+	}{
+		{
+			name:      "current uncompressed",
+			keySize:   common.LeiosBlsPublicKeySize,
+			proofSize: common.LeiosBlsPossessionProofSize,
+		},
+		{
+			name:      "prototype compressed",
+			keySize:   common.LeiosBlsCompressedPublicKeySize,
+			proofSize: common.LeiosBlsCompressedPossessionProofSize,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			publicKey := bytes.Repeat([]byte{0x41}, test.keySize)
+			proof := bytes.Repeat([]byte{0x42}, test.proofSize)
+			genesis, err := genesisWithStakingPool(
+				t,
+				poolID,
+				stakingPool(map[string]any{
+					"blsPubKey":          hex.EncodeToString(publicKey),
+					"blsPossessionProof": hex.EncodeToString(proof),
+				}),
+			)
+			require.NoError(t, err)
+			pools, _, err := genesis.InitialPools()
+			require.NoError(t, err)
+			require.NotNil(t, pools[poolID].LeiosKey)
+			require.Equal(t, publicKey, pools[poolID].LeiosKey.PublicKey)
+			require.Equal(
+				t,
+				proof,
+				pools[poolID].LeiosKey.PossessionProof,
+			)
+		})
+	}
+
+	t.Run("mismatched encodings", func(t *testing.T) {
+		_, err := genesisWithStakingPool(
+			t,
+			poolID,
+			stakingPool(map[string]any{
+				"blsPubKey": hex.EncodeToString(
+					bytes.Repeat([]byte{0x41}, common.LeiosBlsPublicKeySize),
+				),
+				"blsPossessionProof": hex.EncodeToString(bytes.Repeat(
+					[]byte{0x42},
+					common.LeiosBlsCompressedPossessionProofSize,
+				)),
+			}),
+		)
+		require.Error(t, err)
+	})
+
+	t.Run("invalid hex", func(t *testing.T) {
+		_, err := genesisWithStakingPool(
+			t,
+			poolID,
+			stakingPool(map[string]any{
+				"blsPubKey":          "zz",
+				"blsPossessionProof": "zz",
+			}),
+		)
+		require.Error(t, err)
+	})
+}
+
 func TestGenesisExtraConfigPoolFieldValidation(t *testing.T) {
 	const (
 		poolID = "0aedc455785463235311c990f68742c9043cd79af09ab31c2ba5e195"
