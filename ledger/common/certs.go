@@ -1609,6 +1609,32 @@ func parsePoolMarginJSONInteger(
 	return value, nil
 }
 
+// genesisPoolBlsKey is the blsKey object of a Shelley genesis staking.pools
+// entry.
+type genesisPoolBlsKey struct {
+	PublicKey       string `json:"blsPubKey"`
+	PossessionProof string `json:"blsPossessionProof"`
+}
+
+func (k *genesisPoolBlsKey) leiosKey() (*LeiosKey, error) {
+	publicKey, err := hex.DecodeString(k.PublicKey)
+	if err != nil {
+		return nil, fmt.Errorf("decode genesis pool blsKey public key: %w", err)
+	}
+	possessionProof, err := hex.DecodeString(k.PossessionProof)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"decode genesis pool blsKey possession proof: %w",
+			err,
+		)
+	}
+	key := &LeiosKey{PublicKey: publicKey, PossessionProof: possessionProof}
+	if _, err := DijkstraBlsKeyEncodingOf(*key); err != nil {
+		return nil, fmt.Errorf("genesis pool blsKey: %w", err)
+	}
+	return key, nil
+}
+
 func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 	type tempPool struct {
 		Operator      string          `json:"operator"`
@@ -1631,6 +1657,9 @@ func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 		Vrf       string        `json:"vrf"`
 		Owners    []string      `json:"owners"`
 		Metadata  *PoolMetadata `json:"metadata,omitempty"`
+		// Genesis staking.pools carries a pool's Leios BLS key as blsKey,
+		// with hex blsPubKey and blsPossessionProof fields.
+		BlsKey *genesisPoolBlsKey `json:"blsKey,omitempty"`
 	}
 
 	var tmp tempPool
@@ -1661,6 +1690,13 @@ func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 	p.Pledge = tmp.Pledge
 	p.Cost = tmp.Cost
 	p.LeiosKey = tmp.LeiosKey
+	if p.LeiosKey == nil && tmp.BlsKey != nil {
+		leiosKey, err := tmp.BlsKey.leiosKey()
+		if err != nil {
+			return err
+		}
+		p.LeiosKey = leiosKey
+	}
 	p.Relays = tmp.Relays
 	p.PoolMetadata = poolMetadata
 	p.DecodeStoreCbor.SetCbor(nil)
