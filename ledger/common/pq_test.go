@@ -16,6 +16,7 @@ package common_test
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -91,6 +92,46 @@ func TestPQWitnessesGateOnIgnoresClassicalPreverification(t *testing.T) {
 	signatures := common.PreverifySignatures(tx)
 	require.Error(t, pqSignatureRule(tx, nil, signatures))
 	require.NoError(t, pqSignatureRule(tx, pqOn, signatures))
+}
+
+// A result recorded by PreverifyPQSignatures decides the outcome with the gate
+// on, so a transaction validated again is not verified again. A classical
+// result never stands in for a post-quantum one, nor the reverse.
+func TestPQWitnessesGateOnReusesPQPreverification(t *testing.T) {
+	t.Parallel()
+	recorded := errors.New("recorded outcome")
+	tx, _ := newPQSignedConwayTx(t, pqcrypto.AlgMLDSA44)
+	require.ErrorIs(t, pqSignatureRule(
+		tx, pqOn, common.PreverifiedSignaturesWithError(tx, recorded, true),
+	), recorded)
+	require.NoError(t, pqSignatureRule(
+		tx, pqOn, common.PreverifiedSignaturesWithError(tx, recorded, false),
+	))
+	classical := newSignedConwayTx(t, vkeyWitness, 1, true)
+	require.NoError(t, pqSignatureRule(
+		classical, nil, common.PreverifiedSignaturesWithError(classical, recorded, true),
+	))
+}
+
+func TestPreverifyPQSignaturesMatchesInlineVerification(t *testing.T) {
+	t.Parallel()
+	tx, _ := newPQSignedConwayTx(t, pqcrypto.AlgFNDSA512)
+	require.True(t, common.PreverifyPQSignatures(tx).PostQuantum())
+	require.False(t, common.PreverifySignatures(tx).PostQuantum())
+	require.NoError(t, pqSignatureRule(tx, pqOn, common.PreverifyPQSignatures(tx)))
+	sig := tx.WitnessSet.VkeyWitnesses.Items()[0].Signature
+	sig[len(sig)-1] ^= 0xff
+	require.ErrorContains(
+		t,
+		pqSignatureRule(tx, pqOn, common.PreverifyPQSignatures(tx)),
+		"invalid vkey signature",
+	)
+	legacy := newSignedConwayTx(t, vkeyWitness, 1, true)
+	require.ErrorIs(
+		t,
+		pqSignatureRule(legacy, pqOn, common.PreverifyPQSignatures(legacy)),
+		pqcrypto.ErrLegacyRejected,
+	)
 }
 
 func TestPQWitnessesGateOnRejectsClassical(t *testing.T) {

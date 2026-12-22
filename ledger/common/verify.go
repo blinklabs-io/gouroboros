@@ -224,10 +224,13 @@ func ValidateBootstrapWitnesses(tx Transaction) error {
 // PreverifiedSignatures is the outcome of verifying one transaction's vkey and
 // bootstrap witness signatures ahead of validation. It is bound to the
 // transaction body and its signature witnesses. Validation verifies inline if
-// either changes after preverification.
+// either changes after preverification, or if the result was verified under
+// the other witness rules: classical (PreverifySignatures) or post-quantum
+// (PreverifyPQSignatures).
 type PreverifiedSignatures struct {
 	binding [32]byte
 	err     error
+	pq      bool
 }
 
 func signatureBinding(tx Transaction) [32]byte {
@@ -277,6 +280,25 @@ func PreverifySignatures(tx Transaction) *PreverifiedSignatures {
 	}
 }
 
+// PostQuantum reports whether the result was verified under the post-quantum
+// witness rules of PreverifyPQSignatures rather than the classical rules of
+// PreverifySignatures. A nil result reports false.
+func (p *PreverifiedSignatures) PostQuantum() bool {
+	return p != nil && p.pq
+}
+
+// PreverifyPQSignatures verifies tx's witnesses under the post-quantum rules
+// of ValidatePQWitnesses, without consulting ledger state. It is safe to call
+// concurrently for different transactions. Validation uses the result only on
+// a network that has enabled post-quantum cryptography.
+func PreverifyPQSignatures(tx Transaction) *PreverifiedSignatures {
+	return &PreverifiedSignatures{
+		binding: signatureBinding(tx),
+		err:     ValidatePQWitnesses(tx),
+		pq:      true,
+	}
+}
+
 // UtxoValidateSignatures verifies vkey and bootstrap signatures present in the transaction.
 // Parameters slot and pp are unused but included for interface compatibility with UtxoValidationRuleFunc.
 // When ls carries a matching PreverifiedSignatures result for tx (see
@@ -292,8 +314,11 @@ func UtxoValidateSignatures(
 	pp ProtocolParameters,
 ) error {
 	if PQConfigOf(ls).Active() {
-		// Preverified results are classical; verify inline.
-		if err := ValidatePQWitnesses(tx); err != nil {
+		if signatures := preverifiedFor(tx, ls, true); signatures != nil {
+			if signatures.err != nil {
+				return signatures.err
+			}
+		} else if err := ValidatePQWitnesses(tx); err != nil {
 			return err
 		}
 		return ValidateInputVKeyWitnesses(tx, ls)
@@ -302,12 +327,9 @@ func UtxoValidateSignatures(
 		return err
 	}
 	_, byron := tx.(ByronVKeyWitnessVerifier)
-	if cached, ok := ls.(*cachedLedgerState); ok &&
-		!byron &&
-		cached.signatures != nil &&
-		cached.signatures.binding == signatureBinding(tx) {
-		if cached.signatures.err != nil {
-			return cached.signatures.err
+	if cached := preverifiedFor(tx, ls, false); !byron && cached != nil {
+		if cached.err != nil {
+			return cached.err
 		}
 	} else {
 		if err := ValidateVKeyWitnesses(tx); err != nil {
@@ -321,4 +343,20 @@ func UtxoValidateSignatures(
 		return err
 	}
 	return nil
+}
+
+// preverifiedFor returns the result carried by ls for tx when it was verified
+// under the witness rules pq selects and is still bound to tx's body and
+// witnesses, and nil otherwise.
+func preverifiedFor(
+	tx Transaction,
+	ls LedgerState,
+	pq bool,
+) *PreverifiedSignatures {
+	cached, ok := ls.(*cachedLedgerState)
+	if !ok || cached.signatures == nil || cached.signatures.pq != pq ||
+		cached.signatures.binding != signatureBinding(tx) {
+		return nil
+	}
+	return cached.signatures
 }
