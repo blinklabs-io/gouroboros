@@ -129,17 +129,7 @@ func (b Blake2b256) Bech32(prefix string) string {
 
 // Blake2b256Hash generates a Blake2b-256 hash from the provided data
 func Blake2b256Hash(data []byte) Blake2b256 {
-	tmpHash, err := blake2b.New(Blake2b256Size, nil)
-	if err != nil {
-		panic(
-			fmt.Sprintf(
-				"unexpected error generating empty blake2b hash: %s",
-				err,
-			),
-		)
-	}
-	tmpHash.Write(data)
-	return Blake2b256(tmpHash.Sum(nil))
+	return Blake2b256(blake2b.Sum256(data))
 }
 
 type Blake2b224 [Blake2b224Size]byte
