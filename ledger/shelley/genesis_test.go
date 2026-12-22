@@ -542,16 +542,64 @@ func TestGenesisStakingPoolBlsKey(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("invalid hex", func(t *testing.T) {
+	validPublicKey := hex.EncodeToString(
+		bytes.Repeat([]byte{0x41}, common.LeiosBlsPublicKeySize),
+	)
+	validProof := hex.EncodeToString(
+		bytes.Repeat([]byte{0x42}, common.LeiosBlsPossessionProofSize),
+	)
+
+	t.Run("invalid public key hex", func(t *testing.T) {
 		_, err := genesisWithStakingPool(
 			t,
 			poolID,
 			stakingPool(map[string]any{
 				"blsPubKey":          "zz",
+				"blsPossessionProof": validProof,
+			}),
+		)
+		require.ErrorContains(t, err, "public key")
+	})
+
+	t.Run("invalid possession proof hex", func(t *testing.T) {
+		_, err := genesisWithStakingPool(
+			t,
+			poolID,
+			stakingPool(map[string]any{
+				"blsPubKey":          validPublicKey,
 				"blsPossessionProof": "zz",
 			}),
 		)
-		require.Error(t, err)
+		require.ErrorContains(t, err, "possession proof")
+	})
+
+	t.Run("explicit leiosKey takes precedence", func(t *testing.T) {
+		explicit := common.LeiosKey{
+			PublicKey: bytes.Repeat(
+				[]byte{0x51},
+				common.LeiosBlsPublicKeySize,
+			),
+			PossessionProof: bytes.Repeat(
+				[]byte{0x52},
+				common.LeiosBlsPossessionProofSize,
+			),
+		}
+		pool := stakingPool(map[string]any{
+			"blsPubKey":          "zz",
+			"blsPossessionProof": "zz",
+		})
+		pool["leiosKey"] = explicit
+		genesis, err := genesisWithStakingPool(t, poolID, pool)
+		require.NoError(t, err)
+		pools, _, err := genesis.InitialPools()
+		require.NoError(t, err)
+		require.NotNil(t, pools[poolID].LeiosKey)
+		require.Equal(t, explicit.PublicKey, pools[poolID].LeiosKey.PublicKey)
+		require.Equal(
+			t,
+			explicit.PossessionProof,
+			pools[poolID].LeiosKey.PossessionProof,
+		)
 	})
 }
 
