@@ -156,10 +156,63 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	if tmpDenom.Sign() == 0 {
 		return errors.New("invalid cbor.Rat: denominator cannot be zero")
 	}
-	// Create new big.Rat with num/denom set to big.Int values above
+	reducedNum, reducedDenom, err := reduceRatComponents(tmpNum, tmpDenom)
+	if err != nil {
+		return err
+	}
+	// The components are coprime, so SetFrac has no reduction left to do.
 	r.Rat = new(big.Rat)
-	r.SetFrac(tmpNum, tmpDenom)
+	r.SetFrac(reducedNum, reducedDenom)
 	return nil
+}
+
+// maxRatReducedBits is the widest numerator or denominator a rational may
+// have once reduced. It leaves wide room over the exact ratio of any float64,
+// whose denominator needs at most 1074 bits, and over the 64-bit quantities
+// Cardano rationals are built from.
+const maxRatReducedBits = 4096
+
+// maxRatEuclidSteps bounds the Euclidean algorithm run on untrusted
+// components. Euclid on (g*p, g*q) takes the steps it takes on (p, q), and k
+// steps imply min(p, q) >= F(k+1), so a reduced form of at most
+// maxRatReducedBits bits needs fewer than 5903 of them.
+const maxRatEuclidSteps = 5904
+
+// reduceRatComponents returns n/d in lowest terms. The components are
+// untrusted and unbounded, and big.Rat.SetFrac reduces them with a cost that
+// grows faster than their size. Here the Euclidean algorithm is step limited
+// and every division has a quotient of at most maxRatReducedBits bits, so the
+// cost stays linear in the operand length. A rational whose reduced form is
+// wider than maxRatReducedBits is rejected.
+func reduceRatComponents(n, d *big.Int) (*big.Int, *big.Int, error) {
+	errTooWide := fmt.Errorf(
+		"invalid cbor.Rat: reduced numerator or denominator exceeds %d bits",
+		maxRatReducedBits,
+	)
+	if n.Sign() == 0 {
+		return new(big.Int), big.NewInt(1), nil
+	}
+	a := new(big.Int).Abs(n)
+	b := new(big.Int).Abs(d)
+	rem := new(big.Int)
+	for steps := 0; b.Sign() != 0; steps++ {
+		// A quotient of maxRatReducedBits bits or more puts a reduced
+		// component past the limit, and a wide quotient makes the division
+		// superlinear.
+		if steps == maxRatEuclidSteps ||
+			a.BitLen() > b.BitLen()+maxRatReducedBits {
+			return nil, nil, errTooWide
+		}
+		rem.Rem(a, b)
+		a, b, rem = b, rem, a
+	}
+	// a is now the greatest common divisor.
+	num := new(big.Int).Quo(n, a)
+	den := new(big.Int).Quo(d, a)
+	if num.BitLen() > maxRatReducedBits || den.BitLen() > maxRatReducedBits {
+		return nil, nil, errTooWide
+	}
+	return num, den, nil
 }
 
 // decodeRatInt decodes one item of a rational, which must be an integer or
