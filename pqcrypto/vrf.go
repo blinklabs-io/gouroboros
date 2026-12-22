@@ -22,10 +22,10 @@ import (
 
 // VRFSeedSize is the LaV proving key seed size, and also the size of the
 // public parameter seed.
-const VRFSeedSize = lav.SeedSize
+const VRFSeedSize = 32
 
 // VRFOutputSize is the LaV output size.
-const VRFOutputSize = lav.OutputSize
+const VRFOutputSize = 128
 
 // VRFParams is the LaV public setup shared by every VRF key on a network.
 // A verifier needs it to decode keys and proofs, so a network fixes the seed
