@@ -293,7 +293,7 @@ func (t *SetType[T]) UnmarshalCBOR(data []byte) error {
 	// This is mostly needed so we can remember whether it was Set-wrapped for CBOR encoding
 	var tmpTag RawTag
 	t.useTag = false
-	if len(data) > 0 && data[0]&CborTypeMask == CborTypeTag {
+	if len(data) == 0 || data[0]&CborTypeMask != CborTypeArray {
 		if _, err := Decode(data, &tmpTag); err == nil {
 			if tmpTag.Number != CborTagSet {
 				return errors.New("unexpected tag type")

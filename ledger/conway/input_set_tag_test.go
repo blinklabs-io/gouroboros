@@ -132,3 +132,26 @@ func TestInputSetTagNonEmpty(t *testing.T) {
 		})
 	}
 }
+
+// TestInputSetRejectsNullAndUndefined checks that untagged CBOR null and
+// undefined are refused rather than decoded as an empty set.
+func TestInputSetRejectsNullAndUndefined(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		wire []byte
+	}{
+		{name: "null", wire: []byte{0xf6}},
+		{name: "undefined", wire: []byte{0xf7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var conwaySet conway.ConwayTransactionInputSet
+			require.Error(t, conwaySet.UnmarshalCBOR(tc.wire))
+			var shelleySet shelley.ShelleyTransactionInputSet
+			require.Error(t, shelleySet.UnmarshalCBOR(tc.wire))
+			var genericSet cbor.SetType[shelley.ShelleyTransactionInput]
+			require.Error(t, genericSet.UnmarshalCBOR(tc.wire))
+		})
+	}
+}

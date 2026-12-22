@@ -566,7 +566,7 @@ func (s *ShelleyTransactionInputSet) UnmarshalCBOR(data []byte) error {
 	// Make sure this isn't a tag-wrapped set
 	// This is needed to prevent Conway+ TXs from being decoded as an earlier type
 	var tmpTag cbor.RawTag
-	if len(data) > 0 && data[0]&cbor.CborTypeMask == cbor.CborTypeTag {
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != cbor.CborTypeArray {
 		if _, err := cbor.Decode(data, &tmpTag); err == nil {
 			return errors.New("did not expect CBOR tag")
 		}
