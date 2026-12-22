@@ -91,11 +91,15 @@ func evaluateDijkstraPlutusLevels(
 	// The first script failure is held back so that every later level still
 	// builds its script contexts: the reference ledger translates every
 	// context before running any script, so a later translation error takes
-	// precedence over an earlier execution failure.
+	// precedence over an earlier execution failure. Later levels get no
+	// budget and their results are discarded; a cost model with zero machine
+	// costs can still let such a script run, so the budget alone does not
+	// keep its result out.
 	var firstFailure error
 	for _, level := range levels {
+		held := firstFailure != nil
 		levelBudget := budget
-		if firstFailure != nil {
+		if held {
 			levelBudget = &common.ExUnits{}
 		}
 		used, err := evaluateDijkstraPlutusLevel(
@@ -114,7 +118,8 @@ func evaluateDijkstraPlutusLevels(
 				Err:                 err,
 			}
 		}
-		if wits := level.tx.Witnesses(); wits != nil && wits.Redeemers() != nil {
+		if wits := level.tx.Witnesses(); !held && wits != nil &&
+			wits.Redeemers() != nil {
 			for key := range wits.Redeemers().Iter() {
 				result, ok := used[key]
 				if !ok {
@@ -166,8 +171,7 @@ func evaluateDijkstraPlutusLevel(
 	)
 	// A script failure is held while the guard and V4 contexts are built, so
 	// a context error there takes precedence over it. The scripts that follow
-	// are given no budget: their contexts are still built, but they fail on
-	// their first step instead of running.
+	// are given no budget and their results are discarded.
 	var failure error
 	if err != nil {
 		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
@@ -185,7 +189,9 @@ func evaluateDijkstraPlutusLevel(
 			level.resolved,
 			budget,
 		)
-		maps.Copy(used, guards)
+		if failure == nil {
+			maps.Copy(used, guards)
+		}
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
 				return used, err
@@ -202,7 +208,9 @@ func evaluateDijkstraPlutusLevel(
 		v4Keys,
 		budget,
 	)
-	maps.Copy(used, v4)
+	if failure == nil {
+		maps.Copy(used, v4)
+	}
 	if err != nil {
 		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
 			return used, err

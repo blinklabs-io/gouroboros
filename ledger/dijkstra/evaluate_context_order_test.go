@@ -15,8 +15,12 @@
 package dijkstra
 
 import (
+	"bytes"
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/babbage"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
@@ -123,4 +127,116 @@ func TestUtxoValidatePlutusScriptsTranslatesAllLevelsBeforeFailure(
 		require.ErrorAs(t, err, &scriptErr)
 		require.Equal(t, common.RedeemerTagMint, scriptErr.Tag)
 	})
+}
+
+// TestUtxoValidatePlutusScriptsTranslatesAllV4ContextsBeforeFailure covers a
+// failing top-level V4 mint followed, in the same V4 stage, by a top-level V4
+// guard whose context needs every sub-transaction's TxInfo. The
+// sub-transaction carries no script of its own, so its TxInfo is first built
+// for that guard, and a validity bound the ledger cannot convert to a time
+// must be reported as a context error rather than masked by the failure.
+func TestUtxoValidatePlutusScriptsTranslatesAllV4ContextsBeforeFailure(
+	t *testing.T,
+) {
+	t.Parallel()
+	const badSlot = 999
+	ls := mockledger.NewLedgerStateBuilder().
+		WithSlotToTime(func(slot uint64) (time.Time, error) {
+			if slot == badSlot {
+				return time.Time{}, errors.New("slot past the time horizon")
+			}
+			return time.Unix(0, 0), nil
+		}).
+		Build()
+	params := dijkstraGuardTestPParams()
+	build := func(t *testing.T, ttl uint64) *DijkstraTransaction {
+		t.Helper()
+		failing := dijkstraGuardTestPlutus(t, lang.LanguageVersionV4, true)
+		guard := dijkstraGuardTestPlutus(t, lang.LanguageVersionV4, false)
+		tx := evaluateTestMultiMintTx(t, failing)
+		tx.WitnessSet.WsPlutusV4Scripts = cbor.NewSetType(
+			[]common.PlutusV4Script{
+				failing.(common.PlutusV4Script),
+				guard.(common.PlutusV4Script),
+			},
+			false,
+		)
+		tx.WitnessSet.WsRedeemers = evaluateTestRedeemers(
+			common.RedeemerKey{Tag: common.RedeemerTagMint},
+			common.RedeemerKey{Tag: common.RedeemerTagGuarding},
+		)
+		tx.Body.TxGuards = &DijkstraGuards{
+			Credentials: []common.Credential{
+				dijkstraGuardCredentialForScript(guard),
+			},
+		}
+		tx.Body.TxSubTransactions = cbor.NewSetType(
+			[]DijkstraSubTransaction{{
+				Body: DijkstraSubTransactionBody{Ttl: ttl},
+			}},
+			true,
+		)
+		return tx
+	}
+
+	t.Run("later V4 context error wins over earlier V4 failure", func(t *testing.T) {
+		t.Parallel()
+		tx := build(t, badSlot)
+		tx.TxIsValid = false
+		err := UtxoValidatePlutusScripts(tx, 0, ls, params)
+		var ctxErr conway.ScriptContextConstructionError
+		require.ErrorAs(t, err, &ctxErr)
+	})
+	t.Run("V4 failure is reported when every V4 context translates", func(t *testing.T) {
+		t.Parallel()
+		tx := build(t, badSlot+1)
+		err := UtxoValidatePlutusScripts(tx, 0, ls, params)
+		var scriptErr conway.PlutusScriptFailedError
+		require.ErrorAs(t, err, &scriptErr)
+		require.Equal(t, common.RedeemerTagMint, scriptErr.Tag)
+	})
+}
+
+// TestEvaluatePlutusScriptsOmitsResultsAfterFailure uses a V4 cost model with
+// zero machine costs, under which a script given no budget still runs to
+// completion, so only discarding its result keeps a level that follows a
+// failure out of the results.
+func TestEvaluatePlutusScriptsOmitsResultsAfterFailure(t *testing.T) {
+	t.Parallel()
+	params := dijkstraGuardTestPParams()
+	params.CostModels[3] = make([]int64, len(lang.CostModelParamNamesV3))
+	tx := evaluateTestMintTx(
+		t,
+		dijkstraGuardTestPlutus(t, lang.LanguageVersionV4, false),
+	)
+	withSubTxMint(t, tx, dijkstraGuardTestPlutus(t, lang.LanguageVersionV4, true))
+	results, err := EvaluatePlutusScripts(
+		tx,
+		mockledger.NewLedgerStateBuilder().Build(),
+		params,
+		evaluateTestBudget,
+	)
+	var levelErr PlutusScriptLevelFailedError
+	require.ErrorAs(t, err, &levelErr)
+	require.NotNil(t, levelErr.SubTransactionIndex)
+	require.Empty(t, results)
+
+	// Within one level, a V3 failure in the shared stage precedes the V4
+	// stage, whose succeeding script must not be reported either.
+	scripts := []common.Script{
+		dijkstraGuardTestPlutus(t, lang.LanguageVersionV3, true),
+		dijkstraGuardTestPlutus(t, lang.LanguageVersionV4, false),
+	}
+	if bytes.Compare(scripts[0].Hash().Bytes(), scripts[1].Hash().Bytes()) > 0 {
+		scripts[0], scripts[1] = scripts[1], scripts[0]
+	}
+	results, err = EvaluatePlutusScripts(
+		evaluateTestMultiMintTx(t, scripts...),
+		mockledger.NewLedgerStateBuilder().Build(),
+		params,
+		evaluateTestBudget,
+	)
+	var scriptErr conway.PlutusScriptFailedError
+	require.ErrorAs(t, err, &scriptErr)
+	require.Empty(t, results)
 }
