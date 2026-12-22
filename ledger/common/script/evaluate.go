@@ -144,6 +144,13 @@ func EvaluatePlutusScriptsWithLogs(
 		witnessDatums[datum.Hash()] = &datum
 	}
 
+	// A script failure is held back rather than returned so that the
+	// remaining redeemers still resolve their purposes and build their script
+	// contexts: the reference ledger translates every context before running
+	// any script, so a later translation error takes precedence over an
+	// earlier execution failure. Scripts after the first failure are not run.
+	var firstFailure *common.PlutusScriptFailedError
+
 	// Execute each redeemer's script
 	for redeemerKey, redeemerValue := range redeemers.Iter() {
 		// Build script purpose for this redeemer
@@ -271,6 +278,9 @@ func EvaluatePlutusScriptsWithLogs(
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
+			if firstFailure != nil {
+				continue
+			}
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				ctxData,
@@ -312,6 +322,9 @@ func EvaluatePlutusScriptsWithLogs(
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
+			}
+			if firstFailure != nil {
+				continue
 			}
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
@@ -357,6 +370,9 @@ func EvaluatePlutusScriptsWithLogs(
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
+			if firstFailure != nil {
+				continue
+			}
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				datum,
@@ -370,13 +386,14 @@ func EvaluatePlutusScriptsWithLogs(
 		}
 
 		if execErr != nil {
-			return used, common.PlutusScriptFailedError{
+			firstFailure = &common.PlutusScriptFailedError{
 				ScriptHash: scriptHash,
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,
 				Err:        execErr,
 				Logs:       logs,
 			}
+			continue
 		}
 		used[redeemerKey] = common.PlutusScriptEvaluation{
 			ExUnits: usedUnits,
@@ -384,5 +401,8 @@ func EvaluatePlutusScriptsWithLogs(
 		}
 	}
 
+	if firstFailure != nil {
+		return used, *firstFailure
+	}
 	return used, nil
 }
