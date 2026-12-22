@@ -16,8 +16,11 @@ package dijkstra
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
+	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,4 +110,50 @@ func TestDijkstraBlockBodyMarshalTransactionCountBound(t *testing.T) {
 	body.Transactions = append(body.Transactions, tx)
 	_, err = body.MarshalCBOR()
 	require.ErrorContains(t, err, "exceeds 65535")
+}
+
+// A bound violation on a readable layout must stay distinguishable from an
+// unreadable layout, so callers cannot route the block around the verdict.
+func TestDijkstraDecodeBoundViolationsAreMarked(t *testing.T) {
+	t.Parallel()
+	t.Run("definite transaction count", func(t *testing.T) {
+		t.Parallel()
+		_, err := decodeDijkstraBlockTransactions(
+			blockTransactionsWire(maxDijkstraBlockTransactions+1, false),
+		)
+		require.ErrorIs(t, err, common.ErrDecodeBoundExceeded)
+	})
+	t.Run("indefinite transaction count", func(t *testing.T) {
+		t.Parallel()
+		_, err := decodeDijkstraBlockTransactions(
+			blockTransactionsWire(maxDijkstraBlockTransactions+1, true),
+		)
+		require.ErrorIs(t, err, common.ErrDecodeBoundExceeded)
+	})
+	t.Run("signer bitfield", func(t *testing.T) {
+		t.Parallel()
+		signers := bytes.Repeat([]byte{0}, common.MaxLeiosSignerBitfieldSize+1)
+		cert, err := cbor.Encode([]any{signers, make([]byte, common.LeiosBlsSignatureSize)})
+		require.NoError(t, err)
+		var c DijkstraLeiosCertificate
+		err = c.UnmarshalCBOR(cert)
+		require.ErrorIs(t, err, common.ErrDecodeBoundExceeded)
+	})
+	t.Run("announced eb size", func(t *testing.T) {
+		t.Parallel()
+		data, err := cbor.Encode([]any{
+			make([]byte, common.Blake2b256Size),
+			uint64(math.MaxUint32) + 1,
+		})
+		require.NoError(t, err)
+		var a DijkstraEbAnnouncement
+		err = a.UnmarshalCBOR(data)
+		require.ErrorIs(t, err, common.ErrDecodeBoundExceeded)
+	})
+	t.Run("unreadable layout is not marked", func(t *testing.T) {
+		t.Parallel()
+		_, err := decodeDijkstraBlockTransactions([]byte{0x01})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, common.ErrDecodeBoundExceeded)
+	})
 }

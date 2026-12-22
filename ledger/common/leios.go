@@ -15,6 +15,7 @@
 package common
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -35,6 +36,13 @@ const MaxLeiosCommitteeSize = 65536
 // ValidateLeiosSignerBitfield once that size is known.
 const MaxLeiosSignerBitfieldSize = MaxLeiosCommitteeSize / 8
 
+// ErrDecodeBoundExceeded marks a decode failure where the wire layout was
+// read in full and a value exceeded a bound the CDDL sets on it (a collection
+// length or an integer width). Such a failure is a validation verdict on a
+// representable block, not an unreadable layout, so callers that tell the
+// two apart must not route the block around it.
+var ErrDecodeBoundExceeded = errors.New("CDDL bound exceeded")
+
 // LeiosSignerBitfieldTooLargeError reports a Leios signer bitfield that is
 // larger than any addressable committee, and so cannot be interpreted.
 type LeiosSignerBitfieldTooLargeError struct {
@@ -48,6 +56,11 @@ func (e *LeiosSignerBitfieldTooLargeError) Error() string {
 		e.Size,
 		e.Max,
 	)
+}
+
+// Is reports the bound-violation class to errors.Is.
+func (e *LeiosSignerBitfieldTooLargeError) Is(target error) bool {
+	return target == ErrDecodeBoundExceeded
 }
 
 // ValidateLeiosSignerBitfieldSize enforces the CDDL bound on a signer bitfield

@@ -377,9 +377,10 @@ func decodeDijkstraBlockTransactions(
 
 func dijkstraBlockTransactionCountError(count int) error {
 	return fmt.Errorf(
-		"decode Dijkstra transactions: count %d exceeds %d",
+		"decode Dijkstra transactions: count %d exceeds %d: %w",
 		count,
 		maxDijkstraBlockTransactions,
+		common.ErrDecodeBoundExceeded,
 	)
 }
 
