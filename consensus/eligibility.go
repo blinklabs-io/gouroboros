@@ -72,6 +72,7 @@ type LeaderEligibility struct {
 type leaderEligibilityState struct {
 	mode          ConsensusMode
 	maximum       big.Int
+	scaledMaximum big.Int
 	sigma         big.Int
 	c             big.Int
 	x             big.Int
@@ -175,6 +176,7 @@ func prepareLeaderEligibility(
 	} else {
 		state.maximum.Set(twoTo512)
 	}
+	state.scaledMaximum.Mul(&state.maximum, e34Scale)
 	var numerator, denominator, f, oneMinusF big.Int
 	numerator.SetUint64(key.poolStake)
 	denominator.SetUint64(key.totalStake)
@@ -236,10 +238,11 @@ func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 		return true, nil
 	}
 	var q, denominator big.Int
-	q.Mul(&e.state.maximum, e34Scale)
 	denominator.Sub(&e.state.maximum, v)
 	if denominator.Sign() != 0 {
-		q.Quo(&q, &denominator)
+		q.Quo(&e.state.scaledMaximum, &denominator)
+	} else {
+		q.Set(&e.state.scaledMaximum)
 	}
 	if q.Cmp(&e.state.firstUpper) >= 0 {
 		return false, nil
