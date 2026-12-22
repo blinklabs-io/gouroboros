@@ -108,12 +108,9 @@ func ValidateNonNegativeBoundedRatCBORForVersion(raw []byte, version uint) error
 	); !indefinite && count >= 0 && count != 2 {
 		return errors.New("expected rational numerator and denominator")
 	}
-	var components []cbor.RawMessage
+	var components [2]cbor.RawMessage
 	if _, err := cbor.Decode(tagged.Content, &components); err != nil {
 		return err
-	}
-	if len(components) != 2 {
-		return errors.New("expected rational numerator and denominator")
 	}
 	if version >= 12 {
 		if len(components[0]) == 0 || components[0][0]>>5 != 0 {
