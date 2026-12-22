@@ -16,13 +16,23 @@ package vrf
 
 import (
 	"bytes"
+	"sync"
 
 	"github.com/blinklabs-io/gouroboros/internal/cryptoutil"
 )
 
 // PreparedProver retains a seed and its public key for repeated proofs.
 // Derived secret scalars and nonce material are cleared after every proof.
+// Copies of a PreparedProver share one seed and one lifecycle, and its methods
+// are safe for concurrent use.
 type PreparedProver struct {
+	state *preparedProverState
+}
+
+type preparedProverState struct {
+	// mu is held shared while proving and exclusively while destroying, so a
+	// proof never reads a seed that Destroy is wiping.
+	mu        sync.RWMutex
 	secretKey []byte
 	publicKey [PublicKeySize]byte
 	destroyed bool
@@ -34,37 +44,42 @@ func NewPreparedProver(seed []byte) (*PreparedProver, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &PreparedProver{secretKey: secretKey}
-	copy(p.publicKey[:], publicKey)
-	return p, nil
+	state := &preparedProverState{secretKey: secretKey}
+	copy(state.publicKey[:], publicKey)
+	return &PreparedProver{state: state}, nil
 }
 
 // Prove generates a proof using the prepared public key.
 func (p *PreparedProver) Prove(alpha []byte) ([]byte, []byte, error) {
-	if p == nil {
+	if p == nil || p.state == nil {
 		return Prove(nil, alpha)
 	}
-	if p.destroyed {
+	p.state.mu.RLock()
+	defer p.state.mu.RUnlock()
+	if p.state.destroyed {
 		// Preserve the existing signer's post-Destroy behavior: its seed is
 		// zeroed, so the standalone path derives the zero seed's public key.
-		return Prove(p.secretKey, alpha)
+		return Prove(p.state.secretKey, alpha)
 	}
-	return prove(p.secretKey, alpha, p.publicKey[:])
+	return prove(p.state.secretKey, alpha, p.state.publicKey[:])
 }
 
-// PublicKey returns an independent copy of the verification key.
+// PublicKey returns an independent copy of the verification key. It is never
+// nil; a nil or zero-value prover has no key and yields an empty slice.
 func (p *PreparedProver) PublicKey() []byte {
-	if p == nil {
-		return nil
+	if p == nil || p.state == nil {
+		return []byte{}
 	}
-	return bytes.Clone(p.publicKey[:])
+	return bytes.Clone(p.state.publicKey[:])
 }
 
 // Destroy clears the owned seed. It does not clear public key material.
 func (p *PreparedProver) Destroy() {
-	if p == nil {
+	if p == nil || p.state == nil {
 		return
 	}
-	cryptoutil.Wipe(p.secretKey)
-	p.destroyed = true
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+	cryptoutil.Wipe(p.state.secretKey)
+	p.state.destroyed = true
 }
