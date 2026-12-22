@@ -873,8 +873,29 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 		if field == wanted {
 			return true, nil
 		}
+		// The borrowed map view strips self-described tags to match the
+		// copying decoder. These fields require their type on the wire, so
+		// remember the original value head before advancing past it.
+		pos := decoder.Position()
 		if _, _, err := decoder.Skip(); err != nil {
 			return false, err
+		}
+		if pos < len(cborData) && cborData[pos]>>5 == 6 {
+			switch field {
+			case 3, 8, 15, 17, 21:
+				return false, fmt.Errorf(
+					"transaction body field %d must be an unsigned integer",
+					field,
+				)
+			case 7, 11:
+				return false, fmt.Errorf(
+					"transaction body field %d must be a byte string", field,
+				)
+			case 16:
+				return false, fmt.Errorf(
+					"transaction body field %d must be an array or map", field,
+				)
+			}
 		}
 	}
 	return false, nil

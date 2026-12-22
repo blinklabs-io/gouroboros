@@ -379,7 +379,7 @@ func ValidateMapFields(
 	unsupportedFields []uint,
 	positiveFields ...uint,
 ) error {
-	fields, _, err := cbor.DecodeRawMap[uint](cborData)
+	fields, _, err := cbor.DecodeRawMapView[uint](cborData)
 	if err != nil {
 		return err
 	}

@@ -45,7 +45,8 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return DecodeMapIncremental[K, RawMessage](data, nil)
 }
 
-// DecodeRawMapView is like DecodeRawMap, but values reference data directly.
+// DecodeRawMapView is like DecodeRawMap, but values reference data directly,
+// with any leading self-described CBOR tags removed as DecodeRawMap does.
 // The caller must keep data immutable while using the returned map.
 func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return decodeMapIncremental[K, RawMessage](data, nil, true)
@@ -138,6 +139,16 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 			pos = n - len(rest)
+			// The copying decode drops every leading self-described tag
+			// from a RawMessage, whatever width its head is written in, so
+			// a borrowed value must as well. The item decoded above, so each
+			// head read here is complete.
+			for start < pos && data[start]>>5 == CborTypeTag>>5 {
+				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
+					break
+				}
+				start += tagHeadSize(data[start])
+			}
 			value = any(RawMessage(data[start:pos:pos])).(V)
 		} else {
 			// RawMessage decodes by appending to its receiver, so a value
@@ -156,6 +167,17 @@ func decodeMapIncremental[K comparable, V any](
 	return fields, n, nil
 }
 
+// selfDescribedTag is the CBOR tag number the decoder strips before a value.
+const selfDescribedTag = 55799
+
+// tagHeadSize returns the size of the tag head that begins with first.
+func tagHeadSize(first byte) int {
+	if info := first & 0x1f; info >= 24 {
+		return 1 + 1<<(info-24)
+	}
+	return 1
+}
+
 // ValidateMapFields checks required integer keys and rejects explicitly empty
 // array, map, or set values for selected fields in a CBOR map.
 func ValidateMapFields(
@@ -163,7 +185,7 @@ func ValidateMapFields(
 	requiredKeys []uint64,
 	nonEmptyKeys []uint64,
 ) error {
-	fields, _, err := DecodeRawMap[uint64](data)
+	fields, _, err := DecodeRawMapView[uint64](data)
 	if err != nil {
 		return fmt.Errorf("decode CBOR integer-keyed map: %w", err)
 	}

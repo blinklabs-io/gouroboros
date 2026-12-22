@@ -397,6 +397,44 @@ func TestConwayTransactionBodyRequiresPositiveTreasuryDonation(t *testing.T) {
 	}
 }
 
+func TestConwayTransactionBodyRejectsTaggedOptionalWireType(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		key  uint
+		data cbor.RawMessage
+		err  string
+	}{
+		{
+			name: "upper bound", key: 3,
+			data: cbor.RawMessage{0xd9, 0xd9, 0xf7, 0x01},
+			err:  "field 3 must be an unsigned integer",
+		},
+		{
+			name: "validity start", key: 8,
+			data: cbor.RawMessage{0xda, 0x00, 0x00, 0xd9, 0xf7, 0x01},
+			err:  "field 8 must be an unsigned integer",
+		},
+		{
+			name: "treasury value", key: 21,
+			data: cbor.RawMessage{
+				0xdb, 0, 0, 0, 0, 0, 0, 0xd9, 0xf7, 0x01,
+			},
+			err: "field 21 must be an unsigned integer",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			encoded, err := cbor.Encode(map[uint]any{
+				0: []any{}, 1: []any{}, 2: uint64(0), tc.key: tc.data,
+			})
+			require.NoError(t, err)
+			var body ConwayTransactionBody
+			require.ErrorContains(t, body.UnmarshalCBOR(encoded), tc.err)
+		})
+	}
+}
+
 func TestConwayWitnessSetRejectsPresentEmptyFields(t *testing.T) {
 	for _, key := range []uint{0, 1, 2, 3, 4, 5, 6, 7} {
 		for _, tagged := range []bool{false, true} {
