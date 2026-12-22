@@ -22,12 +22,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 )
 
-var (
-	benchmarkConwayInputSet  conway.ConwayTransactionInputSet
-	benchmarkShelleyInputSet shelley.ShelleyTransactionInputSet
-	benchmarkGenericInputSet cbor.SetType[shelley.ShelleyTransactionInput]
-)
-
 func BenchmarkInputSetDecode(b *testing.B) {
 	data, err := cbor.Encode([]any{
 		[]any{make([]byte, 32), uint64(0)},
@@ -38,7 +32,8 @@ func BenchmarkInputSetDecode(b *testing.B) {
 	b.Run("conway", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := benchmarkConwayInputSet.UnmarshalCBOR(data); err != nil {
+			var set conway.ConwayTransactionInputSet
+			if err := set.UnmarshalCBOR(data); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -46,7 +41,8 @@ func BenchmarkInputSetDecode(b *testing.B) {
 	b.Run("shelley", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := benchmarkShelleyInputSet.UnmarshalCBOR(data); err != nil {
+			var set shelley.ShelleyTransactionInputSet
+			if err := set.UnmarshalCBOR(data); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -54,7 +50,8 @@ func BenchmarkInputSetDecode(b *testing.B) {
 	b.Run("generic", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := benchmarkGenericInputSet.UnmarshalCBOR(data); err != nil {
+			var set cbor.SetType[shelley.ShelleyTransactionInput]
+			if err := set.UnmarshalCBOR(data); err != nil {
 				b.Fatal(err)
 			}
 		}

@@ -15,6 +15,7 @@
 package conway_test
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -69,6 +70,65 @@ func TestInputSetTagHandling(t *testing.T) {
 			} else {
 				require.ErrorContains(t, genericErr, tc.conwayErr)
 			}
+		})
+	}
+}
+
+// TestInputSetTagNonEmpty checks that decoding a non-empty set yields the
+// element and that re-encoding keeps the tagged or untagged form. The
+// Conway set re-encodes from its items using the remembered form; the
+// generic set and the Shelley set return the bytes they were decoded from.
+func TestInputSetTagNonEmpty(t *testing.T) {
+	t.Parallel()
+	txHash := bytes.Repeat([]byte{0x11}, 32)
+	// [[h'11..11', 1]]
+	untagged := append([]byte{0x81, 0x82, 0x58, 0x20}, txHash...)
+	untagged = append(untagged, 0x01)
+	// 258([[h'11..11', 1]])
+	tagged := append([]byte{0xd9, 0x01, 0x02}, untagged...)
+
+	for _, tc := range []struct {
+		name string
+		wire []byte
+	}{
+		{name: "untagged", wire: untagged},
+		{name: "tagged", wire: tagged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var conwaySet conway.ConwayTransactionInputSet
+			require.NoError(t, conwaySet.UnmarshalCBOR(tc.wire))
+			conwayItems := conwaySet.Items()
+			require.Len(t, conwayItems, 1)
+			require.Equal(t, txHash, conwayItems[0].Id().Bytes())
+			require.Equal(t, uint32(1), conwayItems[0].Index())
+			conwayOut, err := conwaySet.MarshalCBOR()
+			require.NoError(t, err)
+			require.Equal(t, tc.wire, conwayOut)
+
+			var genericSet cbor.SetType[shelley.ShelleyTransactionInput]
+			require.NoError(t, genericSet.UnmarshalCBOR(tc.wire))
+			genericItems := genericSet.Items()
+			require.Len(t, genericItems, 1)
+			require.Equal(t, txHash, genericItems[0].Id().Bytes())
+			require.Equal(t, uint32(1), genericItems[0].Index())
+			genericOut, err := genericSet.MarshalCBOR()
+			require.NoError(t, err)
+			require.Equal(t, tc.wire, genericOut)
+
+			var shelleySet shelley.ShelleyTransactionInputSet
+			shelleyErr := shelleySet.UnmarshalCBOR(tc.wire)
+			if bytes.Equal(tc.wire, tagged) {
+				require.ErrorContains(t, shelleyErr, "did not expect CBOR tag")
+				return
+			}
+			require.NoError(t, shelleyErr)
+			shelleyItems := shelleySet.Items()
+			require.Len(t, shelleyItems, 1)
+			require.Equal(t, txHash, shelleyItems[0].Id().Bytes())
+			shelleyOut, err := shelleySet.MarshalCBOR()
+			require.NoError(t, err)
+			require.Equal(t, tc.wire, shelleyOut)
 		})
 	}
 }
