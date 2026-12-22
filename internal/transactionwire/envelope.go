@@ -75,6 +75,36 @@ func DecodeShelleyFamilyEnvelope(data []byte) (ShelleyFamilyEnvelope, error) {
 // DecodeAlonzoFamilyEnvelope classifies the common three- or four-component
 // transaction envelope without decoding the era-specific components.
 func DecodeAlonzoFamilyEnvelope(data []byte) (AlonzoFamilyEnvelope, error) {
+	count, _, indefinite := cbor.ArrayInfo(data)
+	if !indefinite {
+		switch count {
+		case 3:
+			var components [3]rawCborReference
+			bytesRead, err := cbor.Decode(data, &components)
+			if err != nil {
+				return AlonzoFamilyEnvelope{}, err
+			}
+			return AlonzoFamilyEnvelope{
+				Body:       components[0],
+				WitnessSet: components[1],
+				WireSize:   bytesRead,
+				third:      components[2],
+			}, nil
+		case 4:
+			var components [4]rawCborReference
+			bytesRead, err := cbor.Decode(data, &components)
+			if err != nil {
+				return AlonzoFamilyEnvelope{}, err
+			}
+			return AlonzoFamilyEnvelope{
+				Body:       components[0],
+				WitnessSet: components[1],
+				WireSize:   bytesRead,
+				third:      components[2],
+				fourth:     components[3],
+			}, nil
+		}
+	}
 	var components []rawCborReference
 	bytesRead, err := cbor.Decode(data, &components)
 	if err != nil {
