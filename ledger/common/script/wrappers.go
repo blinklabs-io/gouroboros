@@ -78,9 +78,32 @@ type KeyValuePair[K any, V any] struct {
 	Value V
 }
 
+// fallibleToPlutusData is implemented by values whose PlutusData conversion
+// can fail, such as a proposal procedure carrying an unrepresentable cost
+// model.
+type fallibleToPlutusData interface {
+	ToPlutusData() (data.PlutusData, error)
+}
+
+// plutusDataOrEmpty converts v, encoding an empty constructor when the
+// conversion fails. The ScriptPurpose and TxInfo interfaces cannot report an
+// error, so TxInfo construction and the purpose builders reject a value whose
+// conversion fails before it reaches this function. Only a value assembled by
+// hand can still fail here.
+func plutusDataOrEmpty(v fallibleToPlutusData) data.PlutusData {
+	pd, err := v.ToPlutusData()
+	if err != nil {
+		return data.NewConstr(0)
+	}
+	return pd
+}
+
 func toPlutusData(val any) data.PlutusData {
 	if pd, ok := val.(ToPlutusData); ok {
 		return pd.ToPlutusData()
+	}
+	if pd, ok := val.(fallibleToPlutusData); ok {
+		return plutusDataOrEmpty(pd)
 	}
 	switch v := val.(type) {
 	case bool:

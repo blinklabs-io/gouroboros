@@ -557,7 +557,7 @@ func NewTxInfoV3FromTransaction(
 	votes := votingInfo(tx.VotingProcedures())
 	proposalProcedures := tx.ProposalProcedures()
 	for i, proposal := range proposalProcedures {
-		if _, err := lcommon.ToPlutusDataChecked(proposal); err != nil {
+		if _, err := proposal.ToPlutusData(); err != nil {
 			return TxInfoV3{}, fmt.Errorf("proposal procedure %d: %w", i, err)
 		}
 	}

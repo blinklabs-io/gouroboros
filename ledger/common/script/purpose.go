@@ -219,11 +219,16 @@ func (s ScriptPurposeProposing) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash{}
 }
 
+// ToPlutusData converts the purpose to PlutusData. The shared ScriptPurpose
+// interface cannot report an error, so the purpose builders and TxInfo
+// construction reject an unconvertible proposal before a purpose is used.
+// A purpose assembled by hand with such a proposal encodes an empty
+// constructor in its place; see plutusDataOrEmpty.
 func (s ScriptPurposeProposing) ToPlutusData() data.PlutusData {
 	return data.NewConstr(
 		5,
 		toPlutusData(uint64(s.Index)),
-		s.ProposalProcedure.ToPlutusData(),
+		plutusDataOrEmpty(s.ProposalProcedure),
 	)
 }
 
@@ -410,9 +415,17 @@ func scriptPurposeBuilder(
 			if uint64(redeemerKey.Index) >= uint64(len(proposalProcedures)) {
 				return nil, UnmatchedRedeemerError{RedeemerKey: redeemerKey}
 			}
+			proposal := proposalProcedures[redeemerKey.Index]
+			if _, err := proposal.ToPlutusData(); err != nil {
+				return nil, fmt.Errorf(
+					"proposal procedure %d: %w",
+					redeemerKey.Index,
+					err,
+				)
+			}
 			return ScriptPurposeProposing{
 				Index:             redeemerKey.Index,
-				ProposalProcedure: proposalProcedures[redeemerKey.Index],
+				ProposalProcedure: proposal,
 			}, nil
 		case lcommon.RedeemerTagGuarding:
 			return nil, UnmatchedRedeemerError{RedeemerKey: redeemerKey}
@@ -546,9 +559,17 @@ func BuildScriptPurpose(
 		if uint64(redeemerKey.Index) >= uint64(len(proposalProcedures)) {
 			return nil, UnmatchedRedeemerError{RedeemerKey: redeemerKey}
 		}
+		proposal := proposalProcedures[redeemerKey.Index]
+		if _, err := proposal.ToPlutusData(); err != nil {
+			return nil, fmt.Errorf(
+				"proposal procedure %d: %w",
+				redeemerKey.Index,
+				err,
+			)
+		}
 		return ScriptPurposeProposing{
 			Index:             redeemerKey.Index,
-			ProposalProcedure: proposalProcedures[redeemerKey.Index],
+			ProposalProcedure: proposal,
 		}, nil
 	case lcommon.RedeemerTagGuarding:
 		return nil, UnmatchedRedeemerError{RedeemerKey: redeemerKey}

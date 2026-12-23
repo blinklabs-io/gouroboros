@@ -79,17 +79,10 @@ func (p *ConwayProposalProcedure) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (p ConwayProposalProcedure) ToPlutusData() data.PlutusData {
-	return p.plutusData(p.PPGovAction.ToPlutusData())
-}
-
-// ToPlutusDataChecked converts the proposal to PlutusData, returning an error
-// if its governance action cannot be converted.
-func (p ConwayProposalProcedure) ToPlutusDataChecked() (
-	data.PlutusData,
-	error,
-) {
-	govAction, err := common.ToPlutusDataChecked(p.PPGovAction)
+// ToPlutusData converts the proposal to PlutusData. It returns an error if its
+// governance action cannot be converted.
+func (p ConwayProposalProcedure) ToPlutusData() (data.PlutusData, error) {
+	govAction, err := p.PPGovAction.ToPlutusData()
 	if err != nil {
 		return nil, err
 	}
@@ -127,14 +120,10 @@ type ConwayGovAction struct {
 	Action common.GovAction
 }
 
-func (g ConwayGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if the
+// underlying action cannot be converted.
+func (g ConwayGovAction) ToPlutusData() (data.PlutusData, error) {
 	return g.Action.ToPlutusData()
-}
-
-// ToPlutusDataChecked converts the action to PlutusData, returning an error
-// if the underlying action cannot be converted.
-func (g ConwayGovAction) ToPlutusDataChecked() (data.PlutusData, error) {
-	return common.ToPlutusDataChecked(g.Action)
 }
 
 func (g *ConwayGovAction) UnmarshalCBOR(data []byte) error {
@@ -264,17 +253,13 @@ type ConwayParameterChangeGovAction struct {
 
 var _ common.ParameterChangeGovAction = (*ConwayParameterChangeGovAction)(nil)
 
-func (a *ConwayParameterChangeGovAction) ToPlutusData() data.PlutusData {
-	return a.plutusData(a.ParamUpdate.ToPlutusData())
-}
-
-// ToPlutusDataChecked converts the action to PlutusData, returning an error
-// if its parameter update cannot be converted.
-func (a *ConwayParameterChangeGovAction) ToPlutusDataChecked() (
+// ToPlutusData converts the action to PlutusData. It returns an error if its
+// parameter update cannot be converted.
+func (a *ConwayParameterChangeGovAction) ToPlutusData() (
 	data.PlutusData,
 	error,
 ) {
-	paramUpdate, err := a.ParamUpdate.ToPlutusDataChecked()
+	paramUpdate, err := a.ParamUpdate.ToPlutusData()
 	if err != nil {
 		return nil, err
 	}

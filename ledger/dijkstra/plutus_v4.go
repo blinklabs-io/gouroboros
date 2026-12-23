@@ -812,17 +812,12 @@ func dijkstraProposalProceduresV4(
 func dijkstraProposalProcedureV4(
 	value common.ProposalProcedure,
 ) (data.PlutusData, error) {
-	encodable, ok := value.(interface {
-		ToPlutusData() data.PlutusData
-	})
-	if !ok {
-		return nil, fmt.Errorf(
-			"proposal procedure %T cannot be encoded for Plutus V4",
-			value,
-		)
+	encoded, err := value.ToPlutusData()
+	if err != nil {
+		return nil, err
 	}
 	fields, err := dijkstraListEncodedFieldsV4(
-		encodable.ToPlutusData(),
+		encoded,
 		3,
 		"proposal procedure",
 	)

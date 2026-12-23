@@ -862,27 +862,9 @@ func NewGovActionId(txId []byte, idx uint32) (GovActionId, error) {
 	}, nil
 }
 
-// PlutusDataChecker is implemented by governance values whose conversion to
-// PlutusData can fail, such as a parameter-change action carrying a cost-model
-// language ID outside the Word8 domain.
-type PlutusDataChecker interface {
-	ToPlutusDataChecked() (data.PlutusData, error)
-}
-
-// ToPlutusDataChecked converts v with its error-reporting conversion when it
-// has one, and with ToPlutusData otherwise.
-func ToPlutusDataChecked(
-	v interface{ ToPlutusData() data.PlutusData },
-) (data.PlutusData, error) {
-	if c, ok := v.(PlutusDataChecker); ok {
-		return c.ToPlutusDataChecked()
-	}
-	return v.ToPlutusData(), nil
-}
-
 type ProposalProcedure interface {
 	isProposalProcedure()
-	ToPlutusData() data.PlutusData
+	ToPlutusData() (data.PlutusData, error)
 	Deposit() uint64
 	RewardAccount() Address
 	GovAction() GovAction
@@ -909,7 +891,7 @@ const (
 
 type GovAction interface {
 	isGovAction()
-	ToPlutusData() data.PlutusData
+	ToPlutusData() (data.PlutusData, error)
 }
 
 // GovActionWithPolicy is an optional interface for governance actions that have a policy script
@@ -941,7 +923,7 @@ type HardForkInitiationGovAction struct {
 	}
 }
 
-func (a HardForkInitiationGovAction) ToPlutusData() data.PlutusData {
+func (a HardForkInitiationGovAction) ToPlutusData() (data.PlutusData, error) {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -957,7 +939,7 @@ func (a HardForkInitiationGovAction) ToPlutusData() data.PlutusData {
 				new(big.Int).SetUint64(uint64(a.ProtocolVersion.Minor)),
 			),
 		),
-	)
+	), nil
 }
 
 func (a HardForkInitiationGovAction) isGovAction() {}
@@ -1063,7 +1045,7 @@ func (a TreasuryWithdrawalGovAction) MarshalCBOR() ([]byte, error) {
 	})
 }
 
-func (a TreasuryWithdrawalGovAction) ToPlutusData() data.PlutusData {
+func (a TreasuryWithdrawalGovAction) ToPlutusData() (data.PlutusData, error) {
 	pairs := make([][2]data.PlutusData, 0, len(a.Withdrawals))
 	for _, addr := range SortRewardAccountAddresses(a.Withdrawals) {
 		amount := a.Withdrawals[addr]
@@ -1082,7 +1064,7 @@ func (a TreasuryWithdrawalGovAction) ToPlutusData() data.PlutusData {
 	return data.NewConstr(2,
 		data.NewMap(pairs),
 		policyHash,
-	)
+	), nil
 }
 
 func (a TreasuryWithdrawalGovAction) isGovAction() {}
@@ -1132,14 +1114,14 @@ type NoConfidenceGovAction struct {
 	ActionId *GovActionId
 }
 
-func (a NoConfidenceGovAction) ToPlutusData() data.PlutusData {
+func (a NoConfidenceGovAction) ToPlutusData() (data.PlutusData, error) {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
 	}
 	return data.NewConstr(3,
 		actionId,
-	)
+	), nil
 }
 
 func (a NoConfidenceGovAction) isGovAction() {}
@@ -1291,7 +1273,7 @@ func (a *UpdateCommitteeGovAction) Validate() error {
 	return nil
 }
 
-func (a UpdateCommitteeGovAction) ToPlutusData() data.PlutusData {
+func (a UpdateCommitteeGovAction) ToPlutusData() (data.PlutusData, error) {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -1352,7 +1334,7 @@ func (a UpdateCommitteeGovAction) ToPlutusData() data.PlutusData {
 			data.NewInteger(num),
 			data.NewInteger(den),
 		),
-	)
+	), nil
 }
 
 func committeeCredentialLess(a, b Credential) bool {
@@ -1455,7 +1437,7 @@ func (a *NewConstitutionGovAction) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (a NewConstitutionGovAction) ToPlutusData() data.PlutusData {
+func (a NewConstitutionGovAction) ToPlutusData() (data.PlutusData, error) {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -1472,7 +1454,7 @@ func (a NewConstitutionGovAction) ToPlutusData() data.PlutusData {
 		data.NewConstr(0,
 			scriptHash,
 		),
-	)
+	), nil
 }
 
 func (a NewConstitutionGovAction) isGovAction() {}
@@ -1506,8 +1488,8 @@ type InfoGovAction struct {
 	Type uint
 }
 
-func (a InfoGovAction) ToPlutusData() data.PlutusData {
-	return data.NewConstr(6)
+func (a InfoGovAction) ToPlutusData() (data.PlutusData, error) {
+	return data.NewConstr(6), nil
 }
 
 func (a InfoGovAction) isGovAction() {}

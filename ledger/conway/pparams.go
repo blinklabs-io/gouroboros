@@ -1009,24 +1009,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-// ToPlutusData converts the update to PlutusData. An update whose cost models
-// cannot be represented is converted without its cost-models entry, so the
-// result then differs from the update. Script-context construction does not
-// use this form: it calls ToPlutusDataChecked through the governance action
-// and fails on such an update.
-func (u ConwayProtocolParameterUpdate) ToPlutusData() data.PlutusData {
-	var costModels data.PlutusData
-	if u.CostModels != nil {
-		if cm, err := common.CostModelsToPlutusData(u.CostModels); err == nil {
-			costModels = cm
-		}
-	}
-	return u.plutusData(costModels)
-}
-
-// ToPlutusDataChecked converts the update to PlutusData. It returns an error
-// if the cost models contain a language ID outside the Word8 domain.
-func (u ConwayProtocolParameterUpdate) ToPlutusDataChecked() (
+// ToPlutusData converts the update to PlutusData. It returns an error if the
+// cost models contain a language ID outside the Word8 domain, so the result
+// never differs from the update.
+func (u ConwayProtocolParameterUpdate) ToPlutusData() (
 	data.PlutusData,
 	error,
 ) {

@@ -60,17 +60,10 @@ func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
 	return nil
 }
 
-func (p DijkstraProposalProcedure) ToPlutusData() data.PlutusData {
-	return p.plutusData(p.PPGovAction.ToPlutusData())
-}
-
-// ToPlutusDataChecked converts the proposal to PlutusData, returning an error
-// if its governance action cannot be converted.
-func (p DijkstraProposalProcedure) ToPlutusDataChecked() (
-	data.PlutusData,
-	error,
-) {
-	govAction, err := common.ToPlutusDataChecked(p.PPGovAction)
+// ToPlutusData converts the proposal to PlutusData. It returns an error if its
+// governance action cannot be converted.
+func (p DijkstraProposalProcedure) ToPlutusData() (data.PlutusData, error) {
+	govAction, err := p.PPGovAction.ToPlutusData()
 	if err != nil {
 		return nil, err
 	}
@@ -118,14 +111,10 @@ func isNilGovAction(action common.GovAction) bool {
 	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
-func (g DijkstraGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if the
+// underlying action cannot be converted.
+func (g DijkstraGovAction) ToPlutusData() (data.PlutusData, error) {
 	return g.Action.ToPlutusData()
-}
-
-// ToPlutusDataChecked converts the action to PlutusData, returning an error
-// if the underlying action cannot be converted.
-func (g DijkstraGovAction) ToPlutusDataChecked() (data.PlutusData, error) {
-	return common.ToPlutusDataChecked(g.Action)
 }
 
 func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
@@ -253,17 +242,13 @@ func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 	return nil
 }
 
-func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
-	return a.plutusData(a.ParamUpdate.ToPlutusData())
-}
-
-// ToPlutusDataChecked converts the action to PlutusData, returning an error
-// if its parameter update cannot be converted.
-func (a *DijkstraParameterChangeGovAction) ToPlutusDataChecked() (
+// ToPlutusData converts the action to PlutusData. It returns an error if its
+// parameter update cannot be converted.
+func (a *DijkstraParameterChangeGovAction) ToPlutusData() (
 	data.PlutusData,
 	error,
 ) {
-	paramUpdate, err := a.ParamUpdate.ToPlutusDataChecked()
+	paramUpdate, err := a.ParamUpdate.ToPlutusData()
 	if err != nil {
 		return nil, err
 	}

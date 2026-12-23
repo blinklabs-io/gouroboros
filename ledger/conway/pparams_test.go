@@ -1787,7 +1787,8 @@ func TestConwayProtocolParameterUpdateToPlutusDataCostModels(t *testing.T) {
 		},
 	})
 
-	result := update.ToPlutusData()
+	result, err := update.ToPlutusData()
+	require.NoError(t, err)
 	assert.True(t, expected.Equal(result), "got %#v", result)
 }
 
@@ -2243,18 +2244,15 @@ func TestConwayUpdateToPlutusDataInvalidCostModelLanguageID(t *testing.T) {
 		MinFeeA:    &minFeeA,
 		CostModels: map[uint][]int64{256: {1}},
 	}
-	_, err := upd.ToPlutusDataChecked()
+	pd, err := upd.ToPlutusData()
 	require.Error(t, err)
-	// The unchecked form must not panic and drops only the cost models.
-	require.NotPanics(t, func() {
-		require.NotNil(t, upd.ToPlutusData())
-	})
+	assert.Nil(t, pd)
 	assert.NotNil(t, upd.CostModels, "receiver must not be mutated")
 
 	upd.CostModels = map[uint][]int64{2: {1}}
-	pd, err := upd.ToPlutusDataChecked()
+	pd, err = upd.ToPlutusData()
 	require.NoError(t, err)
-	assert.Equal(t, upd.ToPlutusData(), pd)
+	assert.NotNil(t, pd)
 }
 
 func TestConwayGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
@@ -2278,9 +2276,9 @@ func TestConwayGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
 			govAction := conway.ConwayGovAction{Action: action}
 			proposal := conway.ConwayProposalProcedure{PPGovAction: govAction}
 			conversions := map[string]func() (data.PlutusData, error){
-				"action":    action.ToPlutusDataChecked,
-				"govaction": govAction.ToPlutusDataChecked,
-				"proposal":  proposal.ToPlutusDataChecked,
+				"action":    action.ToPlutusData,
+				"govaction": govAction.ToPlutusData,
+				"proposal":  proposal.ToPlutusData,
 			}
 			for label, convert := range conversions {
 				pd, err := convert()
@@ -2290,11 +2288,6 @@ func TestConwayGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
 				}
 				require.NoError(t, err, label)
 				require.NotNil(t, pd, label)
-			}
-			if !tc.wantErr {
-				pd, err := proposal.ToPlutusDataChecked()
-				require.NoError(t, err)
-				require.Equal(t, proposal.ToPlutusData(), pd)
 			}
 		})
 	}
