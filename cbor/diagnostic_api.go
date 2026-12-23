@@ -80,6 +80,9 @@ type DiagnosticStats struct {
 // ParseLimits bounds construction. The other options control rendering only.
 func Diagnose(data []byte, opts DiagnosticOptions) (*DiagnosticResult, error) {
 	result, _, err := diagnoseWithBudget(data, opts)
+	if err != nil {
+		err = fmt.Errorf("Diagnose: diagnose with budget: %w", err)
+	}
 	return result, err
 }
 
@@ -99,7 +102,10 @@ func diagnoseWithBudget(
 	}
 	root, budget, err := parseDiagnosticWithBudget(data, opts.ParseLimits, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"diagnoseWithBudget: parse diagnostic with budget: %w",
+			err,
+		)
 	}
 	result := &DiagnosticResult{
 		Root: root,
@@ -124,7 +130,7 @@ func DiagnoseTransaction(
 ) (*DiagnosticResult, error) {
 	result, err := Diagnose(txData, opts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("DiagnoseTransaction: diagnose: %w", err)
 	}
 	if len(txData) > maxCardanoTxSize {
 		result.Warnings = append(
@@ -188,7 +194,7 @@ func DiagnoseBlock(
 ) (*DiagnosticResult, error) {
 	result, budget, err := diagnoseWithBudget(blockData, opts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("DiagnoseBlock: diagnose with budget: %w", err)
 	}
 	inner, era, eraPresent, unwrapErr := unwrapBlockInner(result.Root, budget)
 	if unwrapErr != nil {

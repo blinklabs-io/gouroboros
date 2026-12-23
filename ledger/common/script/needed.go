@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 
@@ -146,6 +147,8 @@ func NewTxScriptView(
 			func() (any, error) { return newTxScriptView(tx, ls) },
 		)
 		view, _ := value.(TxScriptView)
+		// Return err as is: the scoped and unscoped views must report the
+		// same error.
 		return view, err
 	}
 	return newTxScriptView(tx, ls)
@@ -199,7 +202,7 @@ func newTxScriptView(
 		// are left unset.
 		view.Available = availableScripts(tx, resolvableInputs(tx, ls))
 		view.Needed = neededScripts(tx, view)
-		return view, err
+		return view, fmt.Errorf("newTxScriptView: resolve tx inputs: %w", err)
 	}
 	view.ResolvedInputs = inputs
 	view.ResolvedReferenceInputs = refInputs

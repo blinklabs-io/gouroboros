@@ -163,7 +163,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		}
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return err
 }
@@ -222,7 +222,7 @@ func (c *Client) HasTxForEra(eraId uint8, txId []byte) (bool, error) {
 			"connection_id", c.callbackContext.ConnectionId.String(),
 		)
 	if err := validateTxId(txId); err != nil {
-		return false, err
+		return false, fmt.Errorf("Client.HasTxForEra: validate tx id: %w", err)
 	}
 	c.busyMutex.Lock()
 	defer c.busyMutex.Unlock()
@@ -231,12 +231,12 @@ func (c *Client) HasTxForEra(eraId uint8, txId []byte) (bool, error) {
 	}
 	if !c.acquired {
 		if err := c.acquire(); err != nil {
-			return false, err
+			return false, fmt.Errorf("Client.HasTxForEra: acquire: %w", err)
 		}
 	}
 	msg := NewMsgHasTxForEra(eraId, txId)
 	if err := c.SendMessage(msg); err != nil {
-		return false, err
+		return false, fmt.Errorf("Client.HasTxForEra: send message: %w", err)
 	}
 	select {
 	case result := <-c.hasTxResultChan:
@@ -265,12 +265,12 @@ func (c *Client) NextTx() ([]byte, error) {
 	}
 	if !c.acquired {
 		if err := c.acquire(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("Client.NextTx: acquire: %w", err)
 		}
 	}
 	msg := NewMsgNextTx()
 	if err := c.SendMessage(msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.NextTx: send message: %w", err)
 	}
 	select {
 	case tx := <-c.nextTxResultChan:
@@ -299,12 +299,12 @@ func (c *Client) GetSizes() (uint32, uint32, uint32, error) {
 	}
 	if !c.acquired {
 		if err := c.acquire(); err != nil {
-			return 0, 0, 0, err
+			return 0, 0, 0, fmt.Errorf("Client.GetSizes: acquire: %w", err)
 		}
 	}
 	msg := NewMsgGetSizes()
 	if err := c.SendMessage(msg); err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, fmt.Errorf("Client.GetSizes: send message: %w", err)
 	}
 	select {
 	case result := <-c.getSizesResultChan:
@@ -351,11 +351,17 @@ func (c *Client) GetMeasures() (MempoolMeasures, error) {
 	}
 	if !c.acquired {
 		if err := c.acquire(); err != nil {
-			return MempoolMeasures{}, err
+			return MempoolMeasures{}, fmt.Errorf(
+				"Client.GetMeasures: acquire: %w",
+				err,
+			)
 		}
 	}
 	if err := c.SendMessage(NewMsgGetMeasures()); err != nil {
-		return MempoolMeasures{}, err
+		return MempoolMeasures{}, fmt.Errorf(
+			"Client.GetMeasures: send message: %w",
+			err,
+		)
 	}
 	select {
 	case result := <-c.getMeasuresChan:
@@ -480,7 +486,7 @@ func (c *Client) stopping() bool {
 func (c *Client) acquire() error {
 	msg := NewMsgAcquire()
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("client.acquire: send message: %w", err)
 	}
 	// Wait for reply
 	select {
@@ -500,7 +506,7 @@ func (c *Client) release() error {
 	}
 	msg := NewMsgRelease()
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("client.release: send message: %w", err)
 	}
 	c.acquired = false
 	return nil

@@ -250,7 +250,7 @@ func (m MsgReplyMessages) MarshalCBOR() ([]byte, error) {
 	for _, msg := range m.Messages {
 		msgCbor, err := pcommon.MarshalDmqMessageLegacyCBOR(msg)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode common.DmqMessage: %w", err)
 		}
 		rawMessages = append(rawMessages, cbor.RawMessage(msgCbor))
 	}

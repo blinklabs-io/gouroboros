@@ -31,7 +31,10 @@ type MissingRequiredGuards struct {
 
 func (e *MissingRequiredGuards) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &e.Guards); err != nil {
-		return err
+		return fmt.Errorf(
+			"MissingRequiredGuards.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -57,7 +60,10 @@ type MalformedGuardDatums struct {
 
 func (e *MalformedGuardDatums) UnmarshalCBOR(cborData []byte) error {
 	if _, err := cbor.Decode(cborData, &e.Guards); err != nil {
-		return err
+		return fmt.Errorf(
+			"MalformedGuardDatums.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	return nil
 }

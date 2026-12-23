@@ -46,7 +46,10 @@ func EvaluatePlutusScripts(
 		budget,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScripts: evaluate plutus scripts with logs: %w",
+			err,
+		)
 	}
 	used := make(map[common.RedeemerKey]common.ExUnits, len(results))
 	for key, result := range results {
@@ -93,7 +96,10 @@ func EvaluatePlutusScriptsWithLogs(
 	// Resolve all inputs (regular + reference) for building script context
 	inputsResolved, refInputsResolved, err := ResolveTxInputs(tx, ls)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScriptsWithLogs: resolve tx inputs: %w",
+			err,
+		)
 	}
 	resolvedInputs := ConcatResolvedInputs(
 		inputsResolved,

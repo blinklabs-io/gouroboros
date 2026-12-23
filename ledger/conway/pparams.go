@@ -74,7 +74,10 @@ func (p ConwayProtocolParameters) MarshalCBOR() ([]byte, error) {
 	type tConwayProtocolParameters ConwayProtocolParameters
 	encoded, err := cbor.Encode(tConwayProtocolParameters(p))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.MarshalCBOR: encode tConwayProtocolParameters: %w",
+			err,
+		)
 	}
 	return common.ReplaceCostModelsArrayItem(
 		encoded,
@@ -147,26 +150,41 @@ func (p *ConwayProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
 	}
 	poolInfluence, err := requiredRational("A0", p.A0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.Utxorpc: required rational: %w",
+			err,
+		)
 	}
 	monetaryExpansion, err := requiredRational("Rho", p.Rho)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.Utxorpc: required rational: %w",
+			err,
+		)
 	}
 	treasuryExpansion, err := requiredRational("Tau", p.Tau)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.Utxorpc: required rational: %w",
+			err,
+		)
 	}
 	memoryPrice, err := requiredRational(
 		"memory price",
 		p.ExecutionCosts.MemPrice,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.Utxorpc: required rational: %w",
+			err,
+		)
 	}
 	stepPrice, err := requiredRational("step price", p.ExecutionCosts.StepPrice)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameters.Utxorpc: required rational: %w",
+			err,
+		)
 	}
 	if p.MaxTxExUnits.Memory < 0 || p.MaxTxExUnits.Steps < 0 ||
 		p.MaxBlockExUnits.Memory < 0 || p.MaxBlockExUnits.Steps < 0 {
@@ -413,7 +431,10 @@ func (p *ConwayProtocolParameters) ApplyUpdate(
 		return nil
 	}
 	if err := validateConwayProtocolParameterUpdate(paramUpdate); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProtocolParameters.ApplyUpdate: validate conway protocol parameter update: %w",
+			err,
+		)
 	}
 	p.updateUnchecked(paramUpdate)
 	return nil
@@ -748,10 +769,16 @@ func (u ConwayProtocolParameterUpdate) Utxorpc() (*utxorpc.PParams, error) {
 		ret.Prices = &utxorpc.ExPrices{Memory: memory, Steps: steps}
 	}
 	if ret.MaxExecutionUnitsPerTransaction, err = exUnits(u.MaxTxExUnits); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameterUpdate.Utxorpc: ex units: %w",
+			err,
+		)
 	}
 	if ret.MaxExecutionUnitsPerBlock, err = exUnits(u.MaxBlockExUnits); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayProtocolParameterUpdate.Utxorpc: ex units: %w",
+			err,
+		)
 	}
 	ret.MaxValueSize = scalar(u.MaxValueSize)
 	ret.CollateralPercentage = scalar(u.CollateralPercentage)
@@ -860,6 +887,12 @@ func (u ConwayProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	type tConwayProtocolParameterUpdate ConwayProtocolParameterUpdate
 	encoded, err := cbor.Encode(tConwayProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"ConwayProtocolParameterUpdate.MarshalCBOR: encode tConwayProtocolParameterUpdate: %w",
+				err,
+			)
+		}
 		return encoded, err
 	}
 	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
@@ -885,7 +918,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProtocolParameterUpdate.UnmarshalCBOR: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	if raw, ok := fields[19]; ok {
 		if err := common.ValidateDefiniteCBORArrayLength(
@@ -944,7 +980,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	type tConwayProtocolParameterUpdate ConwayProtocolParameterUpdate
 	var tmp tConwayProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProtocolParameterUpdate.UnmarshalCBOR: decode tConwayProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	if _, ok := fields[19]; ok {
 		// The CDDL requires both execution prices. A CBOR null can otherwise
@@ -1002,7 +1041,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	}
 	conwayUpdate := ConwayProtocolParameterUpdate(tmp)
 	if err := validateConwayProtocolParameterUpdate(&conwayUpdate); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProtocolParameterUpdate.UnmarshalCBOR: validate conway protocol parameter update: %w",
+			err,
+		)
 	}
 	*u = conwayUpdate
 	u.SetCbor(cborData)

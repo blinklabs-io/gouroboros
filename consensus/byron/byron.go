@@ -246,7 +246,10 @@ func NewByronConfigFromGenesis(
 	// Extract genesis delegate key hashes
 	keyHashes, err := genesis.GenesisDelegateKeyHashes()
 	if err != nil {
-		return ByronConfig{}, err
+		return ByronConfig{}, fmt.Errorf(
+			"NewByronConfigFromGenesis: genesis delegate key hashes: %w",
+			err,
+		)
 	}
 
 	// Convert to [][]byte for storage

@@ -16,6 +16,7 @@ package dijkstra
 
 import (
 	"errors"
+	"fmt"
 	"math/bits"
 	"time"
 
@@ -145,7 +146,10 @@ func ValidateLeiosCertificateTiming(
 		announcing.SlotNumber(),
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateLeiosCertificateTiming: leios min certification slot: %w",
+			err,
+		)
 	}
 	if header.SlotNumber() < earliest {
 		return &LeiosCertTooYoungError{
@@ -191,7 +195,10 @@ func ValidateLeiosClosureSize(
 	}
 	total, err := LeiosClosureSize(block)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateLeiosClosureSize: leios closure size: %w",
+			err,
+		)
 	}
 	if total > uint64(pparams.MaxEndorserBlockTxsSize) {
 		return &LeiosClosureTooBigError{
@@ -210,7 +217,7 @@ func LeiosClosureSize(block *DijkstraBlock) (uint64, error) {
 	for _, tx := range block.Transactions() {
 		size, err := common.TxSize(tx)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("LeiosClosureSize: common tx size: %w", err)
 		}
 		// TxSize is a byte length, never negative.
 		total += uint64(size) // #nosec G115

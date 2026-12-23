@@ -215,7 +215,10 @@ func CalculateAdaPots(
 		1_000_000,
 	)
 	if err != nil {
-		return AdaPots{}, err
+		return AdaPots{}, fmt.Errorf(
+			"CalculateAdaPots: unit interval param: %w",
+			err,
+		)
 	}
 	tau, err := unitIntervalParam(
 		"treasury growth",
@@ -224,11 +227,14 @@ func CalculateAdaPots(
 		10_000,
 	)
 	if err != nil {
-		return AdaPots{}, err
+		return AdaPots{}, fmt.Errorf(
+			"CalculateAdaPots: unit interval param: %w",
+			err,
+		)
 	}
 	eta, err := calculateEta(totalBlocksInEpoch, params)
 	if err != nil {
-		return AdaPots{}, err
+		return AdaPots{}, fmt.Errorf("CalculateAdaPots: calculate eta: %w", err)
 	}
 
 	deltaR1 := ratFloorInt(
@@ -334,7 +340,7 @@ func calculateEta(
 	}
 	d, err := decentralization(params)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("calculateEta: decentralization: %w", err)
 	}
 	one := big.NewRat(1, 1)
 	if decentralizationFixesPerformance(d) {
@@ -606,14 +612,17 @@ func CalculateRewards(
 	params RewardParameters,
 ) (*RewardCalculationResult, error) {
 	if err := validateDijkstraRewardParameters(params); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"CalculateRewards: validate dijkstra reward parameters: %w",
+			err,
+		)
 	}
 	if params.DesiredPools == 0 {
 		return nil, errors.New("desired number of pools (nOpt) is zero")
 	}
 	d, err := decentralization(params)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("CalculateRewards: decentralization: %w", err)
 	}
 	a0 := params.PoolInfluence
 	switch {

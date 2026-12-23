@@ -15,6 +15,7 @@
 package cbor
 
 import (
+	"fmt"
 	"maps"
 	"reflect"
 	"sync"
@@ -43,7 +44,7 @@ func (c *genericTypeCache) getOrCreate(
 
 	createdType, err := create()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("genericTypeCache.getOrCreate: create: %w", err)
 	}
 
 	c.mu.Lock()

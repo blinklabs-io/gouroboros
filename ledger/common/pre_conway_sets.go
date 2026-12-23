@@ -33,7 +33,10 @@ func ValidatePreConwaySetTags(cborData []byte, keys ...uint64) error {
 	}
 	fields, _, err := cbor.DecodeRawMap[uint64](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidatePreConwaySetTags: cbor decode raw map: %w",
+			err,
+		)
 	}
 	for _, key := range keys {
 		value := fields[key]

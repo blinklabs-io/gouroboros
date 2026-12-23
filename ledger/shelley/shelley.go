@@ -82,23 +82,35 @@ func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	var tmp tmpShelleyBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlock.UnmarshalCBOR: decode tShelleyBlock: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
 		len(parts.Bodies),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlock.UnmarshalCBOR: validate indices: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraShelley,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlock.UnmarshalCBOR: validate auxiliary data for era: %w",
+			err,
+		)
 	}
 	for _, witnessSet := range parts.Witnesses {
 		if err := common.ValidatePreAllegraNativeScripts(
 			witnessSet.WsNativeScripts,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"ShelleyBlock.UnmarshalCBOR: common validate pre allegra native scripts: %w",
+				err,
+			)
 		}
 	}
 	b.BlockHeader = parts.Header
@@ -119,7 +131,10 @@ func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 
 	// Note: Metadata is stored in TransactionMetadataSet with raw CBOR already preserved
@@ -218,7 +233,7 @@ func (b *ShelleyBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ShelleyBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -303,7 +318,10 @@ type shelleyBlockHeaderBodyWire struct {
 func (b *ShelleyBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	var tmp shelleyBlockHeaderBodyWire
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlockHeaderBody.UnmarshalCBOR: decode shelleyBlockHeaderBodyWire: %w",
+			err,
+		)
 	}
 	var prevHash common.Blake2b256
 	// Origin headers encode prev_hash as null. Keep that compatibility scoped
@@ -339,7 +357,10 @@ func (h *ShelleyBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	type tShelleyBlockHeader ShelleyBlockHeader
 	var tmp tShelleyBlockHeader
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyBlockHeader.UnmarshalCBOR: decode tShelleyBlockHeader: %w",
+			err,
+		)
 	}
 	*h = ShelleyBlockHeader(tmp)
 	h.SetCbor(cborData)
@@ -411,7 +432,10 @@ func (u *ShelleyTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch
@@ -440,14 +464,23 @@ func (b *ShelleyTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		Withdrawals common.PreConwayWithdrawals `cbor:"5,keyasint,omitempty"`
 	}
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionBody.UnmarshalCBOR: cbor decode ledger map: %w",
+			err,
+		)
 	}
 	tmp.TxWithdrawals = tmp.Withdrawals
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionBody.UnmarshalCBOR: common validate pre conway certificate types: %w",
+			err,
+		)
 	}
 	*b = ShelleyTransactionBody(tmp.tShelleyTransactionBody)
 	// cardano-ledger decodes the Shelley body with
@@ -458,7 +491,10 @@ func (b *ShelleyTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	// distinguishable from the absent field a zero value would otherwise
 	// look like.
 	if err := b.DecodeValidityIntervalUpperBoundPresence(cborData, b.Ttl); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionBody.UnmarshalCBOR: decode ShelleyTransactionBody: %w",
+			err,
+		)
 	}
 	if !b.ValidityIntervalUpperBoundPresent() {
 		return errors.New(
@@ -589,7 +625,10 @@ func (s *ShelleyTransactionInputSet) UnmarshalCBOR(data []byte) error {
 	}
 	var tmpData []ShelleyTransactionInput
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionInputSet.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	s.items = uniqueShelleyTransactionInputs(tmpData)
 	s.cborData = append(s.cborData[:0], data...)
@@ -737,7 +776,10 @@ func decodeCBORStringLength(data []byte, majorType uint8) (int, int, error) {
 	}
 	value, headerLength, err := decodeCBORArgument(data)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf(
+			"decodeCBORStringLength: decode cbor argument: %w",
+			err,
+		)
 	}
 	if headerLength == 0 {
 		return 0, 0, errors.New("indefinite-length CBOR string")
@@ -875,11 +917,17 @@ func (o *ShelleyTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 		OutputAmount  uint64
 	}
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionOutput.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	address, err := common.NewAddressFromBytesLenient(tmp.OutputAddress)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionOutput.UnmarshalCBOR: common new address from bytes lenient: %w",
+			err,
+		)
 	}
 	o.OutputAddress = address
 	o.OutputAmount = tmp.OutputAmount
@@ -974,10 +1022,16 @@ func (w *ShelleyTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	type tShelleyTransactionWitnessSet ShelleyTransactionWitnessSet
 	var tmp tShelleyTransactionWitnessSet
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionWitnessSet.UnmarshalCBOR: decode tShelleyTransactionWitnessSet: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwaySetTags(cborData, 0, 1, 2); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionWitnessSet.UnmarshalCBOR: common validate pre conway set tags: %w",
+			err,
+		)
 	}
 	*w = ShelleyTransactionWitnessSet(tmp)
 	w.SetCbor(cborData)
@@ -1053,11 +1107,17 @@ func (t *ShelleyTransaction) UnmarshalCBOR(cborData []byte) error {
 	}
 	dec, err := cbor.NewStreamDecoder(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransaction.UnmarshalCBOR: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	var txArray []cbor.RawMessage
 	if _, _, err := dec.Decode(&txArray); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransaction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 
 	// Ensure we have 3 components (body, witness, metadata)
@@ -1326,7 +1386,10 @@ func NewShelleyBlockFromCbor(
 			EraNameShelley,
 			4, // Shelley has 4 elements: header, txs, witnesses, aux
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewShelleyBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

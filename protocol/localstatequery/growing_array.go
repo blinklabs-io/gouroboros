@@ -61,7 +61,10 @@ func (a *growingArray[T]) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"growingArray.UnmarshalCBOR: cborpreflight visit array: %w",
+			err,
+		)
 	}
 	*a = items
 	return nil

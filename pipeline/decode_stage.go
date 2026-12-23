@@ -122,7 +122,10 @@ func (s *DecodeStage) Process(ctx context.Context, item *BlockItem) error {
 
 	if err != nil {
 		item.SetDecodeError(err, duration)
-		return err
+		return fmt.Errorf(
+			"DecodeStage.Process: ledger new block from cbor: %w",
+			err,
+		)
 	}
 
 	item.SetBlock(block, duration)

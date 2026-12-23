@@ -49,7 +49,10 @@ func (q *ShelleyStakePoolStateQuery) UnmarshalCBOR(data []byte) error {
 		"GetStakePoolState query",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyStakePoolStateQuery.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return fmt.Errorf(
@@ -65,11 +68,17 @@ func (q *ShelleyStakePoolStateQuery) UnmarshalCBOR(data []byte) error {
 		"GetStakePoolState pool filter",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyStakePoolStateQuery.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(filters) == 1 {
 		if err := validateStakePoolIdSet(filters[0]); err != nil {
-			return err
+			return fmt.Errorf(
+				"ShelleyStakePoolStateQuery.UnmarshalCBOR: validate stake pool id set: %w",
+				err,
+			)
 		}
 	}
 	var tmp struct {
@@ -79,7 +88,10 @@ func (q *ShelleyStakePoolStateQuery) UnmarshalCBOR(data []byte) error {
 		IncludeDelegators bool
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyStakePoolStateQuery.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	q.Type = tmp.Type
 	q.Pools = tmp.Pools
@@ -102,7 +114,10 @@ func (q ShelleyStakePoolStateQuery) MarshalCBOR() ([]byte, error) {
 	if len(q.Pools) == 1 {
 		poolSet, err := encodeStakePoolIdSet(q.Pools[0].Items())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyStakePoolStateQuery.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		if poolSet == nil {
 			poolSet, err = cbor.Encode(cbor.RawTag{
@@ -110,7 +125,10 @@ func (q ShelleyStakePoolStateQuery) MarshalCBOR() ([]byte, error) {
 				Content: []byte{0x80},
 			})
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"ShelleyStakePoolStateQuery.MarshalCBOR: encode cbor.RawTag: %w",
+					err,
+				)
 			}
 		}
 		poolFilter = append(poolFilter, cbor.RawMessage(poolSet))
@@ -161,7 +179,10 @@ func encodeCanonicalPoolIdSet[T any](poolIds []T) ([]byte, error) {
 	})
 	array, err := cbor.Encode(members)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"encodeCanonicalPoolIdSet: encode CBOR array: %w",
+			err,
+		)
 	}
 	return cbor.Encode(cbor.RawTag{Number: cbor.CborTagSet, Content: array})
 }
@@ -185,7 +206,10 @@ func validateStakePoolIdSet(set []byte) error {
 		label,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateStakePoolIdSet: cborpreflight array items: %w",
+			err,
+		)
 	}
 	for idx := 1; idx < len(items); idx++ {
 		switch cmp := bytes.Compare(items[idx-1], items[idx]); {
@@ -231,7 +255,10 @@ func (r *StakePoolStateResult) UnmarshalCBOR(data []byte) error {
 		"stake pool state result",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolStateResult.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 1 {
 		return fmt.Errorf(
@@ -245,11 +272,17 @@ func (r *StakePoolStateResult) UnmarshalCBOR(data []byte) error {
 		"stake pool state result map",
 		nil,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolStateResult.UnmarshalCBOR: cborpreflight validate map: %w",
+			err,
+		)
 	}
 	var results map[ledger.PoolId]StakePoolStateEntry
 	if _, err := cbor.Decode(fields[0], &results); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolStateResult.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	r.Results = results
 	return nil
@@ -331,7 +364,10 @@ func (e *StakePoolStateEntry) UnmarshalCBOR(data []byte) error {
 		"stake pool state",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolStateEntry.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != stakePoolStateFieldCount {
 		return fmt.Errorf(
@@ -352,7 +388,10 @@ func (e *StakePoolStateEntry) UnmarshalCBOR(data []byte) error {
 			maxLocalStateQuerySetItems,
 			collection.label,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"StakePoolStateEntry.UnmarshalCBOR: cborpreflight array items: %w",
+				err,
+			)
 		}
 	}
 	if !cborIsNull(fields[11]) {
@@ -361,12 +400,15 @@ func (e *StakePoolStateEntry) UnmarshalCBOR(data []byte) error {
 			maxStakePoolStateResultItems,
 			"stake pool delegators",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"StakePoolStateEntry.UnmarshalCBOR: cborpreflight array items: %w",
+				err,
+			)
 		}
 	}
 	var wire stakePoolStateWire
 	if _, err := cbor.Decode(data, &wire); err != nil {
-		return err
+		return fmt.Errorf("decode stakePoolStateWire: %w", err)
 	}
 	tmp := StakePoolStateEntry{
 		Vrf:           wire.Vrf,
@@ -471,7 +513,10 @@ func (p *StakePoolParamsEntry) UnmarshalCBOR(data []byte) error {
 		"stake pool params",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolParamsEntry.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	// The BLS key is only in the record from protocol version 12 on, so the
 	// record has nine fields without it and ten with it.
@@ -513,7 +558,10 @@ func (p *StakePoolParamsEntry) UnmarshalCBOR(data []byte) error {
 			maxLocalStateQuerySetItems,
 			collection.label,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"StakePoolParamsEntry.UnmarshalCBOR: cborpreflight array items: %w",
+				err,
+			)
 		}
 	}
 	// A null in the BLS slot is no key, as the ledger reads it

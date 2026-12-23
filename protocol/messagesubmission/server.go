@@ -175,13 +175,13 @@ func (s *Server) collectionLimit(msgType uint) int {
 func (s *Server) AddMessage(msg *pcommon.DmqMessage) error {
 	// Validate message before adding to queue
 	if err := s.config.TTLValidator.ValidateMessageTTL(msg); err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: validate message ttl: %w", err)
 	}
 	if s.config.Authenticator == nil {
 		return errors.New("dmq: message authenticator not configured")
 	}
 	if err := s.config.Authenticator.VerifyMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: verify message: %w", err)
 	}
 
 	s.lock.Lock()
@@ -241,7 +241,10 @@ func (s *Server) requestMessageIDs(
 		s.config.MaxUnacknowledgedMessageIDs,
 	); err != nil {
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Server.requestMessageIDs: validate message id request: %w",
+			err,
+		)
 	}
 	s.pendingIDRequest = request
 	s.lock.Unlock()
@@ -253,7 +256,7 @@ func (s *Server) requestMessageIDs(
 			s.pendingIDRequest = nil
 		}
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf("Server.requestMessageIDs: send message: %w", err)
 	}
 	return nil
 }
@@ -280,7 +283,10 @@ func (s *Server) RequestMessages(messageIDs [][]byte) error {
 	)
 	if err != nil {
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Server.RequestMessages: requested messages are outstanding: %w",
+			err,
+		)
 	}
 	previousRequested := s.requestedIDs
 	s.requestedIDs = withRequestedIDs(s.requestedIDs, request)
@@ -293,7 +299,7 @@ func (s *Server) RequestMessages(messageIDs [][]byte) error {
 			s.requestedIDs = previousRequested
 		}
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf("Server.RequestMessages: send message: %w", err)
 	}
 	return nil
 }
@@ -472,7 +478,10 @@ func (s *Server) handleReplyMessageIds(msg protocol.Message) error {
 	)
 	if err != nil {
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Server.handleReplyMessageIds: reconcile message ids: %w",
+			err,
+		)
 	}
 	s.requestedIDs = forgetAcknowledgedIDs(
 		s.requestedIDs,
@@ -510,7 +519,10 @@ func (s *Server) handleReplyNoMessageIds() error {
 	)
 	if err != nil {
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Server.handleReplyNoMessageIds: acknowledge message ids: %w",
+			err,
+		)
 	}
 	s.requestedIDs = forgetAcknowledgedIDs(
 		s.requestedIDs,
@@ -546,7 +558,10 @@ func (s *Server) handleReplyMessages(msg protocol.Message) error {
 	request := s.pendingMsgRequest
 	if err := validateMessageReply(request, msgReply.Messages); err != nil {
 		s.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Server.handleReplyMessages: validate message reply: %w",
+			err,
+		)
 	}
 	fresh, err := s.admitFreshMessagesLocked(msgReply.Messages)
 	s.lock.Unlock()

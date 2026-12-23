@@ -260,7 +260,7 @@ func (c *Client) GetSystemStart() (*SystemStartResult, error) {
 	)
 	var result SystemStartResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetSystemStart: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -281,7 +281,10 @@ func (c *Client) GetChainBlockNo() (int64, error) {
 	)
 	result := []any{}
 	if err := c.runQueryMaxItems(query, &result, 2); err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Client.GetChainBlockNo: run query max items: %w",
+			err,
+		)
 	}
 	switch {
 	case len(result) == 1 && result[0] == uint64(0):
@@ -318,7 +321,7 @@ func (c *Client) GetChainPoint() (*pcommon.Point, error) {
 	)
 	var result pcommon.Point
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetChainPoint: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -345,7 +348,10 @@ func (c *Client) GetDebugLedgerConfig() (cbor.RawMessage, error) {
 	)
 	var result cbor.RawMessage
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDebugLedgerConfig: run query: %w",
+			err,
+		)
 	}
 	return result, nil
 }
@@ -364,7 +370,10 @@ func (c *Client) GetEraHistory() ([]EraHistoryResult, error) {
 	query := buildHardForkQuery(QueryTypeHardForkEraHistory)
 	var result eraHistoryReply
 	if err := c.runQuery(query, &result); err != nil {
-		return []EraHistoryResult{}, err
+		return []EraHistoryResult{}, fmt.Errorf(
+			"Client.GetEraHistory: run query: %w",
+			err,
+		)
 	}
 	return result, nil
 }
@@ -384,7 +393,7 @@ func (c *Client) GetEraStart(era uint) (*EraBound, error) {
 	query := buildAnytimeQuery(era, QueryTypeAnytimeEraStart)
 	var result EraStartResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetEraStart: run query: %w", err)
 	}
 	return result.Bound, nil
 }
@@ -402,7 +411,7 @@ func (c *Client) GetEpochNo() (int, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("Client.GetEpochNo: get current era: %w", err)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -410,7 +419,7 @@ func (c *Client) GetEpochNo() (int, error) {
 	)
 	result := []int{}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("Client.GetEpochNo: run query max items: %w", err)
 	}
 	if len(result) == 0 {
 		return 0, errors.New("empty epoch number result")
@@ -435,11 +444,17 @@ func (c *Client) GetNonMyopicMemberRewards(
 	defer c.endCall()
 	stakesSet, err := encodeNonMyopicMemberRewardsSet(keys)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetNonMyopicMemberRewards: encode CBOR array: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetNonMyopicMemberRewards: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -466,7 +481,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCurrentProtocolParams: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -476,7 +494,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdDijkstra:
 		result := []ledger.DijkstraProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -487,7 +508,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdConway:
 		result := []ledger.ConwayProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -498,7 +522,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdBabbage:
 		result := []ledger.BabbageProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -509,7 +536,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdAlonzo:
 		result := []ledger.AlonzoProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -520,7 +550,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdMary:
 		result := []ledger.MaryProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -531,7 +564,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdAllegra:
 		result := []ledger.AllegraProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -542,7 +578,10 @@ func (c *Client) GetCurrentProtocolParams() (lcommon.ProtocolParameters, error) 
 	case ledger.EraIdShelley:
 		result := []ledger.ShelleyProtocolParameters{}
 		if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.GetCurrentProtocolParams: run query max items: %w",
+				err,
+			)
 		}
 		if len(result) == 0 {
 			return nil, errors.New(
@@ -577,7 +616,10 @@ func (c *Client) GetProposedProtocolParamsUpdates() (*ProposedProtocolParamsUpda
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetProposedProtocolParamsUpdates: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -585,7 +627,10 @@ func (c *Client) GetProposedProtocolParamsUpdates() (*ProposedProtocolParamsUpda
 	)
 	var result ProposedProtocolParamsUpdatesResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetProposedProtocolParamsUpdates: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -606,7 +651,10 @@ func (c *Client) GetStakeDistribution() (*StakeDistributionResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDistribution: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -614,7 +662,10 @@ func (c *Client) GetStakeDistribution() (*StakeDistributionResult, error) {
 	)
 	var result StakeDistributionResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDistribution: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -634,7 +685,10 @@ func (c *Client) GetUTxOByAddress(
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetUTxOByAddress: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -643,7 +697,7 @@ func (c *Client) GetUTxOByAddress(
 	)
 	var result UTxOsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetUTxOByAddress: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -661,7 +715,7 @@ func (c *Client) GetUTxOWhole() (*UTxOsResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetUTxOWhole: get current era: %w", err)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -669,7 +723,7 @@ func (c *Client) GetUTxOWhole() (*UTxOsResult, error) {
 	)
 	var result UTxOsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetUTxOWhole: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -688,7 +742,10 @@ func (c *Client) DebugEpochState() (*DebugEpochStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.DebugEpochState: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -710,11 +767,17 @@ func (c *Client) GetFilteredDelegationsAndRewardAccounts(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(creds, "credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredDelegationsAndRewardAccounts: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredDelegationsAndRewardAccounts: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -723,7 +786,10 @@ func (c *Client) GetFilteredDelegationsAndRewardAccounts(
 	)
 	var result FilteredDelegationsAndRewardAccountsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredDelegationsAndRewardAccounts: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -743,11 +809,17 @@ func (c *Client) GetStakeDelegDeposits(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(creds, "credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDelegDeposits: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDelegDeposits: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -756,7 +828,10 @@ func (c *Client) GetStakeDelegDeposits(
 	)
 	var result StakeDelegDepositsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDelegDeposits: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -773,7 +848,10 @@ func (c *Client) GetGenesisConfig() (*GenesisConfigResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetGenesisConfig: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -781,7 +859,10 @@ func (c *Client) GetGenesisConfig() (*GenesisConfigResult, error) {
 	)
 	result := []GenesisConfigResult{}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetGenesisConfig: run query max items: %w",
+			err,
+		)
 	}
 	if len(result) == 0 {
 		return nil, errors.New("empty result from genesis config query")
@@ -804,7 +885,10 @@ func (c *Client) DebugNewEpochState() (*DebugNewEpochStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.DebugNewEpochState: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -846,7 +930,10 @@ func (c *Client) DebugChainDepState() (*DebugChainDepStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.DebugChainDepState: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -869,7 +956,7 @@ func (c *Client) DebugChainDepState() (*DebugChainDepStateResult, error) {
 func runWrappedQuery[T any](c *Client, query any, name string) (*T, error) {
 	result := []T{}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("runWrappedQuery: run query max items: %w", err)
 	}
 	if len(result) == 0 {
 		return nil, fmt.Errorf("empty result from %s query", name)
@@ -888,7 +975,10 @@ func runWrappedQuery[T any](c *Client, query any, name string) (*T, error) {
 func (c *Client) GetOpCertCounters() (map[ledger.Blake2b224]uint64, error) {
 	result, err := c.DebugChainDepState()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetOpCertCounters: debug chain dep state: %w",
+			err,
+		)
 	}
 	return result.OpCertCounters, nil
 }
@@ -905,7 +995,10 @@ func (c *Client) GetRewardProvenance() (*RewardProvenanceResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetRewardProvenance: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -913,7 +1006,7 @@ func (c *Client) GetRewardProvenance() (*RewardProvenanceResult, error) {
 	)
 	var result RewardProvenanceResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetRewardProvenance: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -932,7 +1025,7 @@ func (c *Client) GetUTxOByTxIn(
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetUTxOByTxIn: get current era: %w", err)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -941,7 +1034,7 @@ func (c *Client) GetUTxOByTxIn(
 	)
 	var result UTxOByTxInResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetUTxOByTxIn: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -958,7 +1051,7 @@ func (c *Client) GetStakePools() (*StakePoolsResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetStakePools: get current era: %w", err)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -966,7 +1059,7 @@ func (c *Client) GetStakePools() (*StakePoolsResult, error) {
 	)
 	var result StakePoolsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetStakePools: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -985,7 +1078,10 @@ func (c *Client) GetAccountState() (*AccountStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetAccountState: get current era: %w",
+			err,
+		)
 	}
 	// Every Shelley-based era answers it (queryChainAccountState in
 	// ouroboros-consensus Shelley/Ledger/Query.hs); Byron has no such query.
@@ -1001,7 +1097,7 @@ func (c *Client) GetAccountState() (*AccountStateResult, error) {
 	)
 	var result AccountStateResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetAccountState: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1020,11 +1116,17 @@ func (c *Client) GetStakePoolParams(
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakePoolParams: get current era: %w",
+			err,
+		)
 	}
 	poolSet, err := encodeCanonicalPoolIdSet(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakePoolParams: encode CBOR array: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1033,7 +1135,7 @@ func (c *Client) GetStakePoolParams(
 	)
 	var result StakePoolParamsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetStakePoolParams: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1050,7 +1152,10 @@ func (c *Client) GetRewardInfoPools() (*RewardInfoPoolsResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetRewardInfoPools: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1058,7 +1163,7 @@ func (c *Client) GetRewardInfoPools() (*RewardInfoPoolsResult, error) {
 	)
 	var result RewardInfoPoolsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetRewardInfoPools: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1074,15 +1179,21 @@ func (c *Client) GetPoolState(poolIds []any) (*PoolStateResult, error) {
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(poolIds, "pool IDs"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolState: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPoolState: get current era: %w", err)
 	}
 	poolFilter, err := poolFilterQueryParam(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolState: pool filter query param: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1091,7 +1202,10 @@ func (c *Client) GetPoolState(poolIds []any) (*PoolStateResult, error) {
 	)
 	result := []PoolStateResult{}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolState: run query max items: %w",
+			err,
+		)
 	}
 	if len(result) == 0 {
 		return nil, errors.New("empty result from pool state query")
@@ -1127,11 +1241,17 @@ func (c *Client) GetStakePoolState(
 	defer c.endCall()
 	poolSet, err := encodeStakePoolIdSet(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakePoolState: encode CBOR array: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakePoolState: get current era: %w",
+			err,
+		)
 	}
 	// The pool filter is a StrictMaybe (Set PoolId), encoded as a list: an
 	// empty list selects all pools (SNothing), while a single-element list
@@ -1148,7 +1268,7 @@ func (c *Client) GetStakePoolState(
 	)
 	var result StakePoolStateResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetStakePoolState: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1170,7 +1290,10 @@ func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetLeiosCommittee: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1178,7 +1301,7 @@ func (c *Client) GetLeiosCommittee() (*LeiosCommitteeResult, error) {
 	)
 	var result LeiosCommitteeResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetLeiosCommittee: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1196,11 +1319,17 @@ func (c *Client) GetStakeSnapshots(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(poolIds, "pool IDs"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeSnapshots: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeSnapshots: get current era: %w",
+			err,
+		)
 	}
 	// GetStakeSnapshots takes a StrictMaybe (Set PoolId), encoded as a
 	// list: an empty list selects all pools (SNothing), while a
@@ -1208,7 +1337,10 @@ func (c *Client) GetStakeSnapshots(
 	// those pools (SJust). See dingo issue #2917.
 	poolFilter, err := poolFilterQueryParam(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeSnapshots: pool filter query param: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1232,15 +1364,21 @@ func (c *Client) GetPoolDistr(poolIds []any) (*PoolDistrResult, error) {
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(poolIds, "pool IDs"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolDistr: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPoolDistr: get current era: %w", err)
 	}
 	poolFilter, err := poolFilterQueryParam(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolDistr: pool filter query param: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1249,7 +1387,7 @@ func (c *Client) GetPoolDistr(poolIds []any) (*PoolDistrResult, error) {
 	)
 	var result PoolDistrResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPoolDistr: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1261,7 +1399,10 @@ func poolFilterQueryParam[T any](poolIds []T) ([]any, error) {
 	if len(poolIds) > 0 {
 		poolSet, err := encodeCanonicalPoolIdSet(poolIds)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"poolFilterQueryParam: encode CBOR array: %w",
+				err,
+			)
 		}
 		poolFilter = append(poolFilter, cbor.RawMessage(poolSet))
 	}
@@ -1290,17 +1431,23 @@ func (c *Client) GetPoolDistr2(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(poolIds, "pool IDs"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolDistr2: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPoolDistr2: get current era: %w", err)
 	}
 	// The pool filter is a StrictMaybe encoded as a list, so an empty list asks
 	// about every pool rather than about none.
 	poolFilter, err := poolFilterQueryParam(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetPoolDistr2: pool filter query param: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1309,7 +1456,7 @@ func (c *Client) GetPoolDistr2(
 	)
 	var result StakeDistribution2Result
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPoolDistr2: run query: %w", err)
 	}
 	return &result.Distribution, nil
 }
@@ -1338,7 +1485,10 @@ func (c *Client) GetConstitution() (*ConstitutionResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetConstitution: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1356,7 +1506,10 @@ func (c *Client) GetConstitution() (*ConstitutionResult, error) {
 		Constitution ConstitutionResult
 	}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetConstitution: run query max items: %w",
+			err,
+		)
 	}
 	return &result.Constitution, nil
 }
@@ -1388,7 +1541,7 @@ func (c *Client) GetGovState() (*GovStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetGovState: get current era: %w", err)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1406,7 +1559,10 @@ func (c *Client) GetGovState() (*GovStateResult, error) {
 		State GovStateResult
 	}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetGovState: run query max items: %w",
+			err,
+		)
 	}
 	return &result.State, nil
 }
@@ -1437,11 +1593,14 @@ func (c *Client) GetDRepState(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(credentials, "credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDRepState: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetDRepState: get current era: %w", err)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1491,11 +1650,17 @@ func (c *Client) GetDRepStakeDistr(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(dreps, "DReps"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDRepStakeDistr: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDRepStakeDistr: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1518,7 +1683,7 @@ func (c *Client) GetDRepStakeDistr(
 	)
 	var result DRepStakeDistrResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetDRepStakeDistr: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1559,17 +1724,29 @@ func (c *Client) GetCommitteeMembersState(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(coldCreds, "cold credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCommitteeMembersState: validate local state query set: %w",
+			err,
+		)
 	}
 	if err := validateLocalStateQuerySet(hotCreds, "hot credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCommitteeMembersState: validate local state query set: %w",
+			err,
+		)
 	}
 	if err := validateLocalStateQuerySet(statuses, "statuses"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCommitteeMembersState: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCommitteeMembersState: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1612,7 +1789,10 @@ func (c *Client) GetCommitteeMembersState(
 		State CommitteeMembersStateResult
 	}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetCommitteeMembersState: run query max items: %w",
+			err,
+		)
 	}
 	return &result.State, nil
 }
@@ -1645,11 +1825,17 @@ func (c *Client) GetFilteredVoteDelegatees(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(credentials, "credentials"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredVoteDelegatees: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredVoteDelegatees: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1672,7 +1858,10 @@ func (c *Client) GetFilteredVoteDelegatees(
 	)
 	var result FilteredVoteDelegateesResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetFilteredVoteDelegatees: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -1704,11 +1893,17 @@ func (c *Client) GetSPOStakeDistr(
 	c.busyMutex.Lock()
 	defer c.endCall()
 	if err := validateLocalStateQuerySet(poolIds, "pool IDs"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetSPOStakeDistr: validate local state query set: %w",
+			err,
+		)
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetSPOStakeDistr: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1718,7 +1913,10 @@ func (c *Client) GetSPOStakeDistr(
 	}
 	poolSet, err := encodeCanonicalPoolIdSet(poolIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetSPOStakeDistr: encode CBOR array: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1727,7 +1925,7 @@ func (c *Client) GetSPOStakeDistr(
 	)
 	var result SPOStakeDistrResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetSPOStakeDistr: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1758,7 +1956,7 @@ func (c *Client) GetProposals() (*ProposalsResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetProposals: get current era: %w", err)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1773,7 +1971,7 @@ func (c *Client) GetProposals() (*ProposalsResult, error) {
 	)
 	var result ProposalsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetProposals: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -1806,7 +2004,10 @@ func (c *Client) GetRatifyState() (*RatifyStateResult, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetRatifyState: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1824,7 +2025,10 @@ func (c *Client) GetRatifyState() (*RatifyStateResult, error) {
 		State RatifyStateResult
 	}
 	if err := c.runQueryMaxItems(query, &result, 1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetRatifyState: run query max items: %w",
+			err,
+		)
 	}
 	return &result.State, nil
 }
@@ -1852,7 +2056,10 @@ func (c *Client) GetStakePoolDefaultVote(
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Client.GetStakePoolDefaultVote: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return 0, fmt.Errorf(
@@ -1867,7 +2074,10 @@ func (c *Client) GetStakePoolDefaultVote(
 	)
 	var result StakePoolDefaultVoteResult
 	if err := c.runQuery(query, &result); err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Client.GetStakePoolDefaultVote: run query: %w",
+			err,
+		)
 	}
 	return result.Vote, nil
 }
@@ -1890,7 +2100,10 @@ func (c *Client) GetStakeDistribution2() (*StakeDistribution2Result, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDistribution2: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1898,7 +2111,10 @@ func (c *Client) GetStakeDistribution2() (*StakeDistribution2Result, error) {
 	)
 	var result StakeDistribution2Result
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetStakeDistribution2: run query: %w",
+			err,
+		)
 	}
 	return &result, nil
 }
@@ -1926,7 +2142,10 @@ func (c *Client) GetMaxMajorProtocolVersion() (uint64, error) {
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Client.GetMaxMajorProtocolVersion: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -1934,7 +2153,10 @@ func (c *Client) GetMaxMajorProtocolVersion() (uint64, error) {
 	)
 	var result MaxMajorProtocolVersionResult
 	if err := c.runQuery(query, &result); err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Client.GetMaxMajorProtocolVersion: run query: %w",
+			err,
+		)
 	}
 	return result.Version, nil
 }
@@ -1957,13 +2179,19 @@ func (c *Client) GetDRepDelegations(
 		return nil, unsupportedQueryError("GetDRepDelegations", c.version)
 	}
 	if err := validateLocalStateQuerySet(dreps, "DReps"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDRepDelegations: validate local state query set: %w",
+			err,
+		)
 	}
 	c.busyMutex.Lock()
 	defer c.endCall()
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetDRepDelegations: get current era: %w",
+			err,
+		)
 	}
 	if currentEra < ledger.EraIdConway {
 		return nil, fmt.Errorf(
@@ -1981,7 +2209,7 @@ func (c *Client) GetDRepDelegations(
 	)
 	var result DRepDelegationsResult
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetDRepDelegations: run query: %w", err)
 	}
 	return &result, nil
 }
@@ -2034,7 +2262,10 @@ func (c *Client) GetLedgerPeerSnapshot(
 	}
 	currentEra, err := c.getCurrentEra()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetLedgerPeerSnapshot: get current era: %w",
+			err,
+		)
 	}
 	query := buildShelleyQuery(
 		currentEra,
@@ -2047,7 +2278,10 @@ func (c *Client) GetLedgerPeerSnapshot(
 		Snapshot LedgerPeerSnapshotResult
 	}
 	if err := c.runQuery(query, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.GetLedgerPeerSnapshot: run query: %w",
+			err,
+		)
 	}
 	if result.Snapshot.Version != wantVersion {
 		return nil, fmt.Errorf("%w: got %d, expected %d",
@@ -2188,7 +2422,7 @@ func (c *Client) acquire(acquireTarget AcquireTarget) error {
 		}
 	}
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("client.acquire: send message: %w", err)
 	}
 	err, ok := <-c.acquireResultChan
 	if !ok {
@@ -2205,7 +2439,7 @@ func (c *Client) release() error {
 	}
 	msg := NewMsgRelease()
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("client.release: send message: %w", err)
 	}
 	c.acquired = false
 	c.currentEra = -1
@@ -2262,12 +2496,12 @@ func (c *Client) runQueryMaxItems(
 	msg := NewMsgQuery(query)
 	if !c.acquired {
 		if err := c.acquire(AcquireVolatileTip{}); err != nil {
-			return err
+			return fmt.Errorf("Client.runQueryMaxItems: acquire: %w", err)
 		}
 		c.implicitAcquired = true
 	}
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("Client.runQueryMaxItems: send message: %w", err)
 	}
 	resultCbor, ok := <-c.queryResultChan
 	if !ok {
@@ -2275,11 +2509,11 @@ func (c *Client) runQueryMaxItems(
 	}
 	if maxItems > 0 {
 		if err := boundArray(resultCbor, maxItems, "query result"); err != nil {
-			return err
+			return fmt.Errorf("Client.runQueryMaxItems: bound array: %w", err)
 		}
 	}
 	if _, err := cbor.Decode(resultCbor, result); err != nil {
-		return err
+		return fmt.Errorf("Client.runQueryMaxItems: cbor decode: %w", err)
 	}
 	return nil
 }
@@ -2311,7 +2545,7 @@ func (c *Client) getCurrentEra() (int, error) {
 	query := buildHardForkQuery(QueryTypeHardForkCurrentEra)
 	var result int
 	if err := c.runQuery(query, &result); err != nil {
-		return -1, err
+		return -1, fmt.Errorf("Client.getCurrentEra: run query: %w", err)
 	}
 	c.currentEra = result
 	return result, nil

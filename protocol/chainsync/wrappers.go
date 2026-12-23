@@ -55,7 +55,10 @@ func NewWrappedHeader(
 ) (*WrappedHeader, error) {
 	if era == ledger.BlockHeaderTypeByron {
 		if err := validateByronBlockType(byronType); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewWrappedHeader: validate byron block type: %w",
+				err,
+			)
 		}
 	}
 	w := &WrappedHeader{
@@ -90,18 +93,24 @@ func (w *WrappedHeader) UnmarshalCBOR(data []byte) error {
 		HeaderRaw cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmpHeader); err != nil {
-		return err
+		return fmt.Errorf("WrappedHeader.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	w.Era = tmpHeader.Era
 	switch w.Era {
 	case ledger.BlockHeaderTypeByron:
 		var wrappedHeaderByron wrappedHeaderByron
 		if _, err := cbor.Decode(tmpHeader.HeaderRaw, &wrappedHeaderByron); err != nil {
-			return err
+			return fmt.Errorf(
+				"WrappedHeader.UnmarshalCBOR: decode wrappedHeaderByron: %w",
+				err,
+			)
 		}
 		byronType := wrappedHeaderByron.Metadata.Type
 		if err := validateByronBlockType(byronType); err != nil {
-			return err
+			return fmt.Errorf(
+				"WrappedHeader.UnmarshalCBOR: validate byron block type: %w",
+				err,
+			)
 		}
 		w.byronType = byronType
 		w.byronSize = wrappedHeaderByron.Metadata.Size
@@ -116,7 +125,10 @@ func (w *WrappedHeader) UnmarshalCBOR(data []byte) error {
 	default:
 		var tag cbor.Tag
 		if _, err := cbor.Decode(tmpHeader.HeaderRaw, &tag); err != nil {
-			return err
+			return fmt.Errorf(
+				"WrappedHeader.UnmarshalCBOR: decode cbor.Tag: %w",
+				err,
+			)
 		}
 		headerCbor, ok := tag.Content.([]byte)
 		if !ok {
@@ -156,7 +168,10 @@ func (w *WrappedHeader) MarshalCBOR() ([]byte, error) {
 	}
 	cborData, err := cbor.Encode(ret)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"WrappedHeader.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	return cborData, nil
 }
