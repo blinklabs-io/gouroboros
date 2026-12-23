@@ -344,7 +344,7 @@ func (s *Server) handleQuit() error {
 			"connection_id", s.callbackContext.ConnectionId.String(),
 		)
 	if err := s.ProtocolInstance().SendMessageAndWait(NewMsgDone()); err != nil {
-		return fmt.Errorf("Server.handleQuit: send message and wait: %w", err)
+		return err
 	}
 	// Restart protocol
 	old := s.ProtocolInstance()

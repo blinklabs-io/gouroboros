@@ -580,7 +580,7 @@ func (s *Server) handleDone() error {
 	}
 	if s.config != nil && s.config.DoneFunc != nil {
 		if err := s.config.DoneFunc(callbackContext); err != nil {
-			return fmt.Errorf("Server.handleDone: run done callback: %w", err)
+			return err
 		}
 	}
 	// Restart protocol

@@ -362,16 +362,19 @@ func (cd ConstructorDecoder) ParsedFields() ([]any, error) {
 // MarshalJSON produces Cardano-style AST JSON:
 // {"constructor":N,"fields":[...]}
 func (cd ConstructorDecoder) MarshalJSON() ([]byte, error) {
-	return cd.appendAstJson(nil)
+	buf, err := cd.appendAstJson(nil)
+	if err != nil {
+		// Wrap once here: appendAstJson recurses for nested constructors,
+		// so a wrap inside it would repeat at every level.
+		return nil, fmt.Errorf("ConstructorDecoder.MarshalJSON: %w", err)
+	}
+	return buf, nil
 }
 
 func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
 	fields, err := cd.ParsedFields()
 	if err != nil {
-		return nil, fmt.Errorf(
-			"ConstructorDecoder.appendAstJson: parsed fields: %w",
-			err,
-		)
+		return nil, err
 	}
 	buf = append(buf, `{"constructor":`...)
 	buf = strconv.AppendUint(buf, uint64(cd.tag), 10)
@@ -381,10 +384,7 @@ func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
 			buf = append(buf, ',')
 		}
 		if buf, err = appendAstJson(buf, val); err != nil {
-			return nil, fmt.Errorf(
-				"ConstructorDecoder.appendAstJson: append ast json field: %w",
-				err,
-			)
+			return nil, err
 		}
 	}
 	return append(buf, `]}`...), nil

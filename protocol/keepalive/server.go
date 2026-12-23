@@ -142,7 +142,7 @@ func (s *Server) handleDone(proto *protocol.Protocol) error {
 	if s.config != nil && s.config.DoneFunc != nil {
 		callbackContext := s.callbackContext.withOwner(proto)
 		if err := s.config.DoneFunc(callbackContext); err != nil {
-			return fmt.Errorf("Server.handleDone: run done callback: %w", err)
+			return err
 		}
 	}
 	_ = proto.StopForRestart(proto.CallbackContext())
