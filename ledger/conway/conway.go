@@ -737,14 +737,12 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	// proposal procedures. Decode the keys first so a pre-Conway body cannot
 	// be silently accepted by a struct that happens to retain compatibility
 	// fields elsewhere in the package.
-	hasRemovedField, err := conwayTransactionBodyHasField(cborData, 6)
-	if err != nil {
-		return err
+	if count, _, _ := cbor.MapInfo(cborData); count < 0 {
+		return errors.New("invalid Conway transaction body map")
 	}
-	if hasRemovedField {
-		return ConwayTransactionBodyFieldError{FieldKey: 6}
-	}
-	fields, _, err := cbor.DecodeRawMapView[uint64](cborData)
+	fields, _, err := cbor.DecodeRawMapViewChecked[uint64](
+		cborData, checkConwayTransactionBodyField,
+	)
 	if err != nil {
 		return err
 	}
@@ -842,63 +840,30 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
-	fieldCount, headerSize, indefinite := cbor.MapInfo(cborData)
-	if fieldCount < 0 {
-		return false, errors.New("invalid Conway transaction body map")
+func checkConwayTransactionBodyField(field uint64, value []byte) error {
+	if field == 6 {
+		return ConwayTransactionBodyFieldError{FieldKey: 6}
 	}
-	decoder, err := cbor.NewImmutableCursor(cborData)
-	if err != nil {
-		return false, err
-	}
-	if err := decoder.Advance(int(headerSize)); err != nil {
-		return false, err
-	}
-	for i := 0; indefinite || i < fieldCount; i++ {
-		if indefinite {
-			pos := decoder.Position()
-			if pos >= len(cborData) {
-				return false, errors.New(
-					"unterminated Conway transaction body map",
-				)
-			}
-			if cborData[pos] == 0xff {
-				return false, nil
-			}
-		}
-		var field int
-		if _, _, err := decoder.Decode(&field); err != nil {
-			return false, err
-		}
-		if field == wanted {
-			return true, nil
-		}
-		// The borrowed map view strips self-described tags to match the
-		// copying decoder. These fields require their type on the wire, so
-		// remember the original value head before advancing past it.
-		pos := decoder.Position()
-		if _, _, err := decoder.Skip(); err != nil {
-			return false, err
-		}
-		if pos < len(cborData) && cborData[pos]>>5 == 6 {
-			switch field {
-			case 3, 8, 15, 17, 21:
-				return false, fmt.Errorf(
-					"transaction body field %d must be an unsigned integer",
-					field,
-				)
-			case 7, 11:
-				return false, fmt.Errorf(
-					"transaction body field %d must be a byte string", field,
-				)
-			case 16:
-				return false, fmt.Errorf(
-					"transaction body field %d must be an array or map", field,
-				)
-			}
+	// The borrowed map view strips self-described tags to match the copying
+	// decoder. These fields require their type on the wire.
+	if len(value) > 0 && value[0]>>5 == 6 {
+		switch field {
+		case 3, 8, 15, 17, 21:
+			return fmt.Errorf(
+				"transaction body field %d must be an unsigned integer",
+				field,
+			)
+		case 7, 11:
+			return fmt.Errorf(
+				"transaction body field %d must be a byte string", field,
+			)
+		case 16:
+			return fmt.Errorf(
+				"transaction body field %d must be an array or map", field,
+			)
 		}
 	}
-	return false, nil
+	return nil
 }
 
 func validateConwayTransactionBodyFields(
