@@ -3704,6 +3704,45 @@ func (t transactionWithoutRedeemers) Witnesses() common.TransactionWitnessSet {
 	}
 }
 
+// The execution wrappers embed common.Transaction, which omits the optional
+// presence methods. Without forwarding them the script context reports an
+// explicitly encoded zero as an absent field.
+func (t transactionWithAvailablePlutusScripts) CurrentTreasuryValuePresent() bool {
+	return common.TransactionCurrentTreasuryValuePresent(t.Transaction)
+}
+
+func (t transactionWithAvailablePlutusScripts) ValidityIntervalLowerBound() (uint64, bool) {
+	return common.TransactionValidityIntervalLowerBound(t.Transaction)
+}
+
+func (t transactionWithAvailablePlutusScripts) ValidityIntervalUpperBound() (uint64, bool) {
+	return common.TransactionValidityIntervalUpperBound(t.Transaction)
+}
+
+func (t transactionWithoutGuardingRedeemers) CurrentTreasuryValuePresent() bool {
+	return common.TransactionCurrentTreasuryValuePresent(t.Transaction)
+}
+
+func (t transactionWithoutGuardingRedeemers) ValidityIntervalLowerBound() (uint64, bool) {
+	return common.TransactionValidityIntervalLowerBound(t.Transaction)
+}
+
+func (t transactionWithoutGuardingRedeemers) ValidityIntervalUpperBound() (uint64, bool) {
+	return common.TransactionValidityIntervalUpperBound(t.Transaction)
+}
+
+func (t transactionWithoutRedeemers) CurrentTreasuryValuePresent() bool {
+	return common.TransactionCurrentTreasuryValuePresent(t.Transaction)
+}
+
+func (t transactionWithoutRedeemers) ValidityIntervalLowerBound() (uint64, bool) {
+	return common.TransactionValidityIntervalLowerBound(t.Transaction)
+}
+
+func (t transactionWithoutRedeemers) ValidityIntervalUpperBound() (uint64, bool) {
+	return common.TransactionValidityIntervalUpperBound(t.Transaction)
+}
+
 type witnessSetWithoutRedeemers struct {
 	common.TransactionWitnessSet
 	excluded map[common.RedeemerKey]struct{}
