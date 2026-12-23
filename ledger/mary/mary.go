@@ -65,16 +65,26 @@ type MaryBlock struct {
 }
 
 func (b *MaryBlock) UnmarshalCBOR(cborData []byte) error {
-	if err := common.RejectNullBlockComponents(cborData); err != nil {
+	parts, err := common.DecodeBlockTransactionParts[MaryBlockHeader, MaryTransactionBody, shelley.ShelleyTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
 		return err
 	}
-	type tMaryBlock MaryBlock
-	var tmp tMaryBlock
+	type tmpMaryBlock struct {
+		cbor.StructAsArray
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
+		TransactionMetadataSet common.TransactionMetadataSet
+	}
+	var tmp tmpMaryBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return err
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
 		return err
 	}
@@ -83,12 +93,15 @@ func (b *MaryBlock) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return err
 	}
-	for _, witnessSet := range tmp.TransactionWitnessSets {
+	for _, witnessSet := range parts.Witnesses {
 		if err := common.ValidateNativeScriptConstructors(witnessSet.WsNativeScripts, 5); err != nil {
 			return err
 		}
 	}
-	*b = MaryBlock(tmp)
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
+	b.TransactionMetadataSet = tmp.TransactionMetadataSet
 	b.SetCbor(cborData)
 
 	// Extract and store CBOR for each component

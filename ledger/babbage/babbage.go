@@ -68,15 +68,19 @@ type BabbageBlock struct {
 }
 
 func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
-	if err := common.RejectNullBlockComponents(cborData); err != nil {
+	parts, err := common.DecodeBlockTransactionParts[BabbageBlockHeader, BabbageTransactionBody, BabbageTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
 		return err
 	}
 	// Retain the wire type of the required invalid-transaction array.
 	type tmpBabbageBlock struct {
 		cbor.StructAsArray
-		BlockHeader            *BabbageBlockHeader
-		TransactionBodies      []BabbageTransactionBody
-		TransactionWitnessSets []BabbageTransactionWitnessSet
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
 		TransactionMetadataSet common.BabbageTransactionMetadataSet
 		InvalidTransactions    cbor.RawMessage
 	}
@@ -97,11 +101,11 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	// Convert the wire indices to the platform type without discarding values.
 	result := make([]uint, 0, len(invalidTransactions))
 	for _, val := range invalidTransactions {
-		if val >= uint64(len(tmp.TransactionBodies)) {
+		if val >= uint64(len(parts.Bodies)) {
 			return fmt.Errorf(
 				"invalid transaction index %d outside transaction list length %d",
 				val,
-				len(tmp.TransactionBodies),
+				len(parts.Bodies),
 			)
 		}
 		converted := uint(val)
@@ -119,15 +123,15 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 		b.InvalidTransactions = result
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
 		return err
 	}
 
 	// Assign the other fields
-	b.BlockHeader = tmp.BlockHeader
-	b.TransactionBodies = tmp.TransactionBodies
-	b.TransactionWitnessSets = tmp.TransactionWitnessSets
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
 	b.TransactionMetadataSet = tmp.TransactionMetadataSet.TransactionMetadataSet
 
 	b.SetCbor(cborData)

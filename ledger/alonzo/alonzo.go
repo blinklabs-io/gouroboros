@@ -69,16 +69,20 @@ type AlonzoBlock struct {
 }
 
 func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
-	if err := common.RejectNullBlockComponents(cborData); err != nil {
+	parts, err := common.DecodeBlockTransactionParts[AlonzoBlockHeader, AlonzoTransactionBody, AlonzoTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
 		return err
 	}
 	// Decode wire transaction indices into a fixed-width type before converting
 	// them to the platform type used by the block model.
 	type tmpAlonzoBlock struct {
 		cbor.StructAsArray
-		BlockHeader            *AlonzoBlockHeader
-		TransactionBodies      []AlonzoTransactionBody
-		TransactionWitnessSets []AlonzoTransactionWitnessSet
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
 		TransactionMetadataSet common.TransactionMetadataSet
 		InvalidTransactions    cbor.RawMessage
 	}
@@ -111,11 +115,11 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 				val,
 			)
 		}
-		if val >= uint64(len(tmp.TransactionBodies)) {
+		if val >= uint64(len(parts.Bodies)) {
 			return fmt.Errorf(
 				"invalid transaction index %d outside transaction list length %d",
 				val,
-				len(tmp.TransactionBodies),
+				len(parts.Bodies),
 			)
 		}
 		result = append(result, converted)
@@ -126,15 +130,15 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 		b.InvalidTransactions = result
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
 		return err
 	}
 
 	// Assign the other fields.
-	b.BlockHeader = tmp.BlockHeader
-	b.TransactionBodies = tmp.TransactionBodies
-	b.TransactionWitnessSets = tmp.TransactionWitnessSets
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
 	b.TransactionMetadataSet = tmp.TransactionMetadataSet
 	b.SetCbor(cborData)
 

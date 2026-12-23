@@ -88,7 +88,9 @@ func TestShelleyTransactionAndBlockAcceptSignedNativeScriptNofK(
 		var transaction shelley.ShelleyTransaction
 		require.NoError(t, transaction.UnmarshalCBOR(transactionCbor))
 
-		body := map[uint]any{3: uint64(1)}
+		body := map[uint]any{
+			0: []any{}, 1: []any{}, 2: uint64(0), 3: uint64(1),
+		}
 		blockCbor, err := cbor.Encode([]any{
 			nil,
 			[]any{body},
