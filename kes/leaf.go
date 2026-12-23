@@ -139,7 +139,18 @@ func (fndsaLeaf) SignExpanded(sk, msg []byte) ([]byte, error) {
 	return fndsa.Sign(nil, sk, fndsa.DOMAIN_NONE, 0, msg)
 }
 
-func (fndsaLeaf) Verify(vk, msg, sig []byte) bool {
+// Verify reports whether sig is a valid signature of msg under vk.
+//
+// NOTE: a panic from the underlying library is treated as a rejected
+// signature. Verification is a pure function, and callers check untrusted
+// signatures on worker goroutines that have no recover of their own, so a
+// malformed signature must never take the process down.
+func (fndsaLeaf) Verify(vk, msg, sig []byte) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
 	return fndsa.Verify(vk, fndsa.DOMAIN_NONE, 0, msg, sig)
 }
 
