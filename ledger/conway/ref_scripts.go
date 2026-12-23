@@ -50,7 +50,10 @@ func UtxoValidateRefScriptSizePerTx(
 	}
 	totalSize, err := common.ConsumedReferenceScriptSize(tx, ls)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxoValidateRefScriptSizePerTx: common consumed reference script size: %w",
+			err,
+		)
 	}
 	if totalSize > MaxRefScriptSizePerTx {
 		return common.RefScriptSizePerTxTooLargeError{
@@ -87,7 +90,10 @@ func ValidateRefScriptSizePerBlock(
 		nil,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateRefScriptSizePerBlock: common consumed reference script size per block: %w",
+			err,
+		)
 	}
 	if totalSize > MaxRefScriptSizePerBlock {
 		return common.RefScriptSizePerBlockTooLargeError{
@@ -164,7 +170,7 @@ func MinFeeTxWithRefScriptSize(
 	}
 	baseFee, err := MinFeeTx(tx, pparams)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("MinFeeTxWithRefScriptSize: min fee tx: %w", err)
 	}
 	refScriptFee, err := CalculateRefScriptFee(
 		scriptSize,
@@ -173,7 +179,10 @@ func MinFeeTxWithRefScriptSize(
 		&cbor.Rat{Rat: big.NewRat(6, 5)},
 	)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"MinFeeTxWithRefScriptSize: calculate ref script fee: %w",
+			err,
+		)
 	}
 	if baseFee > math.MaxUint64-refScriptFee {
 		return 0, errors.New("minimum transaction fee overflow")
@@ -190,7 +199,10 @@ func MinFeeTxWithUtxo(
 ) (uint64, error) {
 	scriptSize, err := common.ConsumedReferenceScriptSize(tx, utxoState)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"MinFeeTxWithUtxo: common consumed reference script size: %w",
+			err,
+		)
 	}
 	return MinFeeTxWithRefScriptSize(tx, pparams, scriptSize)
 }

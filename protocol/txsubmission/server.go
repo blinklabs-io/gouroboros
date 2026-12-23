@@ -287,7 +287,10 @@ func (s *Server) requestTxIds(
 	); err != nil {
 		s.stateMu.Unlock()
 		s.protocolMu.RUnlock()
-		return nil, err
+		return nil, fmt.Errorf(
+			"Server.requestTxIds: check request tx ids style: %w",
+			err,
+		)
 	}
 	pending := &pendingTxIdsRequest{
 		blocking:  blocking,
@@ -311,7 +314,7 @@ func (s *Server) requestTxIds(
 			s.pendingTxIds = nil
 		}
 		s.stateMu.Unlock()
-		return nil, err
+		return nil, fmt.Errorf("Server.requestTxIds: send message: %w", err)
 	}
 	// Wait for result
 	select {
@@ -369,7 +372,10 @@ func (s *Server) RequestTxs(txIds []TxId) ([]TxBody, error) {
 	if err := requestedTxIdsAreOutstanding(s.outstandingTxIds, txIds); err != nil {
 		s.stateMu.Unlock()
 		s.protocolMu.RUnlock()
-		return nil, err
+		return nil, fmt.Errorf(
+			"Server.RequestTxs: requested tx ids are outstanding: %w",
+			err,
+		)
 	}
 	advertisedSizes := make(map[TxId]uint32, len(s.outstandingTxIds))
 	for _, txIdAndSize := range s.outstandingTxIds {
@@ -404,7 +410,7 @@ func (s *Server) RequestTxs(txIds []TxId) ([]TxBody, error) {
 			s.pendingTxs = nil
 		}
 		s.stateMu.Unlock()
-		return nil, err
+		return nil, fmt.Errorf("Server.RequestTxs: send message: %w", err)
 	}
 	// Wait for result
 	select {

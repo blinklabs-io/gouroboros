@@ -98,7 +98,10 @@ func ValidateNonNegativeBoundedRatCBOR(raw []byte) error {
 func ValidateNonNegativeBoundedRatCBORForVersion(raw []byte, version uint) error {
 	var tagged cbor.RawTag
 	if _, err := cbor.Decode(raw, &tagged); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateNonNegativeBoundedRatCBORForVersion: decode cbor.RawTag: %w",
+			err,
+		)
 	}
 	if tagged.Number != cbor.CborTagRational {
 		return fmt.Errorf("expected CBOR rational tag, got %d", tagged.Number)
@@ -109,7 +112,10 @@ func ValidateNonNegativeBoundedRatCBORForVersion(raw []byte, version uint) error
 		var err error
 		count, err = cbor.ListLength(content)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateNonNegativeBoundedRatCBORForVersion: cbor list length: %w",
+				err,
+			)
 		}
 	}
 	if count >= 0 && count != 2 {
@@ -117,7 +123,10 @@ func ValidateNonNegativeBoundedRatCBORForVersion(raw []byte, version uint) error
 	}
 	var components [2]cbor.RawMessage
 	if _, err := cbor.Decode(tagged.Content, &components); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateNonNegativeBoundedRatCBORForVersion: decode CBOR array: %w",
+			err,
+		)
 	}
 	if version >= 12 {
 		if len(components[0]) == 0 || components[0][0]>>5 != 0 {
@@ -196,7 +205,10 @@ func ValidateNonNegativeBoundedRatArrayCBORForVersion(
 	// an indefinite one without retaining items.
 	count, err := cbor.ListLength(raw)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateNonNegativeBoundedRatArrayCBORForVersion: cbor list length: %w",
+			err,
+		)
 	}
 	if count > maxBoundedRatArrayItems {
 		return fmt.Errorf(
@@ -207,7 +219,10 @@ func ValidateNonNegativeBoundedRatArrayCBORForVersion(
 	}
 	var values []cbor.RawMessage
 	if _, err := cbor.Decode(raw, &values); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateNonNegativeBoundedRatArrayCBORForVersion: decode CBOR array: %w",
+			err,
+		)
 	}
 	for index, value := range values {
 		if err := ValidateNonNegativeBoundedRatCBORForVersion(
@@ -230,7 +245,7 @@ func rawCBORInteger(raw []byte) (*big.Int, error) {
 	}
 	var value any
 	if _, err := cbor.Decode(raw, &value); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("rawCBORInteger: cbor decode: %w", err)
 	}
 	result := new(big.Int)
 	switch integer := value.(type) {
@@ -290,7 +305,10 @@ func (p *ExUnitPrice) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"execution prices",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ExUnitPrice.UnmarshalCBOR: validate definite cbor array length: %w",
+			err,
+		)
 	}
 	type tExUnitPrice ExUnitPrice
 	var decoded tExUnitPrice

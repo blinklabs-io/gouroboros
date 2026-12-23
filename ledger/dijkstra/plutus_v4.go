@@ -42,11 +42,17 @@ func dijkstraPlutusV4Context(
 ) (data.PlutusData, error) {
 	txInfo, err := level.cachedTxInfoV4()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraPlutusV4Context: cached tx info v4: %w",
+			err,
+		)
 	}
 	purposeData, scriptInfo, err := dijkstraPurposeV4(purpose, key)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraPlutusV4Context: dijkstra purpose v4: %w",
+			err,
+		)
 	}
 	_ = purposeData // The purpose is represented in txInfoRedeemers.
 	if guarding, ok := purpose.(script.ScriptPurposeGuarding); ok &&
@@ -58,7 +64,10 @@ func dijkstraPlutusV4Context(
 			guarding.ScriptHash(),
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraPlutusV4Context: dijkstra top tx info v4: %w",
+				err,
+			)
 		}
 		scriptInfo = data.NewConstr(
 			6,
@@ -105,27 +114,33 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 		common.ProtocolVersionDijkstra,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: script new tx info v3 from transaction: %w",
+			err,
+		)
 	}
 	inputs, err := dijkstraInputsV4(
 		script.SortInputs(level.tx.Inputs()),
 		level.view.ResolvedInputs,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTxInfoV4: dijkstra inputs v4: %w", err)
 	}
 	referenceInputs, err := dijkstraInputsV4(
 		script.SortInputs(level.tx.ReferenceInputs()),
 		level.view.ResolvedReferenceInputs,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTxInfoV4: dijkstra inputs v4: %w", err)
 	}
 	outputs := make([]data.PlutusData, 0, len(level.tx.Outputs()))
 	for _, output := range level.tx.Outputs() {
 		translated, err := dijkstraOutputV4(output)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTxInfoV4: dijkstra output v4: %w",
+				err,
+			)
 		}
 		outputs = append(outputs, translated)
 	}
@@ -133,27 +148,42 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 	for _, certificate := range level.tx.Certificates() {
 		translated, err := dijkstraCertificateV4(certificate)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTxInfoV4: dijkstra certificate v4: %w",
+				err,
+			)
 		}
 		certificates = append(certificates, translated)
 	}
 	redeemers, err := dijkstraRedeemersV4(level)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: dijkstra redeemers v4: %w",
+			err,
+		)
 	}
 	withdrawals, err := dijkstraWithdrawalsV4(level.tx.Withdrawals())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: dijkstra withdrawals v4: %w",
+			err,
+		)
 	}
 	directDeposits, balanceIntervals, guards, requiredGuards, err := dijkstraBodyFieldsV4(
 		level.tx.body,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: dijkstra body fields v4: %w",
+			err,
+		)
 	}
 	validRange, err := dijkstraPOSIXTimeRangeV4(level)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: dijkstra posix time range v4: %w",
+			err,
+		)
 	}
 
 	mint := level.tx.AssetMint()
@@ -169,12 +199,15 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 		level.tx.ProposalProcedures(),
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: dijkstra proposal procedures v4: %w",
+			err,
+		)
 	}
 
 	votes, err := dijkstraVotesV4(base.Votes.ToPlutusData())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTxInfoV4: dijkstra votes v4: %w", err)
 	}
 
 	return data.NewList(
@@ -211,7 +244,10 @@ func dijkstraPOSIXTimeRangeV4(
 			level.tx.ValidityIntervalStart(),
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraPOSIXTimeRangeV4: slot to time: %w",
+				err,
+			)
 		}
 		lower = big.NewInt(value.UnixMilli())
 	}
@@ -219,7 +255,10 @@ func dijkstraPOSIXTimeRangeV4(
 	if slot, present := level.tx.ValidityIntervalUpperBound(); present {
 		value, err := level.slotState.SlotToTime(slot)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraPOSIXTimeRangeV4: slot to time: %w",
+				err,
+			)
 		}
 		upper = big.NewInt(value.UnixMilli())
 	}
@@ -270,7 +309,10 @@ func dijkstraInputsV4(
 		}
 		output, err := dijkstraOutputV4(utxo.Output)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraInputsV4: dijkstra output v4: %w",
+				err,
+			)
 		}
 		ret = append(ret, data.NewList(dijkstraTxOutRefV4(input), output))
 	}
@@ -292,7 +334,7 @@ func dijkstraOutputV4(
 	}
 	address, err := dijkstraAddressV4(output.Address())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraOutputV4: dijkstra address v4: %w", err)
 	}
 	valuePairs := make([][2]data.PlutusData, 0, 2)
 	amount := output.Amount()
@@ -381,11 +423,17 @@ func dijkstraRedeemersV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 	for key, value := range wits.Redeemers().Iter() {
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraRedeemersV4: dijkstra purpose for key: %w",
+				err,
+			)
 		}
 		purposeData, _, err := dijkstraPurposeV4(purpose, key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraRedeemersV4: dijkstra purpose v4: %w",
+				err,
+			)
 		}
 		pairs = append(
 			pairs,
@@ -468,7 +516,10 @@ func dijkstraPurposeV4(
 	case script.ScriptPurposeCertifying:
 		certificate, err := dijkstraCertificateV4(p.Certificate)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"dijkstraPurposeV4: dijkstra certificate v4: %w",
+				err,
+			)
 		}
 		return data.NewConstr(3, hash, index, certificate),
 			data.NewConstr(3, index, certificate), nil
@@ -478,7 +529,10 @@ func dijkstraPurposeV4(
 	case script.ScriptPurposeProposing:
 		proposalData, err := dijkstraProposalProcedureV4(p.ProposalProcedure)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"dijkstraPurposeV4: dijkstra proposal procedure v4: %w",
+				err,
+			)
 		}
 		return data.NewConstr(5, hash, index, proposalData),
 			data.NewConstr(5, index, proposalData), nil
@@ -498,7 +552,10 @@ func dijkstraWithdrawalsV4(
 	for idx, address := range sortedAddresses {
 		credential, err := address.RewardAccountCredential()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraWithdrawalsV4: reward account credential: %w",
+				err,
+			)
 		}
 		pairs[idx] = [2]data.PlutusData{
 			credential.ToPlutusData(), data.NewInteger(withdrawals[address]),
@@ -540,12 +597,18 @@ func dijkstraBodyFieldsV4(body common.TransactionBody) (
 	}
 	directDeposits, err = dijkstraDirectDepositsV4(deposits)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, fmt.Errorf(
+			"dijkstraBodyFieldsV4: dijkstra direct deposits v4: %w",
+			err,
+		)
 	}
 	if len(intervals) > 0 {
 		balanceIntervals, err = dijkstraAccountBalanceIntervalsV4(intervals)
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, nil, nil, nil, fmt.Errorf(
+				"dijkstraBodyFieldsV4: dijkstra account balance intervals v4: %w",
+				err,
+			)
 		}
 	}
 	if guardSet != nil {
@@ -572,7 +635,10 @@ func dijkstraBodyFieldsV4(body common.TransactionBody) (
 	if len(required) > 0 {
 		requiredGuards, err = dijkstraRequiredTopLevelGuardsV4(required)
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, nil, nil, nil, fmt.Errorf(
+				"dijkstraBodyFieldsV4: dijkstra required top level guards v4: %w",
+				err,
+			)
 		}
 	}
 	return directDeposits, balanceIntervals, guards, requiredGuards, nil
@@ -606,7 +672,10 @@ func dijkstraAccountBalanceIntervalsV4(
 		map[cbor.ByteString]*DijkstraAccountBalanceInterval(intervals),
 		"account balance intervals",
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraAccountBalanceIntervalsV4: validate dijkstra account address map keys: %w",
+			err,
+		)
 	}
 	addresses := sortedDijkstraAccountAddresses(intervals)
 	pairs := make([][2]data.PlutusData, 0, len(addresses))
@@ -618,15 +687,24 @@ func dijkstraAccountBalanceIntervalsV4(
 			)
 		}
 		if err := validateDijkstraAccountBalanceInterval(interval); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraAccountBalanceIntervalsV4: validate dijkstra account balance interval: %w",
+				err,
+			)
 		}
 		address, err := dijkstraAddressFromKey(addressBytes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraAccountBalanceIntervalsV4: dijkstra address from key: %w",
+				err,
+			)
 		}
 		credential, err := address.RewardAccountCredential()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraAccountBalanceIntervalsV4: reward account credential: %w",
+				err,
+			)
 		}
 		pairs = append(pairs, [2]data.PlutusData{
 			credential.ToPlutusData(),
@@ -715,7 +793,10 @@ func dijkstraRequiredTopLevelGuardsV4(
 		rawRequired,
 		"required top-level guards",
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraRequiredTopLevelGuardsV4: validate dijkstra credential map keys: %w",
+			err,
+		)
 	}
 	credentials := sortedDijkstraCredentials(rawRequired)
 	pairs := make([][2]data.PlutusData, 0, len(credentials))
@@ -723,7 +804,10 @@ func dijkstraRequiredTopLevelGuardsV4(
 		value := data.NewConstr(1)
 		datum := required[credential]
 		if err := validateDijkstraRequiredTopLevelGuardDatum(datum); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraRequiredTopLevelGuardsV4: validate dijkstra required top level guard datum: %w",
+				err,
+			)
 		}
 		if datum != nil {
 			// Normalize: datum.Data comes straight off cbor.Decode, so it
@@ -748,11 +832,17 @@ func dijkstraDirectDepositsV4(
 	for idx, addressBytes := range addresses {
 		address, err := dijkstraAddressFromKey(addressBytes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraDirectDepositsV4: dijkstra address from key: %w",
+				err,
+			)
 		}
 		credential, err := address.RewardAccountCredential()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraDirectDepositsV4: reward account credential: %w",
+				err,
+			)
 		}
 		pairs[idx] = [2]data.PlutusData{
 			credential.ToPlutusData(),
@@ -770,7 +860,10 @@ type dijkstraCredentialKey struct {
 func (k *dijkstraCredentialKey) UnmarshalCBOR(raw []byte) error {
 	var credential common.Credential
 	if _, err := cbor.Decode(raw, &credential); err != nil {
-		return err
+		return fmt.Errorf(
+			"dijkstraCredentialKey.UnmarshalCBOR: decode common.Credential: %w",
+			err,
+		)
 	}
 	k.Type = credential.CredType
 	k.Hash = credential.Credential
@@ -797,7 +890,10 @@ func dijkstraProposalProceduresV4(
 	for _, value := range values {
 		item, err := dijkstraProposalProcedureV4(value)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraProposalProceduresV4: dijkstra proposal procedure v4: %w",
+				err,
+			)
 		}
 		items = append(items, item)
 	}
@@ -827,11 +923,17 @@ func dijkstraProposalProcedureV4(
 		"proposal procedure",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraProposalProcedureV4: dijkstra list encoded fields v4: %w",
+			err,
+		)
 	}
 	action, err := dijkstraGovActionV4(fields[2])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraProposalProcedureV4: dijkstra gov action v4: %w",
+			err,
+		)
 	}
 	return data.NewList(fields[0], fields[1], action), nil
 }
@@ -877,7 +979,10 @@ func dijkstraGovActionV4(value data.PlutusData) (data.PlutusData, error) {
 	}
 	actionId, err := dijkstraMaybeGovActionIdV4(fields[0])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraGovActionV4: dijkstra maybe gov action id v4: %w",
+			err,
+		)
 	}
 	fields[0] = actionId
 	for _, idx := range layout.products {
@@ -887,7 +992,10 @@ func dijkstraGovActionV4(value data.PlutusData) (data.PlutusData, error) {
 			"governance action field",
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraGovActionV4: dijkstra list encoded fields v4: %w",
+				err,
+			)
 		}
 		fields[idx] = data.NewList(product...)
 	}
@@ -913,7 +1021,10 @@ func dijkstraMaybeGovActionIdV4(
 		"governance action id",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraMaybeGovActionIdV4: dijkstra list encoded fields v4: %w",
+			err,
+		)
 	}
 	return data.NewConstr(0, data.NewList(id...)), nil
 }
@@ -941,7 +1052,10 @@ func dijkstraVotesV4(value data.PlutusData) (data.PlutusData, error) {
 				"governance action id",
 			)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"dijkstraVotesV4: dijkstra list encoded fields v4: %w",
+					err,
+				)
 			}
 			actionPairs[actionIdx][0] = data.NewList(id...)
 		}

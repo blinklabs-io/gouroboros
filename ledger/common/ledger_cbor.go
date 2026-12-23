@@ -53,7 +53,10 @@ func appendLedgerInt64List(dst []byte, values []int64) ([]byte, error) {
 	}
 	encoded, err := cbor.Encode(values)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"appendLedgerInt64List: encode CBOR array: %w",
+			err,
+		)
 	}
 	if len(values) <= ledgerLengthThreshold {
 		return append(dst, encoded...), nil
@@ -86,12 +89,15 @@ func EncodeCostModels(models map[uint][]int64) ([]byte, error) {
 	for _, key := range keys {
 		encodedKey, err := cbor.Encode(key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("EncodeCostModels: cbor encode: %w", err)
 		}
 		ret = append(ret, encodedKey...)
 		ret, err = appendLedgerInt64List(ret, models[key])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeCostModels: append ledger int64 list: %w",
+				err,
+			)
 		}
 	}
 	return appendLedgerMapBreak(ret, uint64(len(keys))), nil
@@ -108,7 +114,10 @@ func ReplaceCostModelsArrayItem(
 ) ([]byte, error) {
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(encoded, &items); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ReplaceCostModelsArrayItem: decode CBOR array: %w",
+			err,
+		)
 	}
 	if index < 0 || index >= len(items) {
 		return nil, fmt.Errorf(
@@ -119,7 +128,10 @@ func ReplaceCostModelsArrayItem(
 	}
 	costModels, err := EncodeCostModels(models)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ReplaceCostModelsArrayItem: encode CBOR map: %w",
+			err,
+		)
 	}
 	items[index] = costModels
 	return cbor.Encode(items)
@@ -136,14 +148,20 @@ func ReplaceCostModelsMapItem(
 ) ([]byte, error) {
 	var fields map[uint]cbor.RawMessage
 	if _, err := cbor.Decode(encoded, &fields); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ReplaceCostModelsMapItem: decode CBOR map: %w",
+			err,
+		)
 	}
 	if _, ok := fields[key]; !ok {
 		return encoded, nil
 	}
 	costModels, err := EncodeCostModels(models)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ReplaceCostModelsMapItem: encode CBOR map: %w",
+			err,
+		)
 	}
 	fields[key] = costModels
 	return cbor.Encode(fields)

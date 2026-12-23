@@ -132,7 +132,10 @@ func (s *TachysLeaderSelector) Leader(
 	}
 	sample, err := TachysSample(epochNonce, slot)
 	if err != nil {
-		return common.PoolKeyHash{}, err
+		return common.PoolKeyHash{}, fmt.Errorf(
+			"TachysLeaderSelector.Leader: tachys sample: %w",
+			err,
+		)
 	}
 	return s.LeaderForSample(sample[:])
 }
@@ -174,7 +177,10 @@ func (s *TachysLeaderSelector) IsLeader(
 ) (bool, error) {
 	leader, err := s.Leader(epochNonce, slot)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"TachysLeaderSelector.IsLeader: leader: %w",
+			err,
+		)
 	}
 	return subtle.ConstantTimeCompare(leader[:], poolID[:]) == 1, nil
 }
@@ -218,7 +224,7 @@ func IsTachysSlotLeader(
 		issuerVkey,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("IsTachysSlotLeader: authorize issuer: %w", err)
 	}
 	if !authorized {
 		return &LeaderElectionResult{}, nil
@@ -238,7 +244,7 @@ func IsTachysSlotLeader(
 	}
 	proof, output, err := vrfSigner.Prove(vrfInput)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("IsTachysSlotLeader: prove: %w", err)
 	}
 	if len(proof) != vrf.ProofSize {
 		return nil, fmt.Errorf(

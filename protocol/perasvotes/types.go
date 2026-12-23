@@ -95,11 +95,11 @@ func (v Vote) MarshalCBOR() ([]byte, error) {
 		return raw, nil
 	}
 	if err := v.Validate(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Vote.MarshalCBOR: validate: %w", err)
 	}
 	proof, err := v.VotingProof.MarshalCBOR()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("marshal cbor: %w", err)
 	}
 	return cbor.Encode([]any{
 		v.VoterID,
@@ -149,11 +149,11 @@ func (v *Vote) UnmarshalCBOR(cborData []byte) error {
 		{7, &tmp.KESSignature, "KES signature"},
 	} {
 		if err := decode(field.index, field.value, field.name); err != nil {
-			return err
+			return fmt.Errorf("Vote.UnmarshalCBOR: decode: %w", err)
 		}
 	}
 	if err := tmp.Validate(); err != nil {
-		return err
+		return fmt.Errorf("Vote.UnmarshalCBOR: validate: %w", err)
 	}
 	tmp.SetCbor(cborData)
 	*v = tmp

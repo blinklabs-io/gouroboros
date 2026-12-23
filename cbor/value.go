@@ -84,7 +84,7 @@ func (v *Value) UnmarshalCBOR(data []byte) error {
 	}
 	decMode, err := getDecMode()
 	if err != nil {
-		return err
+		return fmt.Errorf("Value.UnmarshalCBOR: get dec mode: %w", err)
 	}
 	if decMode == nil {
 		return errors.New("CBOR decoder mode not initialized")
@@ -98,6 +98,9 @@ func (v *Value) UnmarshalCBOR(data []byte) error {
 		rejectDuplicateMapKeys,
 		decMode,
 	)
+	if err != nil {
+		err = fmt.Errorf("Value.UnmarshalCBOR: decode value: %w", err)
+	}
 	return err
 }
 
@@ -496,11 +499,17 @@ func (b *valueBudget) spendCollections(data []byte) error {
 		switch {
 		case top.major == 4:
 			if err := b.spendArrayElement(); err != nil {
-				return err
+				return fmt.Errorf(
+					"valueBudget.spendCollections: spend array element: %w",
+					err,
+				)
 			}
 		case top.major == 5 && top.read%2 == 0:
 			if err := b.spendMapPair(); err != nil {
-				return err
+				return fmt.Errorf(
+					"valueBudget.spendCollections: spend map pair: %w",
+					err,
+				)
 			}
 		}
 		top.read++
@@ -595,7 +604,10 @@ func (v Value) MarshalJSON() ([]byte, error) {
 		buf = append(buf, `,"json":`...)
 		var err error
 		if buf, err = appendAstJson(buf, v.value); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Value.MarshalJSON: append ast json: %w",
+				err,
+			)
 		}
 	}
 	return append(buf, '}'), nil
@@ -1231,6 +1243,9 @@ func (l *LazyValue) Decode() (any, error) {
 		l.value = &Value{}
 	}
 	err := l.value.UnmarshalCBOR([]byte(l.value.cborData))
+	if err != nil {
+		err = fmt.Errorf("LazyValue.Decode: unmarshal cbor: %w", err)
+	}
 	return l.Value(), err
 }
 

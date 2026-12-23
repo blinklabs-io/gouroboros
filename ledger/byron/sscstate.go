@@ -420,7 +420,10 @@ func validateSscPayloadShape(
 		if err := validateSscByteStringMap(
 			rest[0], validateSscByteString, "openings",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateSscPayloadShape: validate ssc byte string map: %w",
+				err,
+			)
 		}
 		return validateSscSet(rest[1], validateVssCertificate)
 	case SscTypeShares:
@@ -432,7 +435,10 @@ func validateSscPayloadShape(
 			)
 		}
 		if err := validateSscSharesMap(rest[0]); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateSscPayloadShape: validate ssc shares map: %w",
+				err,
+			)
 		}
 		return validateSscSet(rest[1], validateVssCertificate)
 	case SscTypeCertificates:
@@ -602,13 +608,19 @@ func validateSscArray(
 func validateSignedCommitment(raw cbor.RawMessage) error {
 	fields, err := validateSscArray(raw, 3, "signed commitment")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateSignedCommitment: validate ssc array: %w",
+			err,
+		)
 	}
 	if err := validateSscByteString(fields[0]); err != nil {
 		return fmt.Errorf("verification key: %w", err)
 	}
 	if err := validateCommitment(fields[1]); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateSignedCommitment: validate commitment: %w",
+			err,
+		)
 	}
 	return validateSscByteString(fields[2])
 }
@@ -616,14 +628,17 @@ func validateSignedCommitment(raw cbor.RawMessage) error {
 func validateCommitment(raw cbor.RawMessage) error {
 	fields, err := validateSscArray(raw, 2, "commitment")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateCommitment: validate ssc array: %w", err)
 	}
 	if err := validateSscByteStringMap(
 		fields[0], func(value cbor.RawMessage) error {
 			return validateSscByteStringList(value, "commitment shares")
 		}, "commitment shares",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateCommitment: validate ssc byte string map: %w",
+			err,
+		)
 	}
 	return validateSecretProof(fields[1])
 }
@@ -631,7 +646,7 @@ func validateCommitment(raw cbor.RawMessage) error {
 func validateSecretProof(raw cbor.RawMessage) error {
 	fields, err := validateSscArray(raw, 4, "secret proof")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateSecretProof: validate ssc array: %w", err)
 	}
 	for idx := 0; idx < 3; idx++ {
 		if err := validateSscByteString(fields[idx]); err != nil {
@@ -646,7 +661,7 @@ func validateSecretProof(raw cbor.RawMessage) error {
 func validateVssCertificate(raw cbor.RawMessage) error {
 	fields, err := validateSscArray(raw, 4, "VSS certificate")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateVssCertificate: validate ssc array: %w", err)
 	}
 	if err := validateSscByteString(fields[0]); err != nil {
 		return fmt.Errorf("verification key: %w", err)
@@ -732,7 +747,7 @@ func checkSscProofCore(
 			proofSlice[1],
 			common.Blake2b256Hash(rest[0]),
 		); err != nil {
-			return err
+			return fmt.Errorf("checkSscProofCore: check hash: %w", err)
 		}
 		certsHash, err := localCertificatesHash(rest[1])
 		if err != nil {
@@ -785,7 +800,10 @@ func checkSscProofCore(
 func localCertificatesHash(raw cbor.RawMessage) (common.Blake2b256, error) {
 	certs, err := decodeIdentitySet(raw, certificatePubkeyFieldIndex)
 	if err != nil {
-		return common.Blake2b256{}, err
+		return common.Blake2b256{}, fmt.Errorf(
+			"localCertificatesHash: decode identity set: %w",
+			err,
+		)
 	}
 	return canonicalMapHash(certs), nil
 }

@@ -98,11 +98,14 @@ type ByronGenesisVssCert struct {
 func (g *ByronGenesis) GenesisUtxos() ([]common.Utxo, error) {
 	avvmUtxos, err := g.avvmUtxos()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ByronGenesis.GenesisUtxos: avvm utxos: %w", err)
 	}
 	nonAvvmUtxos, err := g.nonAvvmUtxos()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ByronGenesis.GenesisUtxos: non avvm utxos: %w",
+			err,
+		)
 	}
 	ret := slices.Concat(
 		avvmUtxos,
@@ -134,7 +137,10 @@ func (g *ByronGenesis) avvmUtxos() ([]common.Utxo, error) {
 		// Build address from redeem pubkey
 		pubkeyBytes, err := base64.URLEncoding.DecodeString(pubkey)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronGenesis.avvmUtxos: decode string: %w",
+				err,
+			)
 		}
 		attributes := common.ByronAddressAttributes{}
 		switch g.RequiresNetworkMagic {
@@ -157,15 +163,21 @@ func (g *ByronGenesis) avvmUtxos() ([]common.Utxo, error) {
 		}
 		tmpAddr, err := common.NewByronAddressRedeem(pubkeyBytes, attributes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronGenesis.avvmUtxos: common new byron address redeem: %w",
+				err,
+			)
 		}
 		tmpAmount, err := strconv.ParseUint(amount, 10, 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronGenesis.avvmUtxos: strconv parse uint: %w",
+				err,
+			)
 		}
 		addrBytes, err := tmpAddr.Bytes()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ByronGenesis.avvmUtxos: bytes: %w", err)
 		}
 		ret = append(
 			ret,
@@ -189,15 +201,21 @@ func (g *ByronGenesis) nonAvvmUtxos() ([]common.Utxo, error) {
 	for address, amount := range g.NonAvvmBalances {
 		tmpAddr, err := common.NewAddress(address)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronGenesis.nonAvvmUtxos: common new address: %w",
+				err,
+			)
 		}
 		tmpAmount, err := strconv.ParseUint(amount, 10, 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronGenesis.nonAvvmUtxos: strconv parse uint: %w",
+				err,
+			)
 		}
 		addrBytes, err := tmpAddr.Bytes()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ByronGenesis.nonAvvmUtxos: bytes: %w", err)
 		}
 		ret = append(
 			ret,
@@ -229,17 +247,29 @@ func NewByronGenesisFromReader(r io.Reader) (ByronGenesis, error) {
 	var raw bytes.Buffer
 	dec := json.NewDecoder(io.TeeReader(r, &raw))
 	if err := dec.Decode(&ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewByronGenesisFromReader: decode ByronGenesis: %w",
+			err,
+		)
 	}
 	data := raw.Bytes()[:dec.InputOffset()]
 	if err := rejectNonCanonicalJSONEscapes(data); err != nil {
-		return ByronGenesis{}, err
+		return ByronGenesis{}, fmt.Errorf(
+			"NewByronGenesisFromReader: reject non canonical json escapes: %w",
+			err,
+		)
 	}
 	if err := validateGenesisRequiredFields(data); err != nil {
-		return ByronGenesis{}, err
+		return ByronGenesis{}, fmt.Errorf(
+			"NewByronGenesisFromReader: validate genesis required fields: %w",
+			err,
+		)
 	}
 	if err := validateGenesisParameterDomains(ret); err != nil {
-		return ByronGenesis{}, err
+		return ByronGenesis{}, fmt.Errorf(
+			"NewByronGenesisFromReader: validate genesis parameter domains: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -298,7 +328,10 @@ func rejectNonCanonicalJSONEscapes(data []byte) error {
 func validateGenesisRequiredFields(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateGenesisRequiredFields: decode CBOR map: %w",
+			err,
+		)
 	}
 	if err := requireGenesisFields("", fields,
 		"avvmDistr",
@@ -309,7 +342,10 @@ func validateGenesisRequiredFields(data []byte) error {
 		"heavyDelegation",
 		"nonAvvmBalances",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateGenesisRequiredFields: require genesis fields: %w",
+			err,
+		)
 	}
 	var blockVersionData map[string]json.RawMessage
 	if err := json.Unmarshal(fields["blockVersionData"], &blockVersionData); err != nil {
@@ -331,7 +367,10 @@ func validateGenesisRequiredFields(data []byte) error {
 		"updateProposalThd",
 		"updateVoteThd",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateGenesisRequiredFields: require genesis fields: %w",
+			err,
+		)
 	}
 	var softforkRule map[string]json.RawMessage
 	if err := json.Unmarshal(blockVersionData["softforkRule"], &softforkRule); err != nil {
@@ -340,7 +379,10 @@ func validateGenesisRequiredFields(data []byte) error {
 	if err := requireGenesisFields("blockVersionData.softforkRule", softforkRule,
 		"initThd", "minThd", "thdDecrement",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateGenesisRequiredFields: require genesis fields: %w",
+			err,
+		)
 	}
 	var txFeePolicy map[string]json.RawMessage
 	if err := json.Unmarshal(blockVersionData["txFeePolicy"], &txFeePolicy); err != nil {
@@ -349,7 +391,10 @@ func validateGenesisRequiredFields(data []byte) error {
 	if err := requireGenesisFields("blockVersionData.txFeePolicy", txFeePolicy,
 		"multiplier", "summand",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateGenesisRequiredFields: require genesis fields: %w",
+			err,
+		)
 	}
 	var protocolConsts map[string]json.RawMessage
 	if err := json.Unmarshal(fields["protocolConsts"], &protocolConsts); err != nil {
@@ -476,7 +521,10 @@ func validateGenesisParameterDomains(genesis ByronGenesis) error {
 func NewByronGenesisFromFile(path string) (ByronGenesis, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ByronGenesis{}, err
+		return ByronGenesis{}, fmt.Errorf(
+			"NewByronGenesisFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewByronGenesisFromReader(f)

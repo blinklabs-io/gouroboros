@@ -60,7 +60,10 @@ func FormatTransactionDiagnostic(
 ) (string, error) {
 	node, err := ParseDiagnosticWithLimits(txData, opts.ParseLimits)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf(
+			"FormatTransactionDiagnostic: parse diagnostic with limits: %w",
+			err,
+		)
 	}
 	if node.Type != DiagTypeArray {
 		return "", fmt.Errorf(
@@ -93,7 +96,10 @@ func FormatBlockDiagnostic(
 		nil,
 	)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf(
+			"FormatBlockDiagnostic: parse diagnostic with budget: %w",
+			err,
+		)
 	}
 	inner := node
 	era := -1
@@ -162,7 +168,10 @@ func FormatPlutusData(
 ) (string, error) {
 	node, err := ParseDiagnosticWithLimits(data, opts.ParseLimits)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf(
+			"FormatPlutusData: parse diagnostic with limits: %w",
+			err,
+		)
 	}
 	opts.normalize()
 	opts.CardanoAware = true
@@ -183,7 +192,10 @@ func FormatNativeScript(
 ) (string, error) {
 	node, err := ParseDiagnosticWithLimits(data, opts.ParseLimits)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf(
+			"FormatNativeScript: parse diagnostic with limits: %w",
+			err,
+		)
 	}
 	if node.Type != DiagTypeArray || len(node.Children) == 0 {
 		return "", errors.New("native script must be a non-empty array")

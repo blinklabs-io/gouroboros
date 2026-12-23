@@ -373,7 +373,7 @@ func TestGetBlockNoBlocks(t *testing.T) {
 			if err == nil {
 				t.Fatalf("did not receive expected error")
 			}
-			if err.Error() != expectedErr {
+			if !strings.Contains(err.Error(), expectedErr) {
 				t.Fatalf(
 					"did not receive expected error\n  got:    %s\n  wanted: %s",
 					err,

@@ -18,6 +18,7 @@ import (
 	"container/list"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"runtime"
 	"slices"
 	"sync"
@@ -155,7 +156,10 @@ func PooledEvalContext(
 		costModelParams,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PooledEvalContext: cek new eval context: %w",
+			err,
+		)
 	}
 	return loadOrStoreEvalContext(key, built), nil
 }

@@ -328,7 +328,10 @@ func unmarshalFixedLengthByteString(
 	name string,
 ) error {
 	if err := validateFixedLengthByteString(cborData, len(destination), name); err != nil {
-		return err
+		return fmt.Errorf(
+			"unmarshalFixedLengthByteString: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	decoded, decodedLength, err := decodeByteString(cborData)
 	if err != nil {
@@ -492,7 +495,10 @@ func decodeByteString(cborData []byte) ([32]byte, uint64, error) {
 	var decoded [32]byte
 	length, headerLength, indefinite, err := byteStringHeader(cborData)
 	if err != nil {
-		return decoded, 0, err
+		return decoded, 0, fmt.Errorf(
+			"decodeByteString: byte string header: %w",
+			err,
+		)
 	}
 	if !indefinite {
 		if length > uint64(len(decoded)) {
@@ -523,7 +529,10 @@ func decodeByteString(cborData []byte) ([32]byte, uint64, error) {
 			cborData[offset:],
 		)
 		if err != nil {
-			return decoded, 0, err
+			return decoded, 0, fmt.Errorf(
+				"decodeByteString: byte string header: %w",
+				err,
+			)
 		}
 		if chunkIndefinite {
 			return decoded, 0, errors.New("indefinite byte string chunk")
@@ -705,7 +714,10 @@ func (a *GovAnchor) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"governance anchor",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"GovAnchor.UnmarshalCBOR: validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var raw struct {
 		cbor.StructAsArray
@@ -716,7 +728,10 @@ func (a *GovAnchor) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("decode governance anchor: %w", err)
 	}
 	if err := validateDefiniteTextString(raw.Url, "governance anchor URL"); err != nil {
-		return err
+		return fmt.Errorf(
+			"GovAnchor.UnmarshalCBOR: validate definite text string: %w",
+			err,
+		)
 	}
 	var decoded struct {
 		cbor.StructAsArray
@@ -728,7 +743,10 @@ func (a *GovAnchor) UnmarshalCBOR(cborData []byte) error {
 	}
 	decoded.DataHash = raw.DataHash
 	if err := validateGovAnchorURL(decoded.Url); err != nil {
-		return err
+		return fmt.Errorf(
+			"GovAnchor.UnmarshalCBOR: validate gov anchor url: %w",
+			err,
+		)
 	}
 	a.Url = decoded.Url
 	copy(a.DataHash[:], decoded.DataHash[:])
@@ -750,7 +768,10 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"governance action ID",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"GovActionId.UnmarshalCBOR: validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var decoded struct {
 		cbor.StructAsArray
@@ -769,7 +790,10 @@ func (id *GovActionId) UnmarshalCBOR(cborData []byte) error {
 		raw.GovActionIdx,
 		"governance action index",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"GovActionId.UnmarshalCBOR: require unsigned cbor: %w",
+			err,
+		)
 	}
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
 		return fmt.Errorf("decode governance action ID: %w", err)

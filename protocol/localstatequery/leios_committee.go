@@ -62,7 +62,10 @@ func (r *LeiosCommitteeResult) UnmarshalCBOR(data []byte) error {
 	// A two-element array is the era-mismatch reply, reported below.
 	wrapper, err := decodeBoundedArray(data, 2, "Leios committee")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LeiosCommitteeResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(wrapper) != 1 {
 		return fmt.Errorf(
@@ -76,7 +79,10 @@ func (r *LeiosCommitteeResult) UnmarshalCBOR(data []byte) error {
 		"Leios committee result",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LeiosCommitteeResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -94,7 +100,10 @@ func (r *LeiosCommitteeResult) UnmarshalCBOR(data []byte) error {
 		"Leios committee next",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LeiosCommitteeResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	var next []LeiosCommitteeSeat
 	switch len(maybeNext) {
@@ -134,7 +143,10 @@ func (r LeiosCommitteeResult) MarshalCBOR() ([]byte, error) {
 	}
 	nextEncoded, err := cbor.Encode(next)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"LeiosCommitteeResult.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	return cbor.Encode([]any{
 		[]cbor.RawMessage{current, nextEncoded},
@@ -148,7 +160,10 @@ func decodeLeiosCommittee(data []byte) ([]LeiosCommitteeSeat, error) {
 		"Leios committee seats",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeLeiosCommittee: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(rawSeats) == 0 {
 		return nil, nil
@@ -168,7 +183,10 @@ func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 	var seat LeiosCommitteeSeat
 	fields, err := decodeBoundedArray(data, 3, "Leios committee seat")
 	if err != nil {
-		return seat, err
+		return seat, fmt.Errorf(
+			"decodeLeiosCommitteeSeat: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return seat, fmt.Errorf(
@@ -190,7 +208,10 @@ func decodeLeiosCommitteeSeat(data []byte) (LeiosCommitteeSeat, error) {
 		"Leios committee seat key",
 	)
 	if err != nil {
-		return seat, err
+		return seat, fmt.Errorf(
+			"decodeLeiosCommitteeSeat: decode bounded array: %w",
+			err,
+		)
 	}
 	switch len(maybeKey) {
 	case 0:
@@ -267,7 +288,10 @@ func encodeLeiosCommitteeSeat(seat LeiosCommitteeSeat) ([]byte, error) {
 	}
 	keyEncoded, err := cbor.Encode(key)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"encodeLeiosCommitteeSeat: encode CBOR array: %w",
+			err,
+		)
 	}
 	poolId, err := cbor.Encode(seat.PoolId.Bytes())
 	if err != nil {

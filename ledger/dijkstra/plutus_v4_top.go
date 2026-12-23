@@ -65,7 +65,10 @@ func dijkstraTopTxInfoV4(
 	for idx, level := range batch {
 		txInfo, err := level.cachedTxInfoV4()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTopTxInfoV4: cached tx info v4: %w",
+				err,
+			)
 		}
 		list, ok := txInfo.(*data.List)
 		if !ok || len(list.Items()) != dijkstraTxInfoV4FieldCount {
@@ -79,7 +82,10 @@ func dijkstraTopTxInfoV4(
 	}
 	guardDatums, err := dijkstraTopTxInfoGuardDatumsV4(batch, guardHash)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoV4: dijkstra top tx info guard datums v4: %w",
+			err,
+		)
 	}
 	startingIntervals := data.PlutusData(data.NewMap(nil))
 	if body, ok := top.tx.body.(*DijkstraTransactionBody); ok &&
@@ -88,12 +94,18 @@ func dijkstraTopTxInfoV4(
 			body.TxStartingBalanceIntervals,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTopTxInfoV4: dijkstra account balance intervals v4: %w",
+				err,
+			)
 		}
 	}
 	simplified, err := dijkstraTopTxInfoSimplifiedV4(top, batch, txInfos)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoV4: dijkstra top tx info simplified v4: %w",
+			err,
+		)
 	}
 	return data.NewList(
 		data.NewList(subTxInfos...),
@@ -115,7 +127,10 @@ func dijkstraTopTxInfoGuardDatumsV4(
 	for _, level := range batch {
 		_, required, err := dijkstraLevelBodyFieldsV4(level.tx.body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTopTxInfoGuardDatumsV4: dijkstra level body fields v4: %w",
+				err,
+			)
 		}
 		for credential, datum := range required {
 			if credential == nil ||
@@ -175,7 +190,10 @@ func dijkstraTopTxInfoSimplifiedV4(
 	} {
 		items, err := concat(field)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraTopTxInfoSimplifiedV4: concat: %w",
+				err,
+			)
 		}
 		fields = append(fields, items)
 	}
@@ -183,41 +201,62 @@ func dijkstraTopTxInfoSimplifiedV4(
 	fields = append(fields, mints, burns)
 	certs, err := concat(dijkstraTxInfoV4TxCerts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTopTxInfoSimplifiedV4: concat: %w", err)
 	}
 	fields = append(fields, certs)
 
 	withdrawals, err := dijkstraBatchWithdrawalsV4(batch)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch withdrawals v4: %w",
+			err,
+		)
 	}
 	directDeposits, err := dijkstraBatchDirectDepositsV4(batch)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch direct deposits v4: %w",
+			err,
+		)
 	}
 	validRange, err := dijkstraBatchValidRangeV4(top, batch)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch valid range v4: %w",
+			err,
+		)
 	}
 	guards, err := concat(dijkstraTxInfoV4Guards)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTopTxInfoSimplifiedV4: concat: %w", err)
 	}
 	requiredGuards, err := dijkstraBatchRequiredGuardsV4(batch)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch required guards v4: %w",
+			err,
+		)
 	}
 	redeemerHashes, err := dijkstraBatchRedeemerHashesV4(txInfos)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch redeemer hashes v4: %w",
+			err,
+		)
 	}
 	datums, err := dijkstraBatchDatumsV4(txInfos)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch datums v4: %w",
+			err,
+		)
 	}
 	votes, err := dijkstraBatchVotesV4(batch)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraTopTxInfoSimplifiedV4: dijkstra batch votes v4: %w",
+			err,
+		)
 	}
 	fields = append(
 		fields,
@@ -232,7 +271,7 @@ func dijkstraTopTxInfoSimplifiedV4(
 	)
 	proposals, err := concat(dijkstraTxInfoV4ProposalProcedures)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraTopTxInfoSimplifiedV4: concat: %w", err)
 	}
 	fields = append(fields, proposals)
 
@@ -325,7 +364,10 @@ func dijkstraBatchWithdrawalsV4(
 			}
 			key, err := address.Bytes()
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"dijkstraBatchWithdrawalsV4: bytes: %w",
+					err,
+				)
 			}
 			existing, ok := byKey[string(key)]
 			if !ok {
@@ -348,7 +390,10 @@ func dijkstraBatchDirectDepositsV4(
 	for _, level := range batch {
 		deposits, _, err := dijkstraLevelBodyFieldsV4(level.tx.body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraBatchDirectDepositsV4: dijkstra level body fields v4: %w",
+				err,
+			)
 		}
 		for address, amount := range deposits {
 			sum, ok := merged[address]
@@ -364,11 +409,17 @@ func dijkstraBatchDirectDepositsV4(
 	for idx, addressBytes := range addresses {
 		address, err := dijkstraAddressFromKey(addressBytes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraBatchDirectDepositsV4: dijkstra address from key: %w",
+				err,
+			)
 		}
 		credential, err := address.RewardAccountCredential()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraBatchDirectDepositsV4: reward account credential: %w",
+				err,
+			)
 		}
 		pairs[idx] = [2]data.PlutusData{
 			credential.ToPlutusData(),
@@ -405,17 +456,20 @@ func dijkstraBatchValidRangeV4(
 		}
 		value, err := top.slotState.SlotToTime(*slot)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraBatchValidRangeV4: slot to time: %w",
+				err,
+			)
 		}
 		return big.NewInt(value.UnixMilli()), nil
 	}
 	lower, err := toPOSIX(lowerSlot)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraBatchValidRangeV4: to posix: %w", err)
 	}
 	upper, err := toPOSIX(upperSlot)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dijkstraBatchValidRangeV4: to posix: %w", err)
 	}
 	return dijkstraPOSIXTimeRangeDataV4(lower, upper), nil
 }
@@ -434,7 +488,10 @@ func dijkstraBatchRequiredGuardsV4(
 	for _, level := range batch {
 		_, required, err := dijkstraLevelBodyFieldsV4(level.tx.body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraBatchRequiredGuardsV4: dijkstra level body fields v4: %w",
+				err,
+			)
 		}
 		for credential := range required {
 			if credential == nil {

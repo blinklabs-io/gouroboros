@@ -101,7 +101,7 @@ func (c *Client) GetPeers(amount uint8) ([]PeerAddress, error) {
 	c.requestedMutex.Unlock()
 	msg := NewMsgShareRequest(amount)
 	if err := c.SendMessage(msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetPeers: send message: %w", err)
 	}
 	select {
 	case peers, ok := <-c.sharePeersChan:

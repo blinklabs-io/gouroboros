@@ -82,7 +82,7 @@ func byronArrayField(
 		var err error
 		pos, err = scanByronItem(raw, pos, 0)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("byronArrayField: scan byron item: %w", err)
 		}
 		if i == index {
 			selected = raw[start:pos]
@@ -100,7 +100,10 @@ func byronArrayField(
 func validateByronDefiniteStrings(raw []byte) error {
 	consumed, err := scanByronItem(raw, 0, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateByronDefiniteStrings: scan byron item: %w",
+			err,
+		)
 	}
 	if consumed != len(raw) {
 		return fmt.Errorf("trailing Byron CBOR data at byte %d", consumed)
@@ -342,7 +345,10 @@ func requireCanonicalByronByteString(raw []byte, name string) ([]byte, error) {
 func requireByronVerificationKey(raw []byte, name string) error {
 	key, err := requireCanonicalByronByteString(raw, name)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"requireByronVerificationKey: require canonical byron byte string: %w",
+			err,
+		)
 	}
 	if len(key) != VerificationKeySize {
 		return fmt.Errorf(
@@ -365,7 +371,10 @@ func decodeByronByteString(raw []byte, canonical bool) ([]byte, error) {
 	}
 	length, headerLen, err := byronCBORArgument(raw, additional)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeByronByteString: byron cbor argument: %w",
+			err,
+		)
 	}
 	if canonical && !byronCBORArgumentIsShortest(additional, length) {
 		return nil, errors.New("non-shortest string length")

@@ -46,7 +46,10 @@ const maxFailureFields = 16
 func decodeFailureFields(data []byte, label string) ([]cbor.RawMessage, error) {
 	fields, count, err := decodeFailureHead(data, label)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeFailureFields: decode failure head: %w",
+			err,
+		)
 	}
 	if count > maxFailureFields {
 		return nil, failureFieldLimitError(label, count)
@@ -72,7 +75,10 @@ func decodeFailureHead(
 	if count <= maxFailureFields {
 		fields := make([]cbor.RawMessage, 0, count)
 		if _, err := cbor.Decode(data, &fields); err != nil {
-			return nil, 0, err
+			return nil, 0, fmt.Errorf(
+				"decodeFailureHead: decode CBOR array: %w",
+				err,
+			)
 		}
 		return fields, count, nil
 	}

@@ -101,10 +101,16 @@ func unexpectedResponse(
 func decodeEndorserBlock(raw []byte) (*lcommon.LeiosEndorserBlock, error) {
 	eb, err := lcommon.NewLeiosEndorserBlockFromCbor(raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeEndorserBlock: lcommon new leios endorser block from cbor: %w",
+			err,
+		)
 	}
 	if err := eb.Validate(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeEndorserBlock: validate leios endorser block: %w",
+			err,
+		)
 	}
 	return eb, nil
 }

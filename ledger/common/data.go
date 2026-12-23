@@ -44,7 +44,7 @@ func (d Datum) MarshalJSON() ([]byte, error) {
 	}
 	cborBytes, err := data.Encode(d.Data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Datum.MarshalJSON: data encode: %w", err)
 	}
 	return json.Marshal(hex.EncodeToString(cborBytes))
 }
@@ -76,7 +76,7 @@ func (d *Datum) UnmarshalCBOR(cborData []byte) error {
 	d.SetCbor(cborData)
 	tmpData, err := data.Decode(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf("Datum.UnmarshalCBOR: data decode: %w", err)
 	}
 	d.Data = tmpData
 	return nil
@@ -93,7 +93,7 @@ func (d *Datum) MarshalCBOR() ([]byte, error) {
 	}
 	tmpCbor, err := data.Encode(d.Data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Datum.MarshalCBOR: data encode: %w", err)
 	}
 	return tmpCbor, nil
 }

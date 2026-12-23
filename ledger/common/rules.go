@@ -1640,6 +1640,11 @@ func collectTransactionScriptRequirements(
 		}
 	}
 
+	// Alonzo and Babbage admit duplicate certificates, and cardano-ledger
+	// gives a duplicate the first occurrence's redeemer index
+	// (addUniqueTxCertPurpose in Cardano/Ledger/Alonzo/UTxO.hs). Conway onward
+	// rejects duplicates at decode, so this is positional there.
+	firstIndexes := make(map[string]int)
 	for index, cert := range tx.Certificates() {
 		if err := forEachCertificateCredential(cert, func(
 			credential Credential,
@@ -1649,10 +1654,20 @@ func collectTransactionScriptRequirements(
 				credential.CredType != CredentialTypeScriptHash {
 				return
 			}
+			purposeIndex := index
+			// A certificate with no logical identity cannot be shown to be a
+			// duplicate, so it keeps its own position.
+			if key, err := CertificateLogicalKey(cert); err == nil {
+				if first, ok := firstIndexes[key]; ok {
+					purposeIndex = first
+				} else {
+					firstIndexes[key] = index
+				}
+			}
 			addRequirement(
 				ScriptHash(credential.Credential),
 				RedeemerTagCert,
-				index,
+				purposeIndex,
 			)
 		}); err != nil {
 			return ret, err

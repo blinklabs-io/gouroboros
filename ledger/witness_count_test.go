@@ -329,9 +329,12 @@ func blockCborWithTransactionCounts(
 			require.NoError(t, err)
 			bodyItems[i] = cbor.RawMessage(encoded)
 		} else {
-			// {3: 0}: key 3 is mandatory in the Shelley body and optional but
+			// {0: [], 1: [], 2: 0, 3: 0}: block decoding requires keys 0-2;
+			// key 3 is mandatory in the Shelley body and optional but
 			// harmless from Allegra on, so one shape decodes in those eras.
-			bodyItems[i] = cbor.RawMessage{0xa1, 0x03, 0x00}
+			bodyItems[i] = cbor.RawMessage{
+				0xa4, 0x00, 0x80, 0x01, 0x80, 0x02, 0x00, 0x03, 0x00,
+			}
 		}
 	}
 	witnessItems := make([]cbor.RawMessage, witnessCount)

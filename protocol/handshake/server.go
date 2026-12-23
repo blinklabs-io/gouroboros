@@ -130,7 +130,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 			},
 		)
 		if err := s.SendMessageAndWait(msgRefuse); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return errors.New("handshake failed: refused due to version mismatch")
 	}
@@ -153,7 +156,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 			},
 		)
 		if err := s.SendMessageAndWait(msgRefuse); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return errors.New("handshake failed: refused due to empty version data")
 	}
@@ -169,7 +175,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 			},
 		)
 		if err := s.SendMessageAndWait(msgRefuse); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return fmt.Errorf(
 			"handshake failed: refused due to protocol parameters decode failure: %w",
@@ -185,7 +194,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 			},
 		)
 		if err := s.SendMessageAndWait(msgRefuse); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return errors.New("handshake failed: refused due to empty version map")
 	}
@@ -201,7 +213,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 			},
 		)
 		if err := s.SendMessageAndWait(msgRefuse); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return fmt.Errorf(
 			"handshake failed: refused due to protocol parameters mismatch: %s",
@@ -216,7 +231,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 	if proposedVersionData.Query() || versionData.Query() {
 		msgQueryReply := NewMsgQueryReply(s.config.ProtocolVersionMap)
 		if err := s.SendMessageAndWait(msgQueryReply); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleProposeVersions: send message and wait: %w",
+				err,
+			)
 		}
 		return errors.New(
 			"handshake query mode: connection terminated after query reply",
@@ -232,7 +250,10 @@ func (s *Server) handleProposeVersions(msg protocol.Message) error {
 	)
 	msgAcceptVersion := NewMsgAcceptVersion(proposedVersion, agreedData)
 	if err := s.SendMessageAndWait(msgAcceptVersion); err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleProposeVersions: send message and wait: %w",
+			err,
+		)
 	}
 	return s.config.FinishedFunc(
 		s.callbackContext.withOwner(s.Protocol),

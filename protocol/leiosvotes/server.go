@@ -144,7 +144,10 @@ func (s *Server) handleRequestNext(msg protocol.Message) error {
 		msgRequestNext.Count,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleRequestNext: run request next callback: %w",
+			err,
+		)
 	}
 	if len(votes) != int(msgRequestNext.Count) {
 		return fmt.Errorf(
@@ -155,7 +158,7 @@ func (s *Server) handleRequestNext(msg protocol.Message) error {
 	}
 	for _, vote := range votes {
 		if err := s.ProtocolInstance().SendMessage(NewMsgVote(vote)); err != nil {
-			return err
+			return fmt.Errorf("Server.handleRequestNext: send message: %w", err)
 		}
 	}
 	return nil

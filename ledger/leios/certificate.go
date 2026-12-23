@@ -112,14 +112,20 @@ func VerifyDijkstraCertificateForMessage(
 ) error {
 	proofDST, err := proofDomainDST(domain)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyDijkstraCertificateForMessage: proof domain dst: %w",
+			err,
+		)
 	}
 	message, err := certificateMessage(
 		signedMessage,
 		context.AnnouncingBlockHash,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyDijkstraCertificateForMessage: certificate message: %w",
+			err,
+		)
 	}
 	// The committee is the top committeeSize pools, or every pool when
 	// fewer are registered, so it may have fewer seats than the parameter.
@@ -307,7 +313,10 @@ func VerifyPossessionProofForDomain(
 ) error {
 	dst, err := proofDomainDST(domain)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyPossessionProofForDomain: proof domain dst: %w",
+			err,
+		)
 	}
 	_, stage, err := verifiedPossessionKey(&key, dst)
 	if err != nil && stage == keyCheckDecode {
@@ -376,7 +385,7 @@ func decodePublicKey(encoded []byte) (*bls12381.G2Affine, error) {
 	var pub bls12381.G2Affine
 	consumed, err := pub.SetBytes(encoded)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodePublicKey: set bytes: %w", err)
 	}
 	if consumed != len(encoded) {
 		return nil, fmt.Errorf(
@@ -408,7 +417,7 @@ func verifySignature(
 	var sig bls12381.G1Affine
 	consumed, err := sig.SetBytes(signature)
 	if err != nil {
-		return err
+		return fmt.Errorf("verifySignature: set bytes: %w", err)
 	}
 	if consumed != len(signature) {
 		return fmt.Errorf(
