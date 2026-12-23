@@ -498,25 +498,18 @@ func (c *Client) Start() {
 			c.startingDone = ch
 
 			oldProto := c.Protocol
-			oldProtoStarted := c.protoStarted
 			var oldGroup *goroutineGroup
 			if prevState == clientStateStopped {
 				oldGroup = c.goroutines
 			}
-			var oldDone <-chan struct{}
-			// Only wait for old protocol if it was actually started.
-			// If Stop() was called during clientStateStarting before Protocol.Start(),
-			// the protocol's DoneChan will never close.
-			if prevState == clientStateStopped && oldProto != nil &&
-				oldProtoStarted {
-				oldDone = oldProto.DoneChan()
-			}
+			replacing := prevState == clientStateStopped && oldProto != nil
 			c.lifecycleMutex.Unlock()
 
-			// If we were stopped, ensure the old instance is fully stopped before re-registering.
-			if oldDone != nil {
+			// If we were stopped, ensure the old instance is fully stopped
+			// before re-registering. Stop joins the loops of a never-started
+			// instance too, which may be running range deadline callbacks.
+			if replacing {
 				_ = oldProto.Stop(context.Background())
-				<-oldDone
 			}
 			// A Stop whose context ended, or one still joining on another
 			// goroutine, can leave a range deadline watcher of the old
@@ -704,11 +697,7 @@ func (c *Client) stop(ctx context.Context) error {
 			// watcher that is resolving the ranges.
 			return nil
 		}
-		if started {
-			if err := c.joinProtocol(ctx, proto, group); err != nil {
-				return err
-			}
-		} else if err := group.closeAndWait(ctx); err != nil {
+		if err := c.joinProtocol(ctx, proto, group); err != nil {
 			return err
 		}
 		c.failOutstandingAfterDelivery(proto, protocol.ErrProtocolShuttingDown)
