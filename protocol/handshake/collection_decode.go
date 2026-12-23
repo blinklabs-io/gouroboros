@@ -47,7 +47,10 @@ const (
 func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 	collection, err := handshakeSecondField(data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeVersionMapMessage: handshake second field: %w",
+			err,
+		)
 	}
 	count, headerSize, indefinite, err := handshakeCollectionInfo(
 		collection,
@@ -55,7 +58,10 @@ func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 		"handshake versions",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeVersionMapMessage: handshake collection info: %w",
+			err,
+		)
 	}
 	if !indefinite && count > maxHandshakeVersions {
 		return nil, tooManyHandshakeVersions(count)
@@ -84,7 +90,7 @@ func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 		}
 		head, ok, err := cborwalk.ReadHead(collection, position)
 		if err != nil {
-			return nil, fmt.Errorf("decode handshake version %d: %w", idx, err)
+			return nil, fmt.Errorf("decodeVersionMapMessage: decode handshake version %d: %w", idx, err)
 		}
 		if !ok {
 			return nil, fmt.Errorf("decode handshake version %d: truncated", idx)
@@ -94,12 +100,12 @@ func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 		if !representable {
 			keyLength, err := cborwalk.ItemLength(collection[position:])
 			if err != nil {
-				return nil, fmt.Errorf("decode handshake version %d: %w", idx, err)
+				return nil, fmt.Errorf("decodeVersionMapMessage: decode handshake version %d: %w", idx, err)
 			}
 			pos += keyLength
 			valueLength, err := cborwalk.ItemLength(collection[pos:])
 			if err != nil {
-				return nil, fmt.Errorf("decode handshake version data %d: %w", idx, err)
+				return nil, fmt.Errorf("decodeVersionMapMessage: decode handshake version data %d: %w", idx, err)
 			}
 			pos += valueLength
 			continue
@@ -128,7 +134,7 @@ func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 		}
 		length, err := cborwalk.ItemLength(collection[pos:])
 		if err != nil {
-			return nil, fmt.Errorf("decode handshake version data %d: %w", idx, err)
+			return nil, fmt.Errorf("decodeVersionMapMessage: decode handshake version data %d: %w", idx, err)
 		}
 		versions[version] = cbor.RawMessage(bytes.Clone(collection[pos : pos+length]))
 		pos += length
@@ -139,7 +145,10 @@ func decodeVersionMapMessage(data []byte) (map[uint16]cbor.RawMessage, error) {
 func validateRefusalMessage(data []byte) error {
 	collection, err := handshakeSecondField(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateRefusalMessage: handshake second field: %w",
+			err,
+		)
 	}
 	count, headerSize, indefinite, err := handshakeCollectionInfo(
 		collection,
@@ -147,7 +156,10 @@ func validateRefusalMessage(data []byte) error {
 		"handshake refusal reason",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateRefusalMessage: handshake collection info: %w",
+			err,
+		)
 	}
 	if !indefinite && count > maxRefusalFields {
 		return tooManyRefusalFields(count)
@@ -175,18 +187,24 @@ func validateRefusalMessage(data []byte) error {
 				"handshake refusal reason",
 			)
 			if err != nil {
-				return fmt.Errorf("decode handshake refusal reason: %w", err)
+				return fmt.Errorf(
+					"validateRefusalMessage: decode handshake refusal reason: %w",
+					err,
+				)
 			}
 			pos += consumed
 			continue
 		}
 		if idx == 1 && reason == RefuseReasonVersionMismatch {
 			if err := validateSupportedVersions(collection[position:]); err != nil {
-				return err
+				return fmt.Errorf(
+					"validateRefusalMessage: validate supported versions: %w",
+					err,
+				)
 			}
 		}
 		if length, err := cborwalk.ItemLength(collection[position:]); err != nil {
-			return fmt.Errorf("decode handshake refusal field %d: %w", idx, err)
+			return fmt.Errorf("validateRefusalMessage: decode handshake refusal field %d: %w", idx, err)
 		} else {
 			pos += length
 		}
@@ -197,7 +215,10 @@ func validateRefusalMessage(data []byte) error {
 func validateSupportedVersions(data []byte) error {
 	pos, err := skipHandshakeTags(data, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateSupportedVersions: skip handshake tags: %w",
+			err,
+		)
 	}
 	count, headerSize, indefinite, err := handshakeCollectionInfo(
 		data[pos:],
@@ -205,7 +226,10 @@ func validateSupportedVersions(data []byte) error {
 		"handshake supported versions",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateSupportedVersions: handshake collection info: %w",
+			err,
+		)
 	}
 	if !indefinite && count > maxRefusalSupportedVersions {
 		return tooManySupportedVersions(count)
@@ -226,7 +250,7 @@ func validateSupportedVersions(data []byte) error {
 		}
 		if length, err := cborwalk.ItemLength(data[position:]); err != nil {
 			return fmt.Errorf(
-				"decode handshake supported version %d: %w",
+				"validateSupportedVersions: decode handshake supported version %d: %w",
 				idx,
 				err,
 			)
@@ -240,7 +264,10 @@ func validateSupportedVersions(data []byte) error {
 func handshakeSecondField(data []byte) ([]byte, error) {
 	pos, err := skipHandshakeTags(data, 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"handshakeSecondField: skip handshake tags: %w",
+			err,
+		)
 	}
 	fieldCount, headerSize, indefinite, err := handshakeCollectionInfo(
 		data[pos:],
@@ -248,7 +275,10 @@ func handshakeSecondField(data []byte) ([]byte, error) {
 		"handshake message",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"handshakeSecondField: handshake collection info: %w",
+			err,
+		)
 	}
 	if !indefinite && fieldCount != 2 {
 		return nil, fmt.Errorf(
@@ -263,12 +293,18 @@ func handshakeSecondField(data []byte) ([]byte, error) {
 		"handshake message type",
 	)
 	if err != nil {
-		return nil, fmt.Errorf("decode handshake message type: %w", err)
+		return nil, fmt.Errorf(
+			"handshakeSecondField: decode handshake message type: %w",
+			err,
+		)
 	}
 	pos += consumed
 	pos, err = skipHandshakeTags(data, pos)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"handshakeSecondField: skip handshake tags: %w",
+			err,
+		)
 	}
 	return data[pos:], nil
 }

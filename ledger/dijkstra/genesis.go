@@ -17,6 +17,7 @@ package dijkstra
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"os"
@@ -72,7 +73,7 @@ func (g *DijkstraGenesis) UnmarshalJSON(data []byte) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
-		return err
+		return fmt.Errorf("DijkstraGenesis.UnmarshalJSON: decode: %w", err)
 	}
 	if decoded.RefInputsCostPerMultiAssetByte != nil &&
 		decoded.RefInputsCostPerMultiAssetPolicy != nil &&
@@ -98,7 +99,10 @@ func NewDijkstraGenesisFromReader(r io.Reader) (DijkstraGenesis, error) {
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewDijkstraGenesisFromReader: decode DijkstraGenesis: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -106,7 +110,10 @@ func NewDijkstraGenesisFromReader(r io.Reader) (DijkstraGenesis, error) {
 func NewDijkstraGenesisFromFile(path string) (DijkstraGenesis, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return DijkstraGenesis{}, err
+		return DijkstraGenesis{}, fmt.Errorf(
+			"NewDijkstraGenesisFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewDijkstraGenesisFromReader(f)
@@ -123,7 +130,10 @@ func (p *DijkstraProtocolParameters) UpdateFromGenesis(
 		genesis.RefInputsCostPerMultiAssetPolicy,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UpdateFromGenesis: resolve ref inputs cost per multi asset byte: %w",
+			err,
+		)
 	}
 	committeeStakeCoverage := genesisRatToRat(genesis.CommitteeStakeCoverage)
 	quorumStakeThreshold := genesisRatToRat(genesis.QuorumStakeThreshold)
@@ -141,24 +151,36 @@ func (p *DijkstraProtocolParameters) UpdateFromGenesis(
 		maxPledgeLeverage,
 		minPoolMargin,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UpdateFromGenesis: validate dijkstra reward parameter domains: %w",
+			err,
+		)
 	}
 	if err := validateLeiosCommitteeStakeParameters(
 		committeeStakeCoverage,
 		quorumStakeThreshold,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UpdateFromGenesis: validate leios committee stake parameters: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraCurrentPerasParameterDomains(
 		perasHealingFactor,
 		perasQuorumThresholdSafetyMargin,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UpdateFromGenesis: validate dijkstra current peras parameter domains: %w",
+			err,
+		)
 	}
 	if err := p.ConwayProtocolParameters.UpdateFromGenesis(
 		&genesis.ConwayGenesis,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UpdateFromGenesis: update conway parameters from genesis: %w",
+			err,
+		)
 	}
 	if len(genesis.PlutusV4CostModel) > 0 {
 		if p.CostModels == nil {

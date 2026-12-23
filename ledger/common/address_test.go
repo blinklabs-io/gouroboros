@@ -2013,7 +2013,7 @@ func TestNewAddressFromBytesRejectsTrailingBytes(t *testing.T) {
 	)
 	address = append(address, 0xff)
 	_, err := NewAddressFromBytes(address)
-	require.EqualError(
+	require.ErrorContains(
 		t,
 		err,
 		"invalid address data: 1 unexpected trailing byte(s)",

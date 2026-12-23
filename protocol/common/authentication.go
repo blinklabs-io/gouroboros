@@ -425,7 +425,7 @@ func (m *MessageAuthenticator) prepare(
 		}
 		poolID, err := poolKeyHash(messages[i].ColdVerificationKey)
 		if err != nil {
-			errs[i] = fmt.Errorf("compute pool id: %w", err)
+			errs[i] = fmt.Errorf("MessageAuthenticator.prepare: compute pool id: %w", err)
 			if stopOnError {
 				return errs, noCommit
 			}
@@ -531,7 +531,10 @@ func (m *MessageAuthenticator) prepare(
 func (m *MessageAuthenticator) VerifyMessages(messages []DmqMessage) error {
 	commit, err := m.PrepareMessages(messages)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MessageAuthenticator.VerifyMessages: prepare messages: %w",
+			err,
+		)
 	}
 	return commit()
 }
@@ -571,12 +574,18 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 	// A decoded message was size-checked already; this covers one built
 	// locally, before it is relayed.
 	if err := checkMessageBodySize(msg.Payload.MessageBody); err != nil {
-		return err
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: check message body size: %w",
+			err,
+		)
 	}
 
 	poolID, err := poolKeyHash(msg.ColdVerificationKey)
 	if err != nil {
-		return fmt.Errorf("compute pool id: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: compute pool id: %w",
+			err,
+		)
 	}
 
 	now := m.now()
@@ -584,12 +593,18 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 
 	// Step 1: Verify deterministic message ID before heavier auth checks.
 	if err := m.verifyMessageID(msg); err != nil {
-		return fmt.Errorf("message ID verification failed: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: message ID verification failed: %w",
+			err,
+		)
 	}
 
 	// Step 2: The claimed KES period lies in the opcert's window.
 	if err := m.checkClaimedKESPeriod(msg); err != nil {
-		return fmt.Errorf("KES signature verification failed: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: KES signature verification failed: %w",
+			err,
+		)
 	}
 
 	// Step 3: Stake authorization, before either signature check.
@@ -615,7 +630,10 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 
 	// Step 5: Verify KES signature over message payload.
 	if err := m.verifyKESSignature(msg); err != nil {
-		return fmt.Errorf("KES signature verification failed: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: KES signature verification failed: %w",
+			err,
+		)
 	}
 
 	// A held message skips the counter and spacing checks: dmq-node drops a
@@ -629,7 +647,10 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 	// spaced from the pool's other messages. Both follow the signature
 	// checks, so a forged message never reaches them.
 	if err := m.checkKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
-		return fmt.Errorf("KES period rotation verification failed: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: KES period rotation verification failed: %w",
+			err,
+		)
 	}
 	if other, conflict := m.poolSpacingConflict(
 		poolID,
@@ -643,7 +664,10 @@ func (m *MessageAuthenticator) verifyMessageInternal(msg *DmqMessage) error {
 	// protection for a later, legitimately higher-numbered certificate from
 	// the same pool.
 	if err := m.verifyKESPeriodRotation(poolID, &msg.OperationalCertificate); err != nil {
-		return fmt.Errorf("KES period rotation verification failed: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageInternal: KES period rotation verification failed: %w",
+			err,
+		)
 	}
 	// Held until commit, which re-checks the spacing against the
 	// state at that time.
@@ -862,7 +886,10 @@ func (m *MessageAuthenticator) verifyKESSignature(msg *DmqMessage) error {
 	// produces a different signed message than dmq-node signs and verifies.
 	payloadCbor, err := cbor.Encode(msg.Payload)
 	if err != nil {
-		return fmt.Errorf("failed to encode payload: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyKESSignature: failed to encode payload: %w",
+			err,
+		)
 	}
 
 	if len(msg.OperationalCertificate.KESVerificationKey) != 32 {
@@ -883,7 +910,10 @@ func (m *MessageAuthenticator) verifyKESSignature(msg *DmqMessage) error {
 		)
 	}
 	if err := m.checkKESWindow(msgPeriod, certPeriod); err != nil {
-		return err
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyKESSignature: check kes window: %w",
+			err,
+		)
 	}
 
 	m.logger.Debug(
@@ -959,7 +989,10 @@ func (m *MessageAuthenticator) verifyMessageID(msg *DmqMessage) error {
 
 	expected, err := ComputeDmqMessageID(msg.Payload)
 	if err != nil {
-		return fmt.Errorf("failed to compute message ID: %w", err)
+		return fmt.Errorf(
+			"MessageAuthenticator.verifyMessageID: failed to compute message ID: %w",
+			err,
+		)
 	}
 	if !bytes.Equal(messageID, expected) {
 		return fmt.Errorf(

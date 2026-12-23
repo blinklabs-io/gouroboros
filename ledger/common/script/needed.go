@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 
@@ -146,6 +147,8 @@ func NewTxScriptView(
 			func() (any, error) { return newTxScriptView(tx, ls) },
 		)
 		view, _ := value.(TxScriptView)
+		// Return err as is: the scoped and unscoped views must report the
+		// same error.
 		return view, err
 	}
 	return newTxScriptView(tx, ls)
@@ -199,7 +202,7 @@ func newTxScriptView(
 		// are left unset.
 		view.Available = availableScripts(tx, resolvableInputs(tx, ls))
 		view.Needed = neededScripts(tx, view)
-		return view, err
+		return view, fmt.Errorf("newTxScriptView: resolve tx inputs: %w", err)
 	}
 	view.ResolvedInputs = inputs
 	view.ResolvedReferenceInputs = refInputs
@@ -496,11 +499,16 @@ func ScriptPurposes(
 			return bytes.Compare(a.Bytes(), b.Bytes())
 		})
 		for idx, policy := range policies {
-			add(
-				lcommon.RedeemerTagMint,
-				uint32(idx), // #nosec G115 -- policy count is bounded
-				ScriptPurposeMinting{PolicyId: policy},
-			)
+			// The all-zero hash is a sentinel for "no script credential" in the
+			// other purposes, but a mint policy is always a script hash, so
+			// it is never dropped here.
+			ret = append(ret, NeededScriptPurpose{
+				Key: lcommon.RedeemerKey{
+					Tag:   lcommon.RedeemerTagMint,
+					Index: uint32(idx), // #nosec G115 -- policy count is bounded
+				},
+				Purpose: ScriptPurposeMinting{PolicyId: policy},
+			})
 		}
 	}
 	for _, purpose := range certifyingPurposes(body.Certificates()) {

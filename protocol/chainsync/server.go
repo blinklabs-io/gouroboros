@@ -209,7 +209,10 @@ func (s *Server) RollForward(blockType uint, blockData []byte, tip Tip) error {
 			tip,
 		)
 		if err != nil {
-			return fmt.Errorf("failed to create roll forward message: %w", err)
+			return fmt.Errorf(
+				"Server.RollForward: failed to create roll forward message: %w",
+				err,
+			)
 		}
 		return p.SendMessage(msg)
 	} else {
@@ -227,7 +230,10 @@ func (s *Server) RollForward(blockType uint, blockData []byte, tip Tip) error {
 					"role", "server",
 					"connection_id", s.callbackContext.ConnectionId.String(),
 				)
-			return fmt.Errorf("failed to create roll forward message: %w", err)
+			return fmt.Errorf(
+				"Server.RollForward: failed to create roll forward message: %w",
+				err,
+			)
 		}
 		return p.SendMessage(msg)
 	}
@@ -315,15 +321,21 @@ func (s *Server) handleFindIntersect(msg protocol.Message) error {
 		if errors.Is(err, ErrIntersectNotFound) {
 			msgResp := NewMsgIntersectNotFound(tip)
 			if err := s.ProtocolInstance().SendMessage(msgResp); err != nil {
-				return err
+				return fmt.Errorf(
+					"Server.handleFindIntersect: send message: %w",
+					err,
+				)
 			}
 			return nil
 		}
-		return err
+		return fmt.Errorf(
+			"Server.handleFindIntersect: run find intersect callback: %w",
+			err,
+		)
 	}
 	msgResp := NewMsgIntersectFound(point, tip)
 	if err := s.ProtocolInstance().SendMessage(msgResp); err != nil {
-		return err
+		return fmt.Errorf("Server.handleFindIntersect: send message: %w", err)
 	}
 	return nil
 }

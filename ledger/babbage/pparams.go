@@ -16,6 +16,7 @@ package babbage
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"math/big"
@@ -64,7 +65,10 @@ func (p BabbageProtocolParameters) MarshalCBOR() ([]byte, error) {
 	type tBabbageProtocolParameters BabbageProtocolParameters
 	encoded, err := cbor.Encode(tBabbageProtocolParameters(p))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"BabbageProtocolParameters.MarshalCBOR: encode tBabbageProtocolParameters: %w",
+			err,
+		)
 	}
 	return common.ReplaceCostModelsArrayItem(
 		encoded,
@@ -229,6 +233,12 @@ func (u BabbageProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	type tBabbageProtocolParameterUpdate BabbageProtocolParameterUpdate
 	encoded, err := cbor.Encode(tBabbageProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"BabbageProtocolParameterUpdate.MarshalCBOR: encode tBabbageProtocolParameterUpdate: %w",
+				err,
+			)
+		}
 		return encoded, err
 	}
 	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
@@ -239,12 +249,18 @@ func (u *BabbageProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		common.ProtocolParameterUpdateEraBabbage,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageProtocolParameterUpdate.UnmarshalCBOR: common validate protocol parameter update domains: %w",
+			err,
+		)
 	}
 	type tBabbageProtocolParameterUpdate BabbageProtocolParameterUpdate
 	var tmp tBabbageProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageProtocolParameterUpdate.UnmarshalCBOR: decode tBabbageProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	*u = BabbageProtocolParameterUpdate(tmp)
 	u.SetCbor(cborData)

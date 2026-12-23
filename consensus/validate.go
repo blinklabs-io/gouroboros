@@ -610,6 +610,12 @@ func (v *HeaderValidator) validateNonceVRFProof(
 		true,
 		"nonce ",
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"HeaderValidator.validateNonceVRFProof: verify certified vrf: %w",
+			err,
+		)
+	}
 	return err
 }
 
@@ -625,7 +631,10 @@ func (v *HeaderValidator) validateLeadership(
 			input.IssuerVkey,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"HeaderValidator.validateLeadership: authorize issuer: %w",
+				err,
+			)
 		}
 		if !authorized {
 			return fmt.Errorf(
@@ -641,10 +650,16 @@ func (v *HeaderValidator) validateLeadership(
 
 	if input.PoolStake == 0 {
 		if err := validateConsensusMode(v.mode); err != nil {
-			return err
+			return fmt.Errorf(
+				"HeaderValidator.validateLeadership: validate consensus mode: %w",
+				err,
+			)
 		}
 		if err := validateActiveSlotCoefficient(v.activeSlotCoeff); err != nil {
-			return err
+			return fmt.Errorf(
+				"HeaderValidator.validateLeadership: validate active slot coefficient: %w",
+				err,
+			)
 		}
 		return errors.New("pool stake cannot be zero")
 	}
@@ -652,7 +667,10 @@ func (v *HeaderValidator) validateLeadership(
 		input.PoolStake, input.TotalStake, v.activeSlotCoeff, v.mode,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"HeaderValidator.validateLeadership: new leader eligibility: %w",
+			err,
+		)
 	}
 	var eligible bool
 	if v.pq.Active() {
@@ -661,7 +679,10 @@ func (v *HeaderValidator) validateLeadership(
 		eligible, err = evaluator.CheckVRFOutput(vrfOutput)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"HeaderValidator.validateLeadership: check vrf output: %w",
+			err,
+		)
 	}
 	if !eligible {
 		return fmt.Errorf(

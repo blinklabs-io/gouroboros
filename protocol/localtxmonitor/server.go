@@ -195,11 +195,11 @@ func (s *Server) handleAcquire() error {
 	}
 	mempoolSlotNumber, err := s.acquireMempool()
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.handleAcquire: acquire mempool: %w", err)
 	}
 	newMsg := NewMsgAcquired(mempoolSlotNumber)
 	if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleAcquire: send message: %w", err)
 	}
 	s.acquired = true
 	s.acquiredSlot = mempoolSlotNumber
@@ -252,7 +252,10 @@ func (s *Server) acquireMempool() (uint64, error) {
 		s.callbackContext.withOwner(s.ProtocolInstance()),
 	)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"Server.acquireMempool: run get mempool callback: %w",
+			err,
+		)
 	}
 	var measuresCapacity MempoolCapacity
 	if s.config.GetMempoolCapacityFunc != nil {
@@ -353,11 +356,11 @@ func (s *Server) handleHasTx(msg protocol.Message) error {
 	msgHasTx := msg.(*MsgHasTx)
 	hasTx, err := s.hasTx(msgHasTx)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.handleHasTx: has tx: %w", err)
 	}
 	newMsg := NewMsgReplyHasTx(hasTx)
 	if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleHasTx: send message: %w", err)
 	}
 	return nil
 }
@@ -394,7 +397,10 @@ func (s *Server) txHash(tx TxAndEraId) (lcommon.Blake2b256, error) {
 	}
 	txObj, err := ledger.NewTransactionFromCbor(tx.EraId, tx.Tx)
 	if err != nil {
-		return lcommon.Blake2b256{}, err
+		return lcommon.Blake2b256{}, fmt.Errorf(
+			"Server.txHash: ledger new transaction from cbor: %w",
+			err,
+		)
 	}
 	hash := txObj.Hash()
 	if found {
@@ -428,7 +434,7 @@ func (s *Server) handleNextTx() error {
 	if s.mempoolNextTxIdx >= len(s.mempoolTxs) {
 		newMsg := NewMsgReplyNextTx(0, nil)
 		if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-			return err
+			return fmt.Errorf("Server.handleNextTx: send message: %w", err)
 		}
 		return nil
 	}
@@ -438,7 +444,7 @@ func (s *Server) handleNextTx() error {
 	}
 	newMsg := NewMsgReplyNextTx(uint8(mempoolTx.EraId), mempoolTx.Tx)
 	if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleNextTx: send message: %w", err)
 	}
 	s.mempoolNextTxIdx++
 	return nil
@@ -471,7 +477,7 @@ func (s *Server) handleGetSizes() error {
 		uint32(numTxs),
 	)
 	if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleGetSizes: send message: %w", err)
 	}
 	return nil
 }

@@ -539,7 +539,10 @@ func validateLeiosCertificateShape(
 		"DijkstraLeiosCertificate: AggregatedSignature",
 		cert.AggregatedSignature,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateLeiosCertificateShape: common validate leios signature: %w",
+			err,
+		)
 	}
 	maxSize := common.LeiosSignerBitfieldSize(uint64(committeeSize))
 	if uint64(len(cert.Signers)) > maxSize {
@@ -607,7 +610,10 @@ func DetermineBlockType(headerCbor []byte) (uint, error) {
 	case HeaderBodyLengthBabbageLike:
 		protoMajor, err := praosHeaderProtoMajor(body)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"DetermineBlockType: praos header proto major: %w",
+				err,
+			)
 		}
 		return 0, &AmbiguousBlockTypeError{
 			HeaderBodyLength: lenBody,
@@ -622,7 +628,10 @@ func DetermineBlockType(headerCbor []byte) (uint, error) {
 		// Dijkstra's range, and a pre-Dijkstra major is no valid block.
 		protoMajor, err := praosHeaderProtoMajor(body)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"DetermineBlockType: praos header proto major: %w",
+				err,
+			)
 		}
 		if protoMajor < dijkstra.MinProtocolVersionDijkstra ||
 			protoMajor > math.MaxUint32 {
@@ -958,7 +967,10 @@ func verifyBlockTransactions(
 	for idx, tx := range txs {
 		err := common.VerifyTransaction(tx, slot, blockState, pp, rules)
 		if err != nil {
-			return idx, err
+			return idx, fmt.Errorf(
+				"verifyBlockTransactions: common verify transaction: %w",
+				err,
+			)
 		}
 		if err := blockState.ApplyTransaction(tx, pp); err != nil {
 			return idx, fmt.Errorf("apply transaction: %w", err)
@@ -1328,7 +1340,10 @@ func verifyBlock(
 	//
 	opCert, err := ExtractOpCertFromHeader(block.Header())
 	if err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: extract op cert from header: %w",
+			err,
+		)
 	}
 	if opCert != nil && (opCert.Compact || config.PQ.OpCertReuseActive()) {
 		poolKeyHash, err := headerPoolKeyHash(block.Header())
@@ -1371,7 +1386,10 @@ func verifyBlock(
 	} else if opCert != nil {
 		issuerVkey, _, err := extractHeaderFields(block.Header())
 		if err != nil {
-			return false, "", 0, 0, err
+			return false, "", 0, 0, fmt.Errorf(
+				"verifyBlock: extract header fields: %w",
+				err,
+			)
 		}
 		if err := VerifyOpCertSignatureWithConfig(
 			opCert, issuerVkey, config.PQ,
@@ -1395,7 +1413,10 @@ func verifyBlock(
 
 	signature, hotVkey, kesPeriod, err := ExtractKesFields(block.Header())
 	if err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: extract kes fields: %w",
+			err,
+		)
 	}
 
 	if !localOnly && !config.SkipKesEvolutionsValidation {
@@ -1568,7 +1589,10 @@ func verifyBlock(
 		return true, vrfHex, blockNo, slot, nil
 	}
 	if err := VerifyBlockState(block, config); err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: verify block state: %w",
+			err,
+		)
 	}
 	return true, vrfHex, blockNo, slot, nil
 }
@@ -1758,7 +1782,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		config.ProtocolParameters,
 		config.LedgerState,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate dijkstra leios header: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraBlockCertificatesWith(
 		block,
@@ -1766,14 +1793,20 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		config.LedgerState,
 		config.AllowCertifiedBlockInlinedTransactions,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate dijkstra block certificates with: %w",
+			err,
+		)
 	}
 	if err := validateConwayHeaderProtocolVersion(
 		block,
 		config.ProtocolParameters,
 		config.LedgerState,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate conway header protocol version: %w",
+			err,
+		)
 	}
 	// A CertRB with inlined EB transactions is checked against the RB
 	// limits as it is on chain, without those transactions. Its EB's
@@ -2195,7 +2228,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 
 		_, blockVrfKey, err := extractHeaderFields(block.Header())
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"VerifyBlockState: extract header fields: %w",
+				err,
+			)
 		}
 
 		poolKeyHash, err := headerPoolKeyHash(block.Header())
@@ -2211,7 +2247,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 				blockVrfKey,
 			)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"VerifyBlockState: verify t praos overlay issuer: %w",
+					err,
+				)
 			}
 			if overlaySlot {
 				return nil

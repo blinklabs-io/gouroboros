@@ -125,7 +125,7 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	if indefinite {
 		var err error
 		if count, err = ListLength(content); err != nil {
-			return err
+			return fmt.Errorf("Rat.UnmarshalCBOR: list length: %w", err)
 		}
 	}
 	if count >= 0 && count != 2 {
@@ -140,15 +140,15 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	// type is checked.
 	var tmpRat [2]RawMessage
 	if _, err := Decode(content, &tmpRat); err != nil {
-		return err
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode CBOR array: %w", err)
 	}
 	tmpNum, err := decodeRatInt(tmpRat[0], "numerator")
 	if err != nil {
-		return err
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode rat int: %w", err)
 	}
 	tmpDenom, err := decodeRatInt(tmpRat[1], "denominator")
 	if err != nil {
-		return err
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode rat int: %w", err)
 	}
 	// Check for zero denominator
 	if tmpDenom.Sign() == 0 {
@@ -355,7 +355,7 @@ func (t *SetType[T]) UnmarshalCBOR(data []byte) error {
 	}
 	var tmpData []T
 	if _, err := Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("SetType.UnmarshalCBOR: decode CBOR array: %w", err)
 	}
 	t.items = tmpData
 	return nil
@@ -376,7 +376,10 @@ func (t *SetType[T]) MarshalCBOR() ([]byte, error) {
 	if len(tmpItems) > 23 {
 		encodedItems, err := Encode(IndefLengthList(tmpItems))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"SetType.MarshalCBOR: encode IndefLengthList: %w",
+				err,
+			)
 		}
 		if !t.useTag {
 			return encodedItems, nil
@@ -427,7 +430,7 @@ func CheckForDuplicateCBORMembers[T any](items []T) error {
 	for _, item := range items {
 		encoded, err := Encode(item)
 		if err != nil {
-			return err
+			return fmt.Errorf("CheckForDuplicateCBORMembers: encode: %w", err)
 		}
 		key := string(encoded)
 		if _, exists := seen[key]; exists {

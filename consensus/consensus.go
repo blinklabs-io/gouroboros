@@ -133,10 +133,16 @@ func NewNetworkConfigFromReader(r io.Reader) (NetworkConfig, error) {
 	var ret NetworkConfig
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(&ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewNetworkConfigFromReader: decode NetworkConfig: %w",
+			err,
+		)
 	}
 	if err := ret.validate(); err != nil {
-		return NetworkConfig{}, err
+		return NetworkConfig{}, fmt.Errorf(
+			"NewNetworkConfigFromReader: validate network config: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -158,7 +164,7 @@ func (c NetworkConfig) validate() error {
 		)
 	}
 	if _, err := slotDuration(c.SlotLength.Rat); err != nil {
-		return err
+		return fmt.Errorf("NetworkConfig.validate: slot duration: %w", err)
 	}
 	if c.EpochLength == 0 {
 		return errors.New("network epoch length must be greater than zero")
@@ -180,7 +186,10 @@ func (c NetworkConfig) validate() error {
 func NewNetworkConfigFromFile(path string) (NetworkConfig, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return NetworkConfig{}, err
+		return NetworkConfig{}, fmt.Errorf(
+			"NewNetworkConfigFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewNetworkConfigFromReader(f)

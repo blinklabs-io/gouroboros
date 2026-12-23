@@ -107,7 +107,7 @@ func definiteLengthForm(raw []byte, opaque ...[]int) ([]byte, error) {
 	out := make([]byte, 0, len(raw))
 	end, err := rewrite.walk(raw, 0, &out, 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("definiteLengthForm: walk: %w", err)
 	}
 	if end != len(raw) {
 		return nil, errors.New("trailing data after CBOR item")
@@ -189,7 +189,10 @@ func (n *definiteWalker) walkString(
 	if !indefinite {
 		end, err := stringEnd(raw, off+headLen, arg)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"definiteWalker.walkString: string end: %w",
+				err,
+			)
 		}
 		return n.copyRange(raw, off, end, out)
 	}
@@ -197,7 +200,10 @@ func (n *definiteWalker) walkString(
 	// whether to accept it.
 	end, err := skipCBORItem(raw, off)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"definiteWalker.walkString: skip cbor item: %w",
+			err,
+		)
 	}
 	return n.copyRange(raw, off, end, out)
 }
@@ -419,7 +425,7 @@ func skipCBORItem(raw []byte, off int) (int, error) {
 		} else {
 			major, info, arg, headLen, err := readCBORHead(raw, pos)
 			if err != nil {
-				return 0, err
+				return 0, fmt.Errorf("skipCBORItem: read cbor head: %w", err)
 			}
 			pos += headLen
 			switch {
@@ -433,7 +439,7 @@ func skipCBORItem(raw []byte, off int) (int, error) {
 			case major == 2 || major == 3:
 				end, err := stringEnd(raw, pos, arg)
 				if err != nil {
-					return 0, err
+					return 0, fmt.Errorf("skipCBORItem: string end: %w", err)
 				}
 				pos = end
 			default:

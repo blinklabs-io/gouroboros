@@ -34,7 +34,10 @@ func (w *VkeyWitness) UnmarshalCBOR(data []byte) error {
 	// the object is decided during validation.
 	fields, err := decodeByteStringArray(data, []int{-1, -1}, "vkey witness")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VkeyWitness.UnmarshalCBOR: decode byte string array: %w",
+			err,
+		)
 	}
 	if len(fields[0]) != ed25519.PublicKeySize &&
 		!pqcrypto.IsSignaturePublicKeyObject(fields[0]) {
@@ -104,7 +107,10 @@ func (w *BootstrapWitness) UnmarshalCBOR(data []byte) error {
 		"bootstrap witness",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BootstrapWitness.UnmarshalCBOR: decode byte string array: %w",
+			err,
+		)
 	}
 	*w = BootstrapWitness{
 		PublicKey:  fields[0],

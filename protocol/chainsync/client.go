@@ -462,7 +462,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		}
 		if ch != nil {
 			if err := c.waitStopped(ctx, proto, ch); err != nil {
-				return err
+				return fmt.Errorf("Client.Stop: wait stopped: %w", err)
 			}
 		}
 		// Join the protocol's goroutines too, unless ctx marks proto.
@@ -655,11 +655,11 @@ func (c *Client) finishStop(
 		c.lifecycleMutex.Unlock()
 	}()
 	if err := c.waitStopped(ctx, proto, stoppingDone); err != nil {
-		return err
+		return fmt.Errorf("Client.finishStop: wait stopped: %w", err)
 	}
 	if protocol.CallbackOwner(ctx) != proto {
 		if err := proto.Stop(ctx); err != nil {
-			return err
+			return fmt.Errorf("Client.finishStop: stop protocol: %w", err)
 		}
 	}
 	return sendErr
@@ -699,7 +699,7 @@ func (c *Client) waitStopped(
 func (c *Client) GetCurrentTip() (*Tip, error) {
 	proto, _, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.GetCurrentTip: begin operation: %w", err)
 	}
 	defer endOperation()
 	if tip, ok := c.tipDuringSync(); ok {
@@ -804,6 +804,9 @@ func (c *Client) GetCurrentTip() (*Tip, error) {
 			)
 		return &tip, nil
 	case err := <-requestErrorChan:
+		if err != nil {
+			err = fmt.Errorf("Client.GetCurrentTip: begin operation: %w", err)
+		}
 		return nil, err
 	}
 }
@@ -832,7 +835,10 @@ func (c *Client) GetAvailableBlockRange(
 	proto, readyForNextBlockChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
 		c.busyMutex.Unlock()
-		return pcommon.Point{}, pcommon.Point{}, err
+		return pcommon.Point{}, pcommon.Point{}, fmt.Errorf(
+			"Client.GetAvailableBlockRange: begin operation: %w",
+			err,
+		)
 	}
 	defer func() {
 		c.busyMutex.Unlock()
@@ -842,7 +848,10 @@ func (c *Client) GetAvailableBlockRange(
 	// This call reads the ready channel itself, so a running loop would
 	// compete for its signals and a stale one would end the call early.
 	if err := c.prepareIdleProtocol(readyForNextBlockChan); err != nil {
-		return pcommon.Point{}, pcommon.Point{}, err
+		return pcommon.Point{}, pcommon.Point{}, fmt.Errorf(
+			"Client.GetAvailableBlockRange: prepare idle protocol: %w",
+			err,
+		)
 	}
 
 	// Use origin if no intersect points were specified
@@ -924,7 +933,10 @@ func (c *Client) GetAvailableBlockRange(
 	}()
 
 	if err := c.sendRequestNext(proto); err != nil {
-		return start, end, err
+		return start, end, fmt.Errorf(
+			"Client.GetAvailableBlockRange: send request next: %w",
+			err,
+		)
 	}
 	for {
 		select {
@@ -951,7 +963,10 @@ func (c *Client) GetAvailableBlockRange(
 			}
 			// Request the next block
 			if err := c.sendRequestNext(proto); err != nil {
-				return start, end, err
+				return start, end, fmt.Errorf(
+					"Client.GetAvailableBlockRange: send request next: %w",
+					err,
+				)
 			}
 		}
 		if currentTipChan == nil && firstBlockChan == nil {
@@ -959,7 +974,10 @@ func (c *Client) GetAvailableBlockRange(
 		}
 	}
 	if err := c.waitRequestNextRetired(doneChan); err != nil {
-		return start, end, err
+		return start, end, fmt.Errorf(
+			"Client.GetAvailableBlockRange: wait request next retired: %w",
+			err,
+		)
 	}
 	// start is now the first block after the intersect, so start == end is a
 	// valid one-block range. Only a start beyond the tip means nothing is
@@ -989,7 +1007,7 @@ func (c *Client) Sync(intersectPoints []pcommon.Point) error {
 	proto, readyChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
 		c.busyMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.Sync: begin operation: %w", err)
 	}
 	defer func() {
 		c.busyMutex.Unlock()
@@ -999,7 +1017,7 @@ func (c *Client) Sync(intersectPoints []pcommon.Point) error {
 	// Sending MsgFindIntersect is legal only in StIdle, and a loop left
 	// running or a stale ready signal would corrupt the new sync.
 	if err := c.prepareIdleProtocol(readyChan); err != nil {
-		return err
+		return fmt.Errorf("Client.Sync: prepare idle protocol: %w", err)
 	}
 
 	// Use origin if no intersect points were specified
@@ -1052,7 +1070,7 @@ func (c *Client) Sync(intersectPoints []pcommon.Point) error {
 	}
 
 	if _, err := c.findIntersect(proto, doneChan, intersectPoints); err != nil {
-		return err
+		return fmt.Errorf("Client.Sync: find intersect: %w", err)
 	}
 
 	return c.sendInitialRequestAndStartSyncLoop()
@@ -1135,7 +1153,10 @@ func (c *Client) findIntersect(
 	resultChan, cancel := c.wantIntersectFound(offeredPoints)
 	if err := proto.SendMessage(NewMsgFindIntersect(offeredPoints)); err != nil {
 		cancel()
-		return clientPointResult{}, err
+		return clientPointResult{}, fmt.Errorf(
+			"Client.findIntersect: send message: %w",
+			err,
+		)
 	}
 	select {
 	case <-doneChan:
@@ -1174,7 +1195,10 @@ func (c *Client) Reintersect(
 ) (pcommon.Point, Tip, error) {
 	proto, readyChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
-		return pcommon.Point{}, Tip{}, err
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: begin operation: %w",
+			err,
+		)
 	}
 	defer endOperation()
 	c.lifecycleMutex.Lock()
@@ -1184,12 +1208,18 @@ func (c *Client) Reintersect(
 	if err := c.quiesceSync(
 		context.Background(), doneChan, fenceCtx,
 	); err != nil {
-		return pcommon.Point{}, Tip{}, err
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: quiesce sync: %w",
+			err,
+		)
 	}
 	defer c.busyMutex.Unlock()
 
 	if err := discardReadySignals(readyChan); err != nil {
-		return pcommon.Point{}, Tip{}, err
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: discard ready signals: %w",
+			err,
+		)
 	}
 	c.lifecycleMutex.Lock()
 	stopped := c.syncStopRequests != stopsBefore
@@ -1203,10 +1233,16 @@ func (c *Client) Reintersect(
 	}
 	result, err := c.findIntersect(proto, doneChan, points)
 	if err != nil {
-		return pcommon.Point{}, result.tip, err
+		return pcommon.Point{}, result.tip, fmt.Errorf(
+			"Client.Reintersect: find intersect: %w",
+			err,
+		)
 	}
 	if err := c.sendInitialRequestAndStartSyncLoop(); err != nil {
-		return pcommon.Point{}, Tip{}, err
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: send initial request and start sync loop: %w",
+			err,
+		)
 	}
 	return result.point, result.tip, nil
 }
@@ -1240,7 +1276,10 @@ func (c *Client) Jump(
 	proto, readyChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
 		c.busyMutex.Unlock()
-		return pcommon.Point{}, Tip{}, false, err
+		return pcommon.Point{}, Tip{}, false, fmt.Errorf(
+			"Client.Jump: begin operation: %w",
+			err,
+		)
 	}
 	defer func() {
 		c.busyMutex.Unlock()
@@ -1250,7 +1289,10 @@ func (c *Client) Jump(
 	// busyMutex is held, so no loop can start and no RequestNext can be sent
 	// until this exchange completes.
 	if err := c.prepareIdleProtocol(readyChan); err != nil {
-		return pcommon.Point{}, Tip{}, false, err
+		return pcommon.Point{}, Tip{}, false, fmt.Errorf(
+			"Client.Jump: prepare idle protocol: %w",
+			err,
+		)
 	}
 
 	if len(points) == 0 {
@@ -1261,7 +1303,10 @@ func (c *Client) Jump(
 		return pcommon.Point{}, result.tip, false, nil
 	}
 	if err != nil {
-		return pcommon.Point{}, Tip{}, false, err
+		return pcommon.Point{}, Tip{}, false, fmt.Errorf(
+			"Client.Jump: find intersect: %w",
+			err,
+		)
 	}
 	return result.point, result.tip, true, nil
 }
@@ -1308,7 +1353,7 @@ func (c *Client) quiesceSync(
 			}
 		}
 		if err := c.lockBusy(ctx, doneChan, fenceCtx); err != nil {
-			return err
+			return fmt.Errorf("Client.quiesceSync: lock busy: %w", err)
 		}
 		c.lifecycleMutex.Lock()
 		current := c.syncLoopStop
@@ -1412,14 +1457,14 @@ func (c *Client) StopAfterDrain(ctx context.Context) error {
 				return nil
 			}
 		}
-		return err
+		return fmt.Errorf("Client.StopAfterDrain: begin operation: %w", err)
 	}
 	c.lifecycleMutex.Lock()
 	fenceCtx := c.awaitReplyCtx
 	c.lifecycleMutex.Unlock()
 	if err := c.quiesceSync(ctx, doneChan, fenceCtx); err != nil {
 		endOperation()
-		return err
+		return fmt.Errorf("Client.StopAfterDrain: quiesce sync: %w", err)
 	}
 
 	// busyMutex is held, so nothing can send until the Done message is out.
@@ -1465,7 +1510,10 @@ func (c *Client) sendInitialRequestAndStartSyncLoop() error {
 	}
 	if err := c.sendRequestNext(proto); err != nil {
 		c.syncLoopWaitGroup.Done()
-		return err
+		return fmt.Errorf(
+			"Client.sendInitialRequestAndStartSyncLoop: send request next: %w",
+			err,
+		)
 	}
 	if c.testInitialRequestAfterEnqueue != nil {
 		c.testInitialRequestAfterEnqueue()
@@ -1699,7 +1747,7 @@ func (c *Client) sendRequestNext(proto *protocol.Protocol) error {
 	c.lifecycleMutex.Unlock()
 	if err := proto.SendMessage(NewMsgRequestNext()); err != nil {
 		c.requestNextAnswered()
-		return err
+		return fmt.Errorf("Client.sendRequestNext: send message: %w", err)
 	}
 	return nil
 }
@@ -1860,7 +1908,10 @@ func (c *Client) handleRollForward(msgGeneric protocol.Message) error {
 				if firstBlockChan != nil {
 					firstBlockChan <- clientPointResult{error: err}
 				}
-				return err
+				return fmt.Errorf(
+					"Client.handleRollForward: ledger new block header from cbor: %w",
+					err,
+				)
 			}
 		}
 		if firstBlockChan != nil {
@@ -1875,7 +1926,10 @@ func (c *Client) handleRollForward(msgGeneric protocol.Message) error {
 			)
 			if err != nil {
 				firstBlockChan <- clientPointResult{error: err}
-				return err
+				return fmt.Errorf(
+					"Client.handleRollForward: ledgerbyron slot number from block header: %w",
+					err,
+				)
 			}
 			point := pcommon.NewPoint(
 				slot,
@@ -1980,7 +2034,10 @@ func (c *Client) handleRollForward(msgGeneric protocol.Message) error {
 				if firstBlockChan != nil {
 					firstBlockChan <- clientPointResult{error: err}
 				}
-				return err
+				return fmt.Errorf(
+					"Client.handleRollForward: ledger new block from cbor: %w",
+					err,
+				)
 			}
 		}
 		if firstBlockChan != nil {
@@ -1995,7 +2052,10 @@ func (c *Client) handleRollForward(msgGeneric protocol.Message) error {
 			)
 			if err != nil {
 				firstBlockChan <- clientPointResult{error: err}
-				return err
+				return fmt.Errorf(
+					"Client.handleRollForward: ledgerbyron slot number from block header: %w",
+					err,
+				)
 			}
 			point := pcommon.NewPoint(slot, block.Hash().Bytes())
 			firstBlockChan <- clientPointResult{tip: msg.Tip, point: point}
@@ -2178,7 +2238,10 @@ func (c *Client) handleIntersectFound(msg protocol.Message) error {
 			msgIntersectFound.Point,
 			msgIntersectFound.Tip,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"Client.handleIntersectFound: run intersect found callback: %w",
+				err,
+			)
 		}
 	}
 

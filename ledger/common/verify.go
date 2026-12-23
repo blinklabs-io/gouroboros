@@ -333,14 +333,23 @@ func UtxoValidateSignatures(
 		}
 	} else {
 		if err := ValidateVKeyWitnesses(tx); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxoValidateSignatures: validate v key witnesses: %w",
+				err,
+			)
 		}
 		if err := ValidateBootstrapWitnesses(tx); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxoValidateSignatures: validate bootstrap witnesses: %w",
+				err,
+			)
 		}
 	}
 	if err := ValidateInputVKeyWitnesses(tx, ls); err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxoValidateSignatures: validate input v key witnesses: %w",
+			err,
+		)
 	}
 	return nil
 }

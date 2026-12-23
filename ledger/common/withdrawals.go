@@ -27,14 +27,20 @@ type withdrawalRewardAccount string
 func (a *withdrawalRewardAccount) UnmarshalCBOR(data []byte) error {
 	var address Address
 	if err := address.UnmarshalCBOR(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"withdrawalRewardAccount.UnmarshalCBOR: decode Address: %w",
+			err,
+		)
 	}
 	if _, err := address.RewardAccountCredential(); err != nil {
 		return fmt.Errorf("invalid withdrawal address: %w", err)
 	}
 	raw, err := address.Bytes()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"withdrawalRewardAccount.UnmarshalCBOR: bytes: %w",
+			err,
+		)
 	}
 	*a = withdrawalRewardAccount(raw)
 	return nil
@@ -49,7 +55,10 @@ func (w *PreConwayWithdrawals) UnmarshalCBOR(data []byte) error {
 	var entries map[withdrawalRewardAccount]uint64
 	// The key decoder validates every occurrence before duplicate resolution.
 	if _, err := cbor.DecodeLenient(data, &entries); err != nil {
-		return err
+		return fmt.Errorf(
+			"PreConwayWithdrawals.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	if entries == nil {
 		*w = nil
@@ -59,7 +68,10 @@ func (w *PreConwayWithdrawals) UnmarshalCBOR(data []byte) error {
 	for raw, amount := range entries {
 		address, err := NewAddressFromBytes([]byte(raw))
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PreConwayWithdrawals.UnmarshalCBOR: new address from bytes: %w",
+				err,
+			)
 		}
 		withdrawals[&address] = amount
 	}

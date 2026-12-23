@@ -61,7 +61,10 @@ func (m MetaMap) MarshalCBOR() ([]byte, error) {
 	}
 	pairs, err := encodeMetaMapPairs(m.Pairs)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"MetaMap.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	ret := appendCBORMapHeader(nil, uint64(len(pairs)))
 	for _, pair := range pairs {

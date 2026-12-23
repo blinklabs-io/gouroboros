@@ -79,7 +79,10 @@ func (r *plainRational) UnmarshalCBOR(data []byte) error {
 	}
 	var value cbor.Rat
 	if _, err := cbor.Decode(data, &value); err != nil {
-		return err
+		return fmt.Errorf(
+			"plainRational.UnmarshalCBOR: decode cbor.Rat: %w",
+			err,
+		)
 	}
 	r.value = &value
 	return nil
@@ -102,7 +105,7 @@ func decodePoolStakeMap(data []byte) (map[ledger.PoolId]poolStakeEntry, error) {
 		Results cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodePoolStakeMap: cbor decode: %w", err)
 	}
 	var raw map[ledger.PoolId]struct {
 		cbor.StructAsArray
@@ -110,7 +113,10 @@ func decodePoolStakeMap(data []byte) (map[ledger.PoolId]poolStakeEntry, error) {
 		VrfHash       ledger.Blake2b256
 	}
 	if err := decodeGrowingMap(tmp.Results, &raw); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodePoolStakeMap: decode growing map: %w",
+			err,
+		)
 	}
 	if raw == nil {
 		return nil, nil

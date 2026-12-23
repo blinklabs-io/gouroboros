@@ -15,6 +15,7 @@
 package script
 
 import (
+	"fmt"
 	"maps"
 
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
@@ -83,7 +84,10 @@ func ValidateRequiredRedeemers(
 	// stops being a second, competing source of input-resolution failures.
 	view, err := NewTxScriptView(tx, ls)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateRequiredRedeemers: new tx script view: %w",
+			err,
+		)
 	}
 	subLevels, available := subTransactionLevels(tx, ls, view.Available)
 	// Checked only once the sub-transaction reference scripts are folded in.
@@ -103,7 +107,10 @@ func ValidateRequiredRedeemers(
 		view.ResolvedInputs,
 		available,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateRequiredRedeemers: validate level redeemers: %w",
+			err,
+		)
 	}
 	for _, level := range subLevels {
 		if err := validateLevelRedeemers(
@@ -112,7 +119,10 @@ func ValidateRequiredRedeemers(
 			level.resolved,
 			available,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateRequiredRedeemers: validate level redeemers: %w",
+				err,
+			)
 		}
 	}
 	return nil

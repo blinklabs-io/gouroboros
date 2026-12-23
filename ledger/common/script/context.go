@@ -263,7 +263,10 @@ func NewTxInfoV1FromTransaction(
 	protocolVersionMajor uint,
 ) (TxInfoV1, error) {
 	if err := CheckPlutusV1V3Features(tx); err != nil {
-		return TxInfoV1{}, err
+		return TxInfoV1{}, fmt.Errorf(
+			"NewTxInfoV1FromTransaction: check plutus v1 v3 features: %w",
+			err,
+		)
 	}
 	validityRange, err := validityRangeInfo(
 		slotState,
@@ -271,7 +274,10 @@ func NewTxInfoV1FromTransaction(
 		strictValidityUpperBound,
 	)
 	if err != nil {
-		return TxInfoV1{}, err
+		return TxInfoV1{}, fmt.Errorf(
+			"NewTxInfoV1FromTransaction: validity range info: %w",
+			err,
+		)
 	}
 	assetMint := tx.AssetMint()
 	if assetMint == nil {
@@ -297,7 +303,10 @@ func NewTxInfoV1FromTransaction(
 		),
 	)
 	if err != nil {
-		return TxInfoV1{}, err
+		return TxInfoV1{}, fmt.Errorf(
+			"NewTxInfoV1FromTransaction: redeemers info: %w",
+			err,
+		)
 	}
 	tmpData := dataInfo(tx.Witnesses())
 	filterByron := tx.Type() == eraIdAlonzo
@@ -305,7 +314,10 @@ func NewTxInfoV1FromTransaction(
 		expandInputs(inputs, resolvedInputs), filterByron,
 	)
 	if err != nil {
-		return TxInfoV1{}, err
+		return TxInfoV1{}, fmt.Errorf(
+			"NewTxInfoV1FromTransaction: context inputs for plutus: %w",
+			err,
+		)
 	}
 	if tx.Type() > eraIdAlonzo {
 		_, err = contextInputsForPlutus(
@@ -313,12 +325,18 @@ func NewTxInfoV1FromTransaction(
 			false,
 		)
 		if err != nil {
-			return TxInfoV1{}, err
+			return TxInfoV1{}, fmt.Errorf(
+				"NewTxInfoV1FromTransaction: context inputs for plutus: %w",
+				err,
+			)
 		}
 	}
 	contextOutputs, err := contextOutputsForPlutus(tx.Outputs(), filterByron)
 	if err != nil {
-		return TxInfoV1{}, err
+		return TxInfoV1{}, fmt.Errorf(
+			"NewTxInfoV1FromTransaction: context outputs for plutus: %w",
+			err,
+		)
 	}
 	ret := TxInfoV1{
 		Inputs:       contextInputs,
@@ -418,7 +436,10 @@ func NewTxInfoV2FromTransaction(
 	protocolVersionMajor uint,
 ) (TxInfoV2, error) {
 	if err := CheckPlutusV1V3Features(tx); err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: check plutus v1 v3 features: %w",
+			err,
+		)
 	}
 	validityRange, err := validityRangeInfo(
 		slotState,
@@ -426,7 +447,10 @@ func NewTxInfoV2FromTransaction(
 		strictValidityUpperBound,
 	)
 	if err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: validity range info: %w",
+			err,
+		)
 	}
 	assetMint := tx.AssetMint()
 	if assetMint == nil {
@@ -452,24 +476,36 @@ func NewTxInfoV2FromTransaction(
 		),
 	)
 	if err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: redeemers info: %w",
+			err,
+		)
 	}
 	tmpData := dataInfo(tx.Witnesses())
 	contextInputs, err := contextInputsForPlutus(
 		expandInputs(inputs, resolvedInputs), false,
 	)
 	if err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: context inputs for plutus: %w",
+			err,
+		)
 	}
 	contextReferenceInputs, err := contextInputsForPlutus(
 		expandInputs(SortInputs(tx.ReferenceInputs()), resolvedInputs), false,
 	)
 	if err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: context inputs for plutus: %w",
+			err,
+		)
 	}
 	contextOutputs, err := contextOutputsForPlutus(tx.Outputs(), false)
 	if err != nil {
-		return TxInfoV2{}, err
+		return TxInfoV2{}, fmt.Errorf(
+			"NewTxInfoV2FromTransaction: context outputs for plutus: %w",
+			err,
+		)
 	}
 	ret := TxInfoV2{
 		Inputs:          contextInputs,
@@ -539,14 +575,20 @@ func NewTxInfoV3FromTransaction(
 	protocolVersionMajor uint,
 ) (TxInfoV3, error) {
 	if err := CheckPlutusV1V3Features(tx); err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: check plutus v1 v3 features: %w",
+			err,
+		)
 	}
 	major := protocolVersionMajor
 	// Plutus V3 only exists in the Conway era and later, where cardano-ledger
 	// always uses an EXCLUSIVE (strict) validity-interval upper bound.
 	validityRange, err := validityRangeInfo(slotState, tx, true)
 	if err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: validity range info: %w",
+			err,
+		)
 	}
 	assetMint := tx.AssetMint()
 	if assetMint == nil {
@@ -572,24 +614,36 @@ func NewTxInfoV3FromTransaction(
 		),
 	)
 	if err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: redeemers info: %w",
+			err,
+		)
 	}
 	tmpData := dataInfo(tx.Witnesses())
 	contextInputs, err := contextInputsForPlutus(
 		expandInputs(inputs, resolvedInputs), false,
 	)
 	if err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: context inputs for plutus: %w",
+			err,
+		)
 	}
 	contextReferenceInputs, err := contextInputsForPlutus(
 		expandInputs(SortInputs(tx.ReferenceInputs()), resolvedInputs), false,
 	)
 	if err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: context inputs for plutus: %w",
+			err,
+		)
 	}
 	contextOutputs, err := contextOutputsForPlutus(tx.Outputs(), false)
 	if err != nil {
-		return TxInfoV3{}, err
+		return TxInfoV3{}, fmt.Errorf(
+			"NewTxInfoV3FromTransaction: context outputs for plutus: %w",
+			err,
+		)
 	}
 	ret := TxInfoV3{
 		Inputs:               contextInputs,
@@ -868,14 +922,14 @@ func validityRangeInfo(
 	if ret.lowerBoundPresent {
 		startTime, err := slotState.SlotToTime(startSlot)
 		if err != nil {
-			return ret, err
+			return ret, fmt.Errorf("validityRangeInfo: slot to time: %w", err)
 		}
 		ret.lowerBound = uint64(startTime.UnixMilli()) // nolint:gosec
 	}
 	if ret.upperBoundPresent {
 		endTime, err := slotState.SlotToTime(endSlot)
 		if err != nil {
-			return ret, err
+			return ret, fmt.Errorf("validityRangeInfo: slot to time: %w", err)
 		}
 		ret.upperBound = uint64(endTime.UnixMilli()) // nolint:gosec
 	}
@@ -995,7 +1049,7 @@ func redeemersInfo(
 		redeemerValue := redeemers.Value(uint(key.Index), key.Tag)
 		purpose, err := toScriptPurpose(key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("redeemersInfo: to script purpose: %w", err)
 		}
 		ret = append(
 			ret,

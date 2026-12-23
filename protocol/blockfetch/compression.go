@@ -61,7 +61,7 @@ func compressBlocks(raw []byte) (*MsgCompressedBlocks, error) {
 	}
 	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("compressBlocks: zstd new writer: %w", err)
 	}
 	defer encoder.Close()
 	encoded := encoder.EncodeAll(raw, nil)
@@ -143,7 +143,10 @@ func (c *Client) handleCompressedBlocks(
 	req, err := c.headForResponse("CompressedBlocks", true)
 	if err != nil {
 		c.queueMutex.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.handleCompressedBlocks: head for response: %w",
+			err,
+		)
 	}
 	observation.setRange(req.id, req.blocksReceived, req.start, req.end)
 	// Charge the outer wire envelope separately; each expanded block is charged
@@ -225,7 +228,10 @@ func (c *Client) handleCompressedBlocks(
 			)
 		}
 		if err := c.handleBlock(delivery); err != nil {
-			return err
+			return fmt.Errorf(
+				"Client.handleCompressedBlocks: handle block: %w",
+				err,
+			)
 		}
 		raw = raw[n:]
 	}

@@ -85,7 +85,10 @@ func (b *DijkstraBlock) UnmarshalCBOR(cborData []byte) error {
 	// top-level array elements.
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &items); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlock.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(items) != 2 {
 		return fmt.Errorf(
@@ -175,7 +178,10 @@ func (b *DijkstraBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DijkstraBlock.Utxorpc: transaction: %w",
+				err,
+			)
 		}
 		txs = append(txs, tx)
 	}
@@ -238,7 +244,10 @@ func (c *DijkstraLeiosCertificate) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := common.ValidateLeiosSignerBitfieldSize(signers); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraLeiosCertificate.UnmarshalCBOR: common validate leios signer bitfield size: %w",
+			err,
+		)
 	}
 	var aggSig []byte
 	if _, err := cbor.Decode(items[1], &aggSig); err != nil {
@@ -280,7 +289,10 @@ func (c *DijkstraLeiosCertificate) Validate(committeeSize uint64) error {
 		"DijkstraLeiosCertificate: AggregatedSignature",
 		c.AggregatedSignature,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraLeiosCertificate.Validate: common validate leios signature: %w",
+			err,
+		)
 	}
 	return common.ValidateLeiosSignerBitfield(c.Signers, committeeSize)
 }
@@ -390,7 +402,10 @@ func dijkstraBlockTransactionCountError(count int) error {
 func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &items); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockBody.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(items) != 3 {
 		return fmt.Errorf(
@@ -401,17 +416,26 @@ func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
 	// items[0]: transactions [* block_transaction]
 	txs, err := decodeDijkstraBlockTransactions(items[0])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockBody.UnmarshalCBOR: decode dijkstra block transactions: %w",
+			err,
+		)
 	}
 	// items[1]: leios_certificate.
 	leiosCert, err := decodeDijkstraLeiosCertificate(items[1])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockBody.UnmarshalCBOR: decode dijkstra leios certificate: %w",
+			err,
+		)
 	}
 	// items[2]: peras_certificate.
 	perasCert, err := decodeDijkstraPerasCertificate(items[2])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockBody.UnmarshalCBOR: decode dijkstra peras certificate: %w",
+			err,
+		)
 	}
 	b.Transactions = txs
 	b.InvalidTransactions = nil
@@ -645,11 +669,17 @@ func (h *DijkstraBlockHeader) hashInput() []byte {
 func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockHeader.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	var top []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &top); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockHeader.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(top) != 2 {
 		return fmt.Errorf(
@@ -664,7 +694,10 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	if normalized {
 		var wireTop []cbor.RawMessage
 		if _, err := cbor.Decode(wireCbor, &wireTop); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraBlockHeader.UnmarshalCBOR: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(wireTop) != 2 {
 			return errors.New("unexpected Dijkstra block header")
@@ -673,7 +706,10 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	body, extension, err := decodeDijkstraHeaderBody(wireBody, false)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockHeader.UnmarshalCBOR: decode dijkstra header body: %w",
+			err,
+		)
 	}
 	var signature []byte
 	if len(top[1]) == 0 ||
@@ -684,7 +720,10 @@ func (h *DijkstraBlockHeader) UnmarshalCBOR(wireCbor []byte) error {
 		)
 	}
 	if _, err := cbor.Decode(top[1], &signature); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockHeader.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if len(signature) != kesSignatureSize && !isPQKESSignature(signature) {
 		return fmt.Errorf(
@@ -746,11 +785,17 @@ func (h *DijkstraBlockHeader) MarshalCBOR() ([]byte, error) {
 	// encodes the 12-field Leios prototype body.
 	babbageCbor, err := cbor.Encode(&h.BabbageBlockHeader)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeader.MarshalCBOR: encode babbage.BabbageBlockHeader: %w",
+			err,
+		)
 	}
 	var top []cbor.RawMessage
 	if _, err := cbor.Decode(babbageCbor, &top); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeader.MarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(top) != 2 {
 		return nil, fmt.Errorf(
@@ -760,7 +805,10 @@ func (h *DijkstraBlockHeader) MarshalCBOR() ([]byte, error) {
 	}
 	var bodyElems []cbor.RawMessage
 	if _, err := cbor.Decode(top[0], &bodyElems); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeader.MarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(bodyElems) != babbageHeaderBodyFieldCount {
 		return nil, fmt.Errorf(
@@ -775,7 +823,10 @@ func (h *DijkstraBlockHeader) MarshalCBOR() ([]byte, error) {
 	}
 	if err := validateLeiosHeaderExtension(ext); err != nil {
 		// Never encode a header that UnmarshalCBOR would reject.
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeader.MarshalCBOR: validate leios header extension: %w",
+			err,
+		)
 	}
 	bodyElems = append(
 		bodyElems[:babbageHeaderBodyFieldCount:babbageHeaderBodyFieldCount],
@@ -845,7 +896,10 @@ type DijkstraTransactionOutput struct {
 func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionOutput.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	if len(cborData) == 0 {
 		return errors.New("empty Dijkstra transaction output")
@@ -856,14 +910,20 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 		// appear, while new outputs use Babbage-style map encoding.
 		var tmp alonzo.AlonzoTransactionOutput
 		if _, err := cbor.Decode(cborData, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionOutput.UnmarshalCBOR: decode alonzo.AlonzoTransactionOutput: %w",
+				err,
+			)
 		}
 		// Dijkstra is past decoder version 7, so an output address must be
 		// fully consumed even in the historical array form.
 		if err := common.CheckAddressFullyConsumed(
 			tmp.OutputAddress,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionOutput.UnmarshalCBOR: common check address fully consumed: %w",
+				err,
+			)
 		}
 		// Dijkstra is past decoder version 9, where fromCborBothAddr replaces
 		// decodePtrLenient with decodePtr, so an out-of-range pointer is
@@ -871,7 +931,10 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 		if err := common.CheckAddressPointerInRange(
 			tmp.OutputAddress,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionOutput.UnmarshalCBOR: common check address pointer in range: %w",
+				err,
+			)
 		}
 		// Outputs and CollateralReturn return the inner output, and the
 		// minimum-coin rule sizes it, so it keeps the received bytes.
@@ -880,12 +943,18 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 	case cbor.CborTypeMap:
 		var tmp babbage.BabbageTransactionOutput
 		if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionOutput.UnmarshalCBOR: decode babbage.BabbageTransactionOutput: %w",
+				err,
+			)
 		}
 		if err := common.CheckAddressPointerInRange(
 			tmp.OutputAddress,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionOutput.UnmarshalCBOR: common check address pointer in range: %w",
+				err,
+			)
 		}
 		tmp.SetCborReference(wireCbor)
 		o.Output = &tmp
@@ -896,7 +965,10 @@ func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
 		)
 	}
 	if err := checkMultiAssetEncoding(o.Output.Assets()); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionOutput.UnmarshalCBOR: check multi asset encoding: %w",
+			err,
+		)
 	}
 	o.SetCborReference(wireCbor)
 	return nil
@@ -957,13 +1029,19 @@ type DijkstraGuards struct {
 func (g *DijkstraGuards) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGuards.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	g.SetCbor(wireCbor)
 	var credentials cbor.SetType[common.Credential]
 	if _, err := cbor.Decode(cborData, &credentials); err == nil {
 		if err := credentials.CheckForDuplicatesAlways(); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraGuards.UnmarshalCBOR: check for duplicates always: %w",
+				err,
+			)
 		}
 		if len(credentials.Items()) == 0 {
 			return errors.New("dijkstra guards must not be empty")
@@ -974,10 +1052,16 @@ func (g *DijkstraGuards) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	var keyHashes cbor.SetType[common.Blake2b224]
 	if _, err := cbor.Decode(cborData, &keyHashes); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGuards.UnmarshalCBOR: decode cbor.SetType[common.Blake2b224]: %w",
+			err,
+		)
 	}
 	if err := keyHashes.CheckForDuplicatesAlways(); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGuards.UnmarshalCBOR: check for duplicates always: %w",
+			err,
+		)
 	}
 	if len(keyHashes.Items()) == 0 {
 		return errors.New("dijkstra guards must not be empty")
@@ -1048,14 +1132,20 @@ func decodeDijkstraOptionalCoin(raw cbor.RawMessage) (*uint64, error) {
 	}
 	var value uint64
 	if _, err := cbor.Decode(raw, &value); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeDijkstraOptionalCoin: cbor decode: %w",
+			err,
+		)
 	}
 	return &value, nil
 }
 
 func (i DijkstraAccountBalanceInterval) MarshalCBOR() ([]byte, error) {
 	if err := validateDijkstraAccountBalanceInterval(&i); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraAccountBalanceInterval.MarshalCBOR: validate dijkstra account balance interval: %w",
+			err,
+		)
 	}
 	if i.Exact != nil {
 		return cbor.Encode(*i.Exact)
@@ -1099,13 +1189,19 @@ type DijkstraDirectDeposits map[cbor.ByteString]uint64
 func (m *DijkstraDirectDeposits) UnmarshalCBOR(cborData []byte) error {
 	var deposits map[cbor.ByteString]uint64
 	if _, err := cbor.Decode(cborData, &deposits); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraDirectDeposits.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraAccountAddressMapKeys(
 		deposits,
 		"direct deposits",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraDirectDeposits.UnmarshalCBOR: validate dijkstra account address map keys: %w",
+			err,
+		)
 	}
 	*m = deposits
 	return nil
@@ -1140,13 +1236,19 @@ type DijkstraAccountBalanceIntervals map[cbor.ByteString]*DijkstraAccountBalance
 func (m *DijkstraAccountBalanceIntervals) UnmarshalCBOR(cborData []byte) error {
 	var raw map[cbor.ByteString]cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraAccountBalanceIntervals.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraAccountAddressMapKeys(
 		raw,
 		"account balance intervals",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraAccountBalanceIntervals.UnmarshalCBOR: validate dijkstra account address map keys: %w",
+			err,
+		)
 	}
 	intervals := make(DijkstraAccountBalanceIntervals, len(raw))
 	for address, rawInterval := range raw {
@@ -1186,11 +1288,17 @@ func validateDijkstraAccountBalanceIntervalsForEncoding(
 		map[cbor.ByteString]*DijkstraAccountBalanceInterval(intervals),
 		"account balance intervals",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateDijkstraAccountBalanceIntervalsForEncoding: validate dijkstra account address map keys: %w",
+			err,
+		)
 	}
 	for _, interval := range intervals {
 		if err := validateDijkstraAccountBalanceInterval(interval); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateDijkstraAccountBalanceIntervalsForEncoding: validate dijkstra account balance interval: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -1232,10 +1340,16 @@ func validateDijkstraAccountAddressMapKeys[V any](
 func dijkstraAddressFromKey(key cbor.ByteString) (*common.Address, error) {
 	address, err := common.NewAddressFromBytes(key.Bytes())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraAddressFromKey: common new address from bytes: %w",
+			err,
+		)
 	}
 	if _, err := address.RewardAccountCredential(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"dijkstraAddressFromKey: reward account credential: %w",
+			err,
+		)
 	}
 	return &address, nil
 }
@@ -1254,13 +1368,19 @@ type DijkstraRequiredTopLevelGuards map[*common.Credential]*common.Datum
 func (m *DijkstraRequiredTopLevelGuards) UnmarshalCBOR(cborData []byte) error {
 	var raw map[*common.Credential]cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraRequiredTopLevelGuards.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraCredentialMapKeys(
 		raw,
 		"required top-level guards",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraRequiredTopLevelGuards.UnmarshalCBOR: validate dijkstra credential map keys: %w",
+			err,
+		)
 	}
 	required := make(DijkstraRequiredTopLevelGuards, len(raw))
 	for credential, rawDatum := range raw {
@@ -1298,11 +1418,17 @@ func validateDijkstraRequiredTopLevelGuardsForEncoding(
 		map[*common.Credential]*common.Datum(required),
 		"required top-level guards",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateDijkstraRequiredTopLevelGuardsForEncoding: validate dijkstra credential map keys: %w",
+			err,
+		)
 	}
 	for _, datum := range required {
 		if err := validateDijkstraRequiredTopLevelGuardDatum(datum); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateDijkstraRequiredTopLevelGuardsForEncoding: validate dijkstra required top level guard datum: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -1392,12 +1518,18 @@ type DijkstraTransactionBody struct {
 func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	type tDijkstraTransactionBody DijkstraTransactionBody
 	var tmp tDijkstraTransactionBody
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: decode tDijkstraTransactionBody: %w",
+			err,
+		)
 	}
 	for idx := range tmp.TxOutputs {
 		if err := common.ValidateNativeScriptOutputConstructor(&tmp.TxOutputs[idx], 6); err != nil {
@@ -1411,7 +1543,10 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	rawFields, _, err := cbor.DecodeRawMap[uint64](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: cbor decode raw map: %w",
+			err,
+		)
 	}
 	if _, ok := rawFields[23]; ok {
 		subTransactions := tmp.TxSubTransactions.Items()
@@ -1428,16 +1563,28 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		}
 	}
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: validate dijkstra certificate types: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCertificateSet(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: common validate certificate set: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePoolRegistrationOwners(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
 	}
 	// Reject duplicate members in every Dijkstra set encoding, including
 	// untagged arrays.
@@ -1451,19 +1598,31 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		&tmp.TxSubTransactions,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
+				err,
+			)
 		}
 	}
 	if err := validateDijkstraSubTransactionBodyIDs(
 		tmp.TxSubTransactions,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: validate dijkstra sub transaction body ids: %w",
+			err,
+		)
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
 	}
 	if err := checkMultiAssetEncoding(tmp.TxMint); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: check multi asset encoding: %w",
+			err,
+		)
 	}
 	if err := tmp.TxMint.ValidateMintQuantities(); err != nil {
 		return fmt.Errorf("mint: %w", err)
@@ -1482,7 +1641,10 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		nil,
 		22,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: common validate map fields: %w",
+			err,
+		)
 	}
 	*b = DijkstraTransactionBody(tmp)
 	if err := b.DecodeTransactionBodyFieldPresence(
@@ -1490,7 +1652,10 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		b.Ttl,
 		b.TxCurrentTreasuryValue != 0,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: decode DijkstraTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCborReference(wireCbor)
 	return nil
@@ -1517,20 +1682,32 @@ func (b DijkstraTransactionBody) MarshalCBOR() ([]byte, error) {
 	if err := validateDijkstraAccountBalanceIntervalsForEncoding(
 		b.TxBalanceIntervals,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: validate dijkstra account balance intervals for encoding: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraAccountBalanceIntervalsForEncoding(
 		b.TxStartingBalanceIntervals,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: validate dijkstra account balance intervals for encoding: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraDirectDepositsForEncoding(b.TxDirectDeposits); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: validate dijkstra direct deposits for encoding: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraRequiredTopLevelGuardsForEncoding(
 		b.TxRequiredTopLevelGuards,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: validate dijkstra required top level guards for encoding: %w",
+			err,
+		)
 	}
 	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
 		&b,
@@ -1581,10 +1758,16 @@ func checkMultiAssetEncoding[T int64 | uint64 | *big.Int](
 		return nil
 	}
 	if err := assets.CheckForDuplicateKeys(); err != nil {
-		return err
+		return fmt.Errorf(
+			"checkMultiAssetEncoding: check for duplicate keys: %w",
+			err,
+		)
 	}
 	if err := assets.CheckForZeroAssets(); err != nil {
-		return err
+		return fmt.Errorf(
+			"checkMultiAssetEncoding: check for zero assets: %w",
+			err,
+		)
 	}
 	return assets.CheckForEmptyMultiAsset()
 }
@@ -1841,12 +2024,18 @@ type DijkstraSubTransactionBody struct {
 func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	type tDijkstraSubTransactionBody DijkstraSubTransactionBody
 	var tmp tDijkstraSubTransactionBody
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: decode tDijkstraSubTransactionBody: %w",
+			err,
+		)
 	}
 	for idx := range tmp.TxOutputs {
 		if err := common.ValidateNativeScriptOutputConstructor(&tmp.TxOutputs[idx], 6); err != nil {
@@ -1854,28 +2043,52 @@ func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		}
 	}
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: validate dijkstra certificate types: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCertificateSet(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: common validate certificate set: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePoolRegistrationOwners(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
 	}
 	if err := tmp.TxInputs.CheckForDuplicatesAlways(); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
+			err,
+		)
 	}
 	if err := tmp.TxReferenceInputs.CheckForDuplicatesAlways(); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
+			err,
+		)
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
 	}
 	if err := checkMultiAssetEncoding(tmp.TxMint); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: check multi asset encoding: %w",
+			err,
+		)
 	}
 	if err := tmp.TxMint.ValidateMintQuantities(); err != nil {
 		return fmt.Errorf("mint: %w", err)
@@ -1887,7 +2100,10 @@ func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		nil,
 		22,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: common validate map fields: %w",
+			err,
+		)
 	}
 	*b = DijkstraSubTransactionBody(tmp)
 	if err := b.DecodeTransactionBodyFieldPresence(
@@ -1895,7 +2111,10 @@ func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 		b.Ttl,
 		b.TxCurrentTreasuryValue != 0,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransactionBody.UnmarshalCBOR: decode DijkstraSubTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCborReference(wireCbor)
 	return nil
@@ -1908,7 +2127,10 @@ func checkDuplicateProposalProcedures(
 	for _, procedure := range proposalProcedures {
 		encoded, err := cbor.Encode(procedure)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"checkDuplicateProposalProcedures: encode DijkstraProposalProcedure: %w",
+				err,
+			)
 		}
 		key := string(encoded)
 		if _, exists := seen[key]; exists {
@@ -1926,15 +2148,24 @@ func (b DijkstraSubTransactionBody) MarshalCBOR() ([]byte, error) {
 	if err := validateDijkstraRequiredTopLevelGuardsForEncoding(
 		b.TxRequiredTopLevelGuards,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: validate dijkstra required top level guards for encoding: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraAccountBalanceIntervalsForEncoding(
 		b.TxAccountBalanceIntervals,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: validate dijkstra account balance intervals for encoding: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraDirectDepositsForEncoding(b.TxDirectDeposits); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: validate dijkstra direct deposits for encoding: %w",
+			err,
+		)
 	}
 	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
 		&b,
@@ -2070,7 +2301,10 @@ type DijkstraRedeemers struct {
 func (r *DijkstraRedeemers) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor, redeemersOpaquePaths...)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraRedeemers.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	if len(cborData) == 0 ||
 		(cborData[0]&cbor.CborTypeMask) != cbor.CborTypeMap {
@@ -2081,7 +2315,10 @@ func (r *DijkstraRedeemers) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	var redeemers map[common.RedeemerKey]common.RedeemerValue
 	if _, err := cbor.Decode(cborData, &redeemers); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraRedeemers.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	if len(redeemers) == 0 {
 		return errors.New("dijkstra redeemers must not be empty")
@@ -2169,7 +2406,10 @@ func (w DijkstraTransactionWitnessSet) MarshalCBOR() ([]byte, error) {
 func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor, witnessSetOpaquePaths...)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionWitnessSet.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	if err := cbor.ValidateMapFields(
 		cborData,
@@ -2181,10 +2421,16 @@ func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
 	type tDijkstraTransactionWitnessSet DijkstraTransactionWitnessSet
 	var tmp tDijkstraTransactionWitnessSet
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionWitnessSet.UnmarshalCBOR: decode tDijkstraTransactionWitnessSet: %w",
+			err,
+		)
 	}
 	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts.Items(), 6); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionWitnessSet.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 	for _, witness := range tmp.BootstrapWitnesses.Items() {
 		if len(witness.ChainCode) != 32 {
@@ -2210,7 +2456,10 @@ func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
 		&tmp.WsPlutusV4Scripts,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraTransactionWitnessSet.UnmarshalCBOR: check for duplicates always: %w",
+				err,
+			)
 		}
 	}
 	*w = DijkstraTransactionWitnessSet(tmp)
@@ -2267,7 +2516,10 @@ type DijkstraTransaction struct {
 func (t *DijkstraTransaction) UnmarshalCBOR(cborData []byte) error {
 	tmpTx, err := newDijkstraTransactionFromCbor(cborData, true)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransaction.UnmarshalCBOR: new dijkstra transaction from cbor: %w",
+			err,
+		)
 	}
 	*t = *tmpTx
 	return nil
@@ -2444,7 +2696,10 @@ func (t DijkstraTransaction) LedgerEffectLevels() (
 		body := &subTxs[idx].Body
 		deposits, err := dijkstraLedgerDirectDeposits(body.TxDirectDeposits)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DijkstraTransaction.LedgerEffectLevels: dijkstra ledger direct deposits: %w",
+				err,
+			)
 		}
 		levels = append(levels, common.LedgerEffectLevel{
 			Id:             body.Id(),
@@ -2454,7 +2709,10 @@ func (t DijkstraTransaction) LedgerEffectLevels() (
 	}
 	deposits, err := dijkstraLedgerDirectDeposits(t.Body.TxDirectDeposits)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraTransaction.LedgerEffectLevels: dijkstra ledger direct deposits: %w",
+			err,
+		)
 	}
 	return append(levels, common.LedgerEffectLevel{
 		Id:             t.Hash(),
@@ -2473,11 +2731,17 @@ func dijkstraLedgerDirectDeposits(
 	for _, key := range sortedDijkstraAccountAddresses(deposits) {
 		address, err := dijkstraAddressFromKey(key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraLedgerDirectDeposits: dijkstra address from key: %w",
+				err,
+			)
 		}
 		credential, err := address.RewardAccountCredential()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"dijkstraLedgerDirectDeposits: reward account credential: %w",
+				err,
+			)
 		}
 		ret = append(ret, common.DirectDeposit{
 			Credential: credential,
@@ -2623,7 +2887,10 @@ type DijkstraSubTransaction struct {
 func (t *DijkstraSubTransaction) UnmarshalCBOR(cborData []byte) error {
 	var txArray []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &txArray); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransaction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(txArray) != 3 {
 		return fmt.Errorf(
@@ -2641,7 +2908,10 @@ func (t *DijkstraSubTransaction) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := decodeAuxiliaryDataInto(txArray[2], &t.TxMetadata, &t.auxData); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraSubTransaction.UnmarshalCBOR: decode auxiliary data into: %w",
+			err,
+		)
 	}
 	t.SetCbor(cborData)
 	return nil
@@ -2803,7 +3073,10 @@ func NewDijkstraTransactionFromCborComponents(
 ) (*DijkstraTransaction, error) {
 	var decoded []cbor.RawMessage
 	if _, err := cbor.DecodeExact(data, &decoded); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewDijkstraTransactionFromCborComponents: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(decoded) != len(txArray) {
 		return nil, errors.New("transaction components do not match CBOR data")
@@ -2830,7 +3103,10 @@ func newDijkstraTransactionFromCbor(
 ) (*DijkstraTransaction, error) {
 	var txArray []cbor.RawMessage
 	if _, err := cbor.DecodeExact(data, &txArray); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newDijkstraTransactionFromCbor: decode CBOR array: %w",
+			err,
+		)
 	}
 	return newDijkstraTransactionFromCborComponents(data, txArray, allowIsValid)
 }
@@ -2843,7 +3119,10 @@ func newDijkstraBlockTransactionFromCbor(
 ) (*DijkstraTransaction, error) {
 	var txArray []cbor.RawMessage
 	if _, err := cbor.Decode(data, &txArray); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newDijkstraBlockTransactionFromCbor: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(txArray) != 4 {
 		return nil, fmt.Errorf(
@@ -2868,7 +3147,10 @@ func newDijkstraBlockTransactionFromCbor(
 	if err := decodeAuxiliaryDataInto(
 		txArray[2], &ret.TxMetadata, &ret.auxData,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newDijkstraBlockTransactionFromCbor: decode auxiliary data into: %w",
+			err,
+		)
 	}
 	ret.TxIsValid = txIsValid
 	ret.SetCbor(data)
@@ -2920,7 +3202,10 @@ func newDijkstraTransactionFromCborComponents(
 		&ret.TxMetadata,
 		&ret.auxData,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newDijkstraTransactionFromCborComponents: decode auxiliary data into: %w",
+			err,
+		)
 	}
 	ret.SetCbor(data)
 	return &ret, nil

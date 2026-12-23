@@ -137,7 +137,7 @@ func (s *Server) AddMessage(msg *pcommon.DmqMessage) error {
 		return errors.New("dmq: TTL validator not configured")
 	}
 	if err := s.config.TTLValidator.ValidateMessageTTLAt(msg, s.now()); err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: validate message ttl at: %w", err)
 	}
 	if s.config.Authenticator == nil {
 		return errors.New("dmq: message authenticator not configured")
@@ -147,7 +147,7 @@ func (s *Server) AddMessage(msg *pcommon.DmqMessage) error {
 		[]pcommon.DmqMessage{queued},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: prepare messages: %w", err)
 	}
 
 	s.lock.Lock()
@@ -169,10 +169,10 @@ func (s *Server) AddMessage(msg *pcommon.DmqMessage) error {
 		return errors.New("message queue full")
 	}
 	if err := s.config.TTLValidator.ValidateMessageTTLAt(&queued, s.now()); err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: validate message ttl at: %w", err)
 	}
 	if err := commitAuthentication(); err != nil {
-		return err
+		return fmt.Errorf("Server.AddMessage: commit authentication: %w", err)
 	}
 
 	s.messageQueue = append(s.messageQueue, &queued)
@@ -317,7 +317,10 @@ func (s *Server) handleBlockingRequest() error {
 		s.lock.Unlock()
 
 		if err := s.waitForMessageAdded(added, 0, runStop); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleBlockingRequest: wait for message added: %w",
+				err,
+			)
 		}
 	}
 }

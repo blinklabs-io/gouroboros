@@ -37,7 +37,10 @@ import (
 func TransactionToUtxorpc(tx Transaction) (*utxorpc.Tx, error) {
 	ret, err := TransactionBodyToUtxorpc(tx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"TransactionToUtxorpc: transaction body to utxorpc: %w",
+			err,
+		)
 	}
 	ret.Successful = tx.IsValid()
 	witnesses, err := witnessSetToUtxorpc(tx.Witnesses())
@@ -51,7 +54,10 @@ func TransactionToUtxorpc(tx Transaction) (*utxorpc.Tx, error) {
 	}
 	ret.Auxiliary = aux
 	if err := attachRedeemers(tx, ret); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"TransactionToUtxorpc: attach redeemers: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -90,14 +96,20 @@ func witnessSetToUtxorpc(
 	for _, s := range scripts {
 		script, err := ScriptToUtxorpc(s)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"witnessSetToUtxorpc: script to utxorpc: %w",
+				err,
+			)
 		}
 		ret.Script = append(ret.Script, script)
 	}
 	for _, d := range ws.PlutusData() {
 		datum, err := PlutusDataToUtxorpc(d.Data)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"witnessSetToUtxorpc: plutus data to utxorpc: %w",
+				err,
+			)
 		}
 		ret.PlutusDatums = append(ret.PlutusDatums, datum)
 	}
@@ -116,13 +128,16 @@ var ErrScriptNotRepresentable = errors.New(
 func ScriptToUtxorpc(script Script) (*utxorpc.Script, error) {
 	script, err := derefScript(script)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ScriptToUtxorpc: deref script: %w", err)
 	}
 	switch s := script.(type) {
 	case NativeScript:
 		native, err := nativeScriptToUtxorpc(s.Item())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ScriptToUtxorpc: native script to utxorpc: %w",
+				err,
+			)
 		}
 		return &utxorpc.Script{
 			Script: &utxorpc.Script_Native{Native: native},
@@ -362,7 +377,10 @@ func auxDataToUtxorpc(
 			}
 			value, err := metadatumToUtxorpc(pair.Value)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"auxDataToUtxorpc: metadatum to utxorpc: %w",
+					err,
+				)
 			}
 			ret.Metadata = append(
 				ret.Metadata,
@@ -374,35 +392,47 @@ func auxDataToUtxorpc(
 		var scripts []Script
 		native, err := aux.NativeScripts()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("auxDataToUtxorpc: native scripts: %w", err)
 		}
 		for _, s := range native {
 			scripts = append(scripts, s)
 		}
 		v1, err := aux.PlutusV1Scripts()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"auxDataToUtxorpc: plutus v1 scripts: %w",
+				err,
+			)
 		}
 		for _, s := range v1 {
 			scripts = append(scripts, s)
 		}
 		v2, err := aux.PlutusV2Scripts()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"auxDataToUtxorpc: plutus v2 scripts: %w",
+				err,
+			)
 		}
 		for _, s := range v2 {
 			scripts = append(scripts, s)
 		}
 		v3, err := aux.PlutusV3Scripts()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"auxDataToUtxorpc: plutus v3 scripts: %w",
+				err,
+			)
 		}
 		for _, s := range v3 {
 			scripts = append(scripts, s)
 		}
 		v4, err := aux.PlutusV4Scripts()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"auxDataToUtxorpc: plutus v4 scripts: %w",
+				err,
+			)
 		}
 		for _, s := range v4 {
 			scripts = append(scripts, s)
@@ -410,7 +440,10 @@ func auxDataToUtxorpc(
 		for _, s := range scripts {
 			script, err := ScriptToUtxorpc(s)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"auxDataToUtxorpc: script to utxorpc: %w",
+					err,
+				)
 			}
 			ret.Scripts = append(ret.Scripts, script)
 		}
@@ -632,14 +665,14 @@ func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
 	for _, i := range inputs {
 		input, err := i.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
 		ret.Collateral = append(ret.Collateral, input)
 	}
 	if returnOutput != nil {
 		output, err := returnOutput.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
 		ret.CollateralReturn = output
 	}
@@ -661,7 +694,10 @@ func proposalsToUtxorpc(
 		}
 		action, err := govActionToUtxorpc(p.GovAction())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"proposalsToUtxorpc: gov action to utxorpc: %w",
+				err,
+			)
 		}
 		anchor := p.Anchor()
 		ret = append(ret, &utxorpc.GovernanceActionProposal{
@@ -761,7 +797,10 @@ func govActionToUtxorpc(action GovAction) (*utxorpc.GovernanceAction, error) {
 	case *UpdateCommitteeGovAction:
 		update, err := updateCommitteeToUtxorpc(a)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"govActionToUtxorpc: update committee to utxorpc: %w",
+				err,
+			)
 		}
 		ret.GovernanceAction = &utxorpc.GovernanceAction_UpdateCommitteeAction{
 			UpdateCommitteeAction: update,
@@ -798,7 +837,7 @@ func updateCommitteeToUtxorpc(
 	for i := range a.Credentials {
 		cred, err := a.Credentials[i].Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}
 		ret.RemoveCommitteeCredentials = append(
 			ret.RemoveCommitteeCredentials,
@@ -808,7 +847,7 @@ func updateCommitteeToUtxorpc(
 	for credential, epoch := range a.CredEpochs {
 		cred, err := credential.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}
 		// The wire epoch is uint64 and the field uint32. An expiry past
 		// uint32 is never reached, so saturating keeps its meaning.
@@ -834,7 +873,10 @@ func updateCommitteeToUtxorpc(
 	if a.Quorum.Rat != nil {
 		quorum, err := ToUtxorpcRationalNumber(a.Quorum.Rat)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"updateCommitteeToUtxorpc: to utxorpc rational number: %w",
+				err,
+			)
 		}
 		ret.NewCommitteeThreshold = quorum
 	}

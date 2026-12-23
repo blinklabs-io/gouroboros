@@ -322,7 +322,10 @@ func ValidateOpCertWithConfig(
 ) (uint64, error) {
 	// Verify the cold signature
 	if err := VerifyOpCertSignatureWithConfig(opCert, coldVkey, pq); err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"ValidateOpCert: verify op cert signature: %w",
+			err,
+		)
 	}
 
 	// Validate KES period
@@ -333,7 +336,7 @@ func ValidateOpCertWithConfig(
 		maxKesEvolutions,
 	)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("ValidateOpCert: validate kes period: %w", err)
 	}
 
 	return evolutionPeriod, nil

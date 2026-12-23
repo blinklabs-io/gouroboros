@@ -33,6 +33,9 @@ var ErrItemBudget = errors.New("CBOR item budget exceeded")
 // so its cost is bounded by the budget rather than by declared lengths.
 func CheckItemBudget(data []byte, maxItems int) error {
 	_, err := countItems(data, maxItems)
+	if err != nil {
+		err = fmt.Errorf("CheckItemBudget: count items: %w", err)
+	}
 	return err
 }
 

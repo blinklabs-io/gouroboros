@@ -164,7 +164,7 @@ func (s *ValidateStage) Process(ctx context.Context, item *BlockItem) error {
 
 	if err != nil {
 		item.SetValidation(false, "", err, duration)
-		return err
+		return fmt.Errorf("ValidateStage.Process: verify: %w", err)
 	}
 
 	if !isValid {

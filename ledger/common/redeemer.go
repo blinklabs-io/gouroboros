@@ -69,7 +69,7 @@ func (t RedeemerTag) MarshalJSON() ([]byte, error) {
 func (t *RedeemerTag) UnmarshalJSON(data []byte) error {
 	var name string
 	if err := json.Unmarshal(data, &name); err != nil {
-		return err
+		return fmt.Errorf("RedeemerTag.UnmarshalJSON: json unmarshal: %w", err)
 	}
 	val, ok := redeemerTagValues[name]
 	if !ok {
@@ -109,12 +109,18 @@ type RedeemerKey struct {
 
 func (k *RedeemerKey) UnmarshalCBOR(data []byte) error {
 	if err := ValidateCBORArrayLength(data, 2, "redeemer key"); err != nil {
-		return err
+		return fmt.Errorf(
+			"RedeemerKey.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	type tRedeemerKey RedeemerKey
 	var decoded tRedeemerKey
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"RedeemerKey.UnmarshalCBOR: decode tRedeemerKey: %w",
+			err,
+		)
 	}
 	*k = RedeemerKey(decoded)
 	return nil
@@ -128,12 +134,18 @@ type RedeemerValue struct {
 
 func (v *RedeemerValue) UnmarshalCBOR(data []byte) error {
 	if err := ValidateDefiniteCBORArrayLength(data, 2, "redeemer value"); err != nil {
-		return err
+		return fmt.Errorf(
+			"RedeemerValue.UnmarshalCBOR: validate definite cbor array length: %w",
+			err,
+		)
 	}
 	type tRedeemerValue RedeemerValue
 	var decoded tRedeemerValue
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"RedeemerValue.UnmarshalCBOR: decode tRedeemerValue: %w",
+			err,
+		)
 	}
 	*v = RedeemerValue(decoded)
 	return nil
