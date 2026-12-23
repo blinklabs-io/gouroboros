@@ -270,13 +270,9 @@ func signatureBinding(tx Transaction) [32]byte {
 // result to VerifyTransactionWithSignatures for the same transaction value;
 // the recorded failure, if any, is returned from validation unchanged.
 func PreverifySignatures(tx Transaction) *PreverifiedSignatures {
-	err := ValidateVKeyWitnesses(tx)
-	if err == nil {
-		err = ValidateBootstrapWitnesses(tx)
-	}
 	return &PreverifiedSignatures{
 		binding: signatureBinding(tx),
-		err:     err,
+		err:     validateWitnessSignatures(tx),
 	}
 }
 
@@ -297,6 +293,25 @@ func PreverifyPQSignatures(tx Transaction) *PreverifiedSignatures {
 		err:     ValidatePQWitnesses(tx),
 		pq:      true,
 	}
+}
+
+// validateWitnessSignatures verifies tx's vkey and bootstrap witness
+// signatures and wraps a failure as UtxoValidateSignatures reports it, so a
+// preverified failure and an inline one are indistinguishable.
+func validateWitnessSignatures(tx Transaction) error {
+	if err := ValidateVKeyWitnesses(tx); err != nil {
+		return fmt.Errorf(
+			"UtxoValidateSignatures: validate v key witnesses: %w",
+			err,
+		)
+	}
+	if err := ValidateBootstrapWitnesses(tx); err != nil {
+		return fmt.Errorf(
+			"UtxoValidateSignatures: validate bootstrap witnesses: %w",
+			err,
+		)
+	}
+	return nil
 }
 
 // UtxoValidateSignatures verifies vkey and bootstrap signatures present in the transaction.
@@ -331,19 +346,8 @@ func UtxoValidateSignatures(
 		if cached.err != nil {
 			return cached.err
 		}
-	} else {
-		if err := ValidateVKeyWitnesses(tx); err != nil {
-			return fmt.Errorf(
-				"UtxoValidateSignatures: validate v key witnesses: %w",
-				err,
-			)
-		}
-		if err := ValidateBootstrapWitnesses(tx); err != nil {
-			return fmt.Errorf(
-				"UtxoValidateSignatures: validate bootstrap witnesses: %w",
-				err,
-			)
-		}
+	} else if err := validateWitnessSignatures(tx); err != nil {
+		return err
 	}
 	if err := ValidateInputVKeyWitnesses(tx, ls); err != nil {
 		return fmt.Errorf(
