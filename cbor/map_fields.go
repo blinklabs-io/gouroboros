@@ -49,7 +49,17 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 // with any leading self-described CBOR tags removed as DecodeRawMap does.
 // The caller must keep data immutable while using the returned map.
 func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
-	return decodeMapIncremental[K, RawMessage](data, nil, true)
+	return decodeMapIncremental[K, RawMessage](data, nil, true, nil)
+}
+
+// DecodeRawMapViewChecked is like DecodeRawMapView, but calls checkField
+// with each key and its original encoded value before storing the field.
+// The value includes any leading tags that the returned view may strip.
+func DecodeRawMapViewChecked[K RawMapKey](
+	data []byte,
+	checkField func(K, []byte) error,
+) (map[K]RawMessage, int, error) {
+	return decodeMapIncremental[K, RawMessage](data, nil, true, checkField)
 }
 
 // DecodeMapIncremental decodes the CBOR map at the start of data into a Go map
@@ -63,13 +73,14 @@ func DecodeMapIncremental[K comparable, V any](
 	data []byte,
 	checkKey func(K) error,
 ) (map[K]V, int, error) {
-	return decodeMapIncremental[K, V](data, checkKey, false)
+	return decodeMapIncremental[K, V](data, checkKey, false, nil)
 }
 
 func decodeMapIncremental[K comparable, V any](
 	data []byte,
 	checkKey func(K) error,
 	borrowRaw bool,
+	checkField func(K, []byte) error,
 ) (map[K]V, int, error) {
 	content := SkipTags(data)
 	tagsSize := len(data) - len(content)
@@ -138,6 +149,11 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 			pos = n - len(rest)
+			if checkField != nil {
+				if err := checkField(key, data[start:pos]); err != nil {
+					return nil, 0, err
+				}
+			}
 			for start < pos && data[start]>>5 == CborTypeTag>>5 {
 				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
 					break

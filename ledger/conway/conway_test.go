@@ -435,6 +435,16 @@ func TestConwayTransactionBodyRejectsTaggedOptionalWireType(t *testing.T) {
 	}
 }
 
+func TestConwayTransactionBodyRejectsRemovedField(t *testing.T) {
+	encoded, err := cbor.Encode(map[uint]any{
+		0: []any{}, 1: []any{}, 2: uint64(0), 6: []any{},
+	})
+	require.NoError(t, err)
+	var body ConwayTransactionBody
+	require.ErrorAs(t, body.UnmarshalCBOR(encoded),
+		new(ConwayTransactionBodyFieldError))
+}
+
 func TestConwayWitnessSetRejectsPresentEmptyFields(t *testing.T) {
 	for _, key := range []uint{0, 1, 2, 3, 4, 5, 6, 7} {
 		for _, tagged := range []bool{false, true} {
