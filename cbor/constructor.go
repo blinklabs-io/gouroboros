@@ -312,6 +312,9 @@ type ConstructorDecoder struct {
 	DecodeStoreCbor
 	tag    uint
 	fields RawMessage
+	// parsed holds the decoded fields of a constructor reached while
+	// rendering, so each level is decoded once. It is nil otherwise.
+	parsed []any
 }
 
 // Tag returns the alternative/constructor number.
@@ -356,8 +359,48 @@ func (cd ConstructorDecoder) MarshalJSON() ([]byte, error) {
 	return cd.appendAstJson(nil)
 }
 
+// renderFields returns the decoded fields for rendering. Constructors nested
+// in them arrive already decoded, so rendering a chain of constructors decodes
+// each field once. ParsedFields would decode everything below the fields again
+// at every level.
+func (cd ConstructorDecoder) renderFields() ([]any, error) {
+	if cd.parsed != nil {
+		return cd.parsed, nil
+	}
+	decMode, err := getDecMode()
+	if err != nil {
+		return nil, err
+	}
+	if decMode == nil {
+		return nil, errors.New("CBOR decoder mode not initialized")
+	}
+	budget := newValueBudget(decMode)
+	budget.expandConstructors = true
+	var tmpValue Value
+	if _, err := tmpValue.unmarshalCBORWithBudget(
+		cd.fields,
+		false,
+		nil,
+		nil,
+		0,
+		rejectDuplicateMapKeys,
+		decMode,
+		budget,
+	); err != nil {
+		return nil, err
+	}
+	fields, ok := tmpValue.value.([]any)
+	if !ok {
+		return nil, fmt.Errorf(
+			"constructor fields are not an array, got %T",
+			tmpValue.value,
+		)
+	}
+	return fields, nil
+}
+
 func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
-	fields, err := cd.ParsedFields()
+	fields, err := cd.renderFields()
 	if err != nil {
 		return nil, err
 	}
@@ -417,48 +460,146 @@ func (cd *ConstructorDecoder) UnmarshalCBOR(data []byte) error {
 // of any other length is rejected without a slice sized from, or grown to,
 // its item count.
 func decodeGeneralConstructor(content []byte) (uint64, RawMessage, error) {
+	altNum, rest, indefinite, err := generalConstructorHeader(content)
+	if err != nil {
+		return 0, nil, err
+	}
+	var fields RawMessage
+	n, err := Decode(rest, &fields)
+	if err != nil {
+		return 0, nil, fmt.Errorf("decode alternative 128+ content: %w", err)
+	}
+	if err := generalConstructorEnd(rest[n:], indefinite); err != nil {
+		return 0, nil, err
+	}
+	return altNum, fields, nil
+}
+
+// generalConstructorHeader reads the array header and the constructor number
+// of a tag 102 content and returns what follows them.
+func generalConstructorHeader(
+	content []byte,
+) (altNum uint64, rest []byte, indefinite bool, err error) {
 	count, headerSize, indefinite := ArrayInfo(content)
 	if count < 0 && !indefinite {
-		return 0, nil, errors.New(
+		return 0, nil, false, errors.New(
 			"decode alternative 128+ content: expected an array",
 		)
 	}
 	if !indefinite && count != 2 {
-		return 0, nil, fmt.Errorf(
+		return 0, nil, false, fmt.Errorf(
 			"expected 2 elements for alternative 128+, got %d",
 			count,
 		)
 	}
-	rest := content[headerSize:]
+	rest = content[headerSize:]
 	if len(rest) > 0 && rest[0] == cborBreak {
-		return 0, nil, errors.New(
+		return 0, nil, false, errors.New(
 			"expected 2 elements for alternative 128+, got 0",
 		)
 	}
-	var altNum uint64
 	n, err := Decode(rest, &altNum)
 	if err != nil {
-		return 0, nil, fmt.Errorf("decode alternative number: %w", err)
+		return 0, nil, false, fmt.Errorf("decode alternative number: %w", err)
 	}
 	rest = rest[n:]
 	if len(rest) > 0 && rest[0] == cborBreak {
-		return 0, nil, errors.New(
+		return 0, nil, false, errors.New(
 			"expected 2 elements for alternative 128+, got 1",
 		)
 	}
-	var fields RawMessage
-	if n, err = Decode(rest, &fields); err != nil {
-		return 0, nil, fmt.Errorf("decode alternative 128+ content: %w", err)
-	}
-	rest = rest[n:]
-	// The tag content is one complete item, so a definite array ends here
-	// and an indefinite one must have only its break left.
+	return altNum, rest, indefinite, nil
+}
+
+// generalConstructorEnd checks what follows the fields of a tag 102 content.
+// The tag content is one complete item, so a definite array ends here and an
+// indefinite one must have only its break left.
+func generalConstructorEnd(rest []byte, indefinite bool) error {
 	if indefinite && (len(rest) != 1 || rest[0] != cborBreak) {
-		return 0, nil, errors.New(
+		return errors.New(
 			"expected 2 elements for alternative 128+, got more",
 		)
 	}
-	return altNum, fields, nil
+	return nil
+}
+
+// expandConstructor decodes the constructor tag at the start of data, whose
+// header is headerLength bytes, together with its fields. The fields are read
+// in place and stay referenced by the result, which is only for rendering:
+// it holds no copy of the constructor's CBOR.
+func expandConstructor(
+	data []byte,
+	number uint64,
+	headerLength int,
+	depth int,
+	duplicateKeyPolicy duplicateMapKeyPolicy,
+	decMode _cbor.DecMode,
+	budget *valueBudget,
+) (ConstructorDecoder, int, error) {
+	var cd ConstructorDecoder
+	content := data[headerLength:]
+	consumed := headerLength
+	fieldsData := content
+	indefinite := false
+	switch {
+	case number >= CborTagAlternative1Min && number <= CborTagAlternative1Max:
+		cd.tag = uint(number - CborTagAlternative1Min)
+	case number >= CborTagAlternative2Min && number <= CborTagAlternative2Max:
+		cd.tag = uint(number - CborTagAlternative2Min + 7)
+	default:
+		altNum, rest, indef, err := generalConstructorHeader(content)
+		if err != nil {
+			return cd, 0, err
+		}
+		if altNum > uint64(^uint(0)) {
+			return cd, 0, fmt.Errorf(
+				"alternative number %d overflows uint",
+				altNum,
+			)
+		}
+		cd.tag = uint(altNum)
+		// The fields of a tag 102 content may carry self-describe tags.
+		wrapperLength := selfDescribeLength(rest)
+		fieldsData = rest[wrapperLength:]
+		indefinite = indef
+		consumed += len(content) - len(fieldsData)
+	}
+	if len(fieldsData) == 0 || fieldsData[0]&CborTypeMask != CborTypeArray {
+		return cd, 0, errors.New("constructor fields are not a CBOR list")
+	}
+	var fields Value
+	fieldsLength, err := fields.unmarshalCBORWithBudget(
+		fieldsData,
+		false,
+		nil,
+		nil,
+		depth+1,
+		duplicateKeyPolicy,
+		decMode,
+		budget,
+	)
+	if err != nil {
+		return cd, 0, err
+	}
+	consumed += fieldsLength
+	// data runs on past this constructor to its siblings and its parents'
+	// breaks, so an indefinite content ends at the next byte rather than at
+	// the end of data.
+	if indefinite {
+		rest := fieldsData[fieldsLength:]
+		if len(rest) == 0 || rest[0] != cborBreak {
+			return cd, 0, errors.New(
+				"expected 2 elements for alternative 128+, got more",
+			)
+		}
+		consumed++
+	}
+	cd.fields = RawMessage(fieldsData[:fieldsLength:fieldsLength])
+	cd.parsed, _ = fields.value.([]any)
+	if cd.parsed == nil {
+		cd.parsed = []any{}
+	}
+	return cd, consumed, nil
 }
 
 // MarshalCBOR encodes the constructor as CBOR. If original bytes are available

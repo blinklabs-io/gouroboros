@@ -176,8 +176,8 @@ func ValidateProtocolParameterUpdateDomains(
 		if !ok {
 			continue
 		}
-		// The check on the raw components comes first: cbor.Rat reduces
-		// them with big.Rat.SetFrac, whose cost is quadratic in their size.
+		// The check on the raw components comes first: it bounds their
+		// reduction to the Word64 domain, far more tightly than cbor.Rat does.
 		if err := ValidateNonNegativeBoundedRatCBOR(raw); err != nil {
 			return nil, ProtocolParameterUpdateDomainError{
 				Field:  protocolParameterUpdateFieldName(key),
