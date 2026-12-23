@@ -356,7 +356,7 @@ func dijkstraBatchDirectDepositsV4(
 				sum = new(big.Int)
 				merged[address] = sum
 			}
-			sum.Add(sum, new(big.Int).SetUint64(amount))
+			sum.Add(sum, new(big.Int).SetUint64(amount.Amount))
 		}
 	}
 	addresses := sortedDijkstraAccountAddresses(merged)
