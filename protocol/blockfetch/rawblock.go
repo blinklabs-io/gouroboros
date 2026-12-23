@@ -39,6 +39,10 @@ import (
 // for: the consumer that asked for raw blocks is the one equipped to decode
 // and validate that layout.
 //
+// A decode that fails only because a value exceeded a CDDL bound (a
+// transaction count, a signer bitfield) read the whole layout, so it counts
+// as representable and keeps its rejection.
+//
 // Asking the decoder beats matching on error types, which every era would
 // have to keep in sync: the body-hash checks return a typed
 // common.ValidationError but the nil-header checks beside them return a plain
@@ -56,7 +60,8 @@ func blockLayoutRepresentable(blockType uint, raw []byte) bool {
 			SkipHeaderValidation:   true,
 		},
 	)
-	return err == nil
+	// A bound violation was read in full: the verdict stands.
+	return err == nil || errors.Is(err, lcommon.ErrDecodeBoundExceeded)
 }
 
 // blockHeaderBodyMinFields is the number of leading block-header-body fields

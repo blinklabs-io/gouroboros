@@ -15,6 +15,7 @@
 package blockfetch
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -229,4 +230,91 @@ func withNullPrevHash(t *testing.T, raw []byte) []byte {
 	out, err := cbor.Encode(blockElems)
 	require.NoError(t, err)
 	return out
+}
+
+// dijkstraBlockWithBody wraps the Musashi header in a block whose body is
+// [transactions, leios_certificate, peras_certificate], so the layout is
+// current and only the field under test varies.
+func dijkstraBlockWithBody(t *testing.T, txCount int, cert any) []byte {
+	t.Helper()
+	hexData, err := os.ReadFile(filepath.Join(
+		"..", "..", "ledger", "dijkstra", "testdata",
+		"musashi_dijkstra_block.hex",
+	))
+	require.NoError(t, err)
+	fixture, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(t, err)
+	var parts []cbor.RawMessage
+	_, err = cbor.Decode(fixture, &parts)
+	require.NoError(t, err)
+	require.NotEmpty(t, parts)
+
+	// [{0: [], 1: [], 2: 0}, {}, null, true]
+	tx := []byte{
+		0x84, 0xa3, 0x00, 0x80, 0x01, 0x80, 0x02, 0x00, 0xa0, 0xf6, 0xf5,
+	}
+	txs := []byte{
+		0x9a, byte(txCount >> 24), byte(txCount >> 16),
+		byte(txCount >> 8), byte(txCount),
+	}
+	txs = append(txs, bytes.Repeat(tx, txCount)...)
+	certCbor, err := cbor.Encode(cert)
+	require.NoError(t, err)
+	body := append([]byte{0x83}, txs...)
+	body = append(body, certCbor...)
+	body = append(body, 0xf6)
+	header := []byte(parts[0])
+	block := []byte{0x82}
+	block = append(block, header...)
+	return append(block, body...)
+}
+
+// A body that breaks a CDDL bound was read in full, so its rejection is a
+// validation verdict and the block must not take the raw fallback.
+func TestBlockLayoutRepresentableBoundViolation(t *testing.T) {
+	t.Parallel()
+	cases := map[string][]byte{
+		"transaction count over the limit": dijkstraBlockWithBody(
+			t, 65536, nil,
+		),
+		"signer bitfield over the limit": dijkstraBlockWithBody(
+			t, 0, []any{
+				make([]byte, common.MaxLeiosSignerBitfieldSize+1),
+				make([]byte, common.LeiosBlsSignatureSize),
+			},
+		),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ledger.NewBlockFromCbor(
+				ledger.BlockTypeDijkstra,
+				raw,
+				common.VerifyConfig{
+					SkipBodyHashValidation: true,
+					SkipHeaderValidation:   true,
+				},
+			)
+			require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, raw))
+			require.ErrorIs(t, err, common.ErrDecodeBoundExceeded)
+		})
+	}
+}
+
+// Controls: a layout the decoder cannot read stays eligible for the raw
+// fallback, and a block at the bound is representable.
+func TestBlockLayoutRepresentableControls(t *testing.T) {
+	t.Parallel()
+	atLimit := dijkstraBlockWithBody(t, 65535, nil)
+	require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, atLimit))
+
+	// The pre-respin fixture has a 2-component body.
+	hexData, err := os.ReadFile(filepath.Join(
+		"..", "..", "ledger", "dijkstra", "testdata",
+		"musashi_dijkstra_block.hex",
+	))
+	require.NoError(t, err)
+	fixture, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(t, err)
+	require.False(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, fixture))
 }
