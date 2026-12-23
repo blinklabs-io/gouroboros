@@ -69,3 +69,73 @@ func TestCalculateRewardsScriptMemberRecipientKeepsCredentialKind(
 	require.Equal(t, common.CredentialHash(owner),
 		rewards.OperatorRewardAccount.Credential)
 }
+
+func TestCalculateRewardsScriptRecipientMergeByProtocolVersion(t *testing.T) {
+	t.Parallel()
+
+	poolID := common.PoolKeyHash{1}
+	shared := common.AddrKeyHash{poolID[0]}
+	scriptRecipient := common.RewardCredential{
+		CredType:   common.CredentialTypeScriptHash,
+		Credential: common.CredentialHash(shared),
+	}
+
+	calculate := func(
+		t *testing.T,
+		major uint,
+	) common.PoolRewards {
+		t.Helper()
+		snapshot := dijkstraRewardSnapshot(
+			map[common.PoolKeyHash]dijkstraRewardPool{
+				poolID: {
+					stake:  400,
+					pledge: 100,
+					margin: common.NewGenesisRat(0, 1),
+				},
+			},
+		)
+		// The pool's reward account and its member are both the script
+		// with the same hash.
+		snapshot.ScriptStakeCredentials = map[common.AddrKeyHash]bool{
+			shared: true,
+		}
+		require.NoError(
+			t,
+			snapshot.PoolParams[poolID].SetRewardAccountCredential(
+				common.Credential{
+					CredType:   common.CredentialTypeScriptHash,
+					Credential: common.CredentialHash(shared),
+				},
+				0,
+			),
+		)
+		result, err := common.CalculateRewards(
+			common.AdaPots{Rewards: 100_000},
+			snapshot,
+			common.RewardParameters{
+				DesiredPools: 10,
+				ProtocolVersion: common.ProtocolParametersProtocolVersion{
+					Major: major,
+				},
+			},
+		)
+		require.NoError(t, err)
+		return result.PoolRewards[poolID]
+	}
+
+	t.Run("before version 3 only the least reward is paid", func(t *testing.T) {
+		t.Parallel()
+		rewards := calculate(t, 2)
+		require.Equal(t, scriptRecipient, rewards.OperatorRewardAccount)
+		require.Positive(t, rewards.OperatorRewards)
+		require.NotContains(t, rewards.DelegatorRewards, scriptRecipient)
+	})
+
+	t.Run("from version 3 both rewards are paid", func(t *testing.T) {
+		t.Parallel()
+		rewards := calculate(t, 3)
+		require.Equal(t, scriptRecipient, rewards.OperatorRewardAccount)
+		require.Positive(t, rewards.OperatorRewards)
+		require.Positive(t, rewards.DelegatorRewards[scriptRecipient])
+	})
+}
