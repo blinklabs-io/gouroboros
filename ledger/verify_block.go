@@ -538,7 +538,10 @@ func validateLeiosCertificateShape(
 		"DijkstraLeiosCertificate: AggregatedSignature",
 		cert.AggregatedSignature,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateLeiosCertificateShape: common validate leios signature: %w",
+			err,
+		)
 	}
 	maxSize := common.LeiosSignerBitfieldSize(uint64(committeeSize))
 	if uint64(len(cert.Signers)) > maxSize {
@@ -606,7 +609,10 @@ func DetermineBlockType(headerCbor []byte) (uint, error) {
 	case HeaderBodyLengthBabbageLike:
 		protoMajor, err := praosHeaderProtoMajor(body)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"DetermineBlockType: praos header proto major: %w",
+				err,
+			)
 		}
 		return 0, &AmbiguousBlockTypeError{
 			HeaderBodyLength: lenBody,
@@ -621,7 +627,10 @@ func DetermineBlockType(headerCbor []byte) (uint, error) {
 		// Dijkstra's range, and a pre-Dijkstra major is no valid block.
 		protoMajor, err := praosHeaderProtoMajor(body)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"DetermineBlockType: praos header proto major: %w",
+				err,
+			)
 		}
 		if protoMajor < dijkstra.MinProtocolVersionDijkstra ||
 			protoMajor > math.MaxUint32 {
@@ -905,7 +914,10 @@ func verifyBlockTransactions(
 	for idx, tx := range txs {
 		err := common.VerifyTransaction(tx, slot, blockState, pp, rules)
 		if err != nil {
-			return idx, err
+			return idx, fmt.Errorf(
+				"verifyBlockTransactions: common verify transaction: %w",
+				err,
+			)
 		}
 		if err := blockState.ApplyTransaction(tx, pp); err != nil {
 			return idx, fmt.Errorf("apply transaction: %w", err)
@@ -1232,12 +1244,18 @@ func verifyBlock(
 	//
 	opCert, err := ExtractOpCertFromHeader(block.Header())
 	if err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: extract op cert from header: %w",
+			err,
+		)
 	}
 	if opCert != nil {
 		issuerVkey, _, err := extractHeaderFields(block.Header())
 		if err != nil {
-			return false, "", 0, 0, err
+			return false, "", 0, 0, fmt.Errorf(
+				"verifyBlock: extract header fields: %w",
+				err,
+			)
 		}
 		if err := VerifyOpCertSignature(opCert, issuerVkey); err != nil {
 			return false, "", 0, 0, common.NewValidationError(
@@ -1259,7 +1277,10 @@ func verifyBlock(
 
 	signature, hotVkey, kesPeriod, err := ExtractKesFields(block.Header())
 	if err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: extract kes fields: %w",
+			err,
+		)
 	}
 
 	if !localOnly && !config.SkipKesEvolutionsValidation {
@@ -1431,7 +1452,10 @@ func verifyBlock(
 		return true, vrfHex, blockNo, slot, nil
 	}
 	if err := VerifyBlockState(block, config); err != nil {
-		return false, "", 0, 0, err
+		return false, "", 0, 0, fmt.Errorf(
+			"verifyBlock: verify block state: %w",
+			err,
+		)
 	}
 	return true, vrfHex, blockNo, slot, nil
 }
@@ -1539,6 +1563,70 @@ func verifyByronBlockLocal(
 	return true, "", block.BlockNumber(), block.SlotNumber(), nil
 }
 
+// verifyByronBlockSize enforces ppMaxBlockSize and ppMaxHeaderSize on a Byron
+// main block (Cardano.Chain.Block.Validation updateBody and updateHeader).
+func verifyByronBlockSize(
+	block *byron.ByronMainBlock,
+	limits *common.ByronSizeLimits,
+	slot, blockNo uint64,
+) error {
+	blockSize := uint64(len(block.Cbor()))
+	var headerSize uint64
+	if block.BlockHeader != nil {
+		headerSize = uint64(len(block.BlockHeader.Cbor()))
+	}
+	if blockSize == 0 && headerSize == 0 {
+		return nil
+	}
+	if limits == nil {
+		return common.NewValidationError(
+			common.ValidationErrorTypeConfiguration,
+			"Byron size limits are required for block-wide limits",
+			map[string]any{
+				"block_slot":   slot,
+				"block_number": blockNo,
+				"era":          byron.EraByron,
+			},
+			nil,
+		)
+	}
+	if headerSize > limits.MaxHeaderSize {
+		return common.NewValidationError(
+			common.ValidationErrorTypeProtocol,
+			"block header size exceeds protocol maximum",
+			map[string]any{
+				"block_slot":      slot,
+				"block_number":    blockNo,
+				"era":             byron.EraByron,
+				"header_size":     headerSize,
+				"max_header_size": limits.MaxHeaderSize,
+			},
+			common.BlockHeaderSizeTooBigError{
+				HeaderSize:         headerSize,
+				MaxBlockHeaderSize: limits.MaxHeaderSize,
+			},
+		)
+	}
+	if blockSize > limits.MaxBlockSize {
+		return common.NewValidationError(
+			common.ValidationErrorTypeProtocol,
+			"block size exceeds protocol maximum",
+			map[string]any{
+				"block_slot":     slot,
+				"block_number":   blockNo,
+				"era":            byron.EraByron,
+				"block_size":     blockSize,
+				"max_block_size": limits.MaxBlockSize,
+			},
+			common.BlockSizeTooBigError{
+				BlockSize:    blockSize,
+				MaxBlockSize: limits.MaxBlockSize,
+			},
+		)
+	}
+	return nil
+}
+
 // VerifyBlockState checks the Dijkstra header rules, certificates, block
 // limits and transactions against current ledger state, and the issuer against
 // the active leader distribution supplied by config.LeaderPoolVrfKeyHash. For a
@@ -1557,7 +1645,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		config.ProtocolParameters,
 		config.LedgerState,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate dijkstra leios header: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraBlockCertificatesWith(
 		block,
@@ -1565,14 +1656,20 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		config.LedgerState,
 		config.AllowCertifiedBlockInlinedTransactions,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate dijkstra block certificates with: %w",
+			err,
+		)
 	}
 	if err := validateConwayHeaderProtocolVersion(
 		block,
 		config.ProtocolParameters,
 		config.LedgerState,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyBlockState: validate conway header protocol version: %w",
+			err,
+		)
 	}
 	// A CertRB with inlined EB transactions is checked against the RB
 	// limits as it is on chain, without those transactions. Its EB's
@@ -1803,6 +1900,20 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		}
 	}
 
+	// Byron limits the whole block and its header, each as the exact size of
+	// its serialized bytes, against the adopted protocol parameters.
+	if mainBlock, ok := block.(*byron.ByronMainBlock); ok &&
+		!config.SkipBlockLimitsValidation {
+		if err := verifyByronBlockSize(
+			mainBlock,
+			config.ByronSizeLimits,
+			slot,
+			blockNo,
+		); err != nil {
+			return err
+		}
+	}
+
 	// Verify transactions (can be skipped via config)
 	// Byron requires LedgerState; Shelley-family eras require LedgerState and
 	// ProtocolParameters.
@@ -1830,6 +1941,7 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 					mainBlock.BlockHeader.ProtocolMagic,
 					blockState,
 					config.ByronTxFeePolicy,
+					config.ByronSizeLimits,
 				); err != nil {
 					return common.NewValidationError(
 						common.ValidationErrorTypeTransaction,
@@ -1979,7 +2091,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 
 		issuerVkey, blockVrfKey, err := extractHeaderFields(block.Header())
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"VerifyBlockState: extract header fields: %w",
+				err,
+			)
 		}
 
 		poolKeyHash := common.Blake2b224Hash(issuerVkey)
@@ -1992,7 +2107,10 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 				blockVrfKey,
 			)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"VerifyBlockState: verify t praos overlay issuer: %w",
+					err,
+				)
 			}
 			if overlaySlot {
 				return nil

@@ -141,7 +141,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		c.stopErr = stopping.SendDone(ctx, c.Protocol, msg)
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return c.stopErr
 }
@@ -219,7 +219,10 @@ func (c *Client) handleReplyMessagesNonBlocking(msg protocol.Message) error {
 		)
 	messages, err := c.validateAndReserve(msgReply.Messages)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleReplyMessagesNonBlocking: validate and reserve: %w",
+			err,
+		)
 	}
 	if c.config.ReplyMessagesFunc != nil &&
 		(len(msgReply.Messages) == 0 || len(messages) > 0) {
@@ -257,7 +260,10 @@ func (c *Client) handleReplyMessagesBlocking(msg protocol.Message) error {
 	}
 	messages, err := c.validateAndReserve(msgReply.Messages)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleReplyMessagesBlocking: validate and reserve: %w",
+			err,
+		)
 	}
 	if c.config.ReplyMessagesFunc != nil && len(messages) > 0 {
 		// For blocking replies, hasMore is always false (waiting until at least one message available)
@@ -317,7 +323,10 @@ func (c *Client) validateAndReserve(
 		messages,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.validateAndReserve: prepare admitted: %w",
+			err,
+		)
 	}
 	now = c.now()
 	for i := range messages {
@@ -331,7 +340,10 @@ func (c *Client) validateAndReserve(
 	}
 	if commitAuthentication != nil {
 		if err := commitAuthentication(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.validateAndReserve: commit authentication: %w",
+				err,
+			)
 		}
 	}
 	for i := range messages {

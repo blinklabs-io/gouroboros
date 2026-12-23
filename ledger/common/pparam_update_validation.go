@@ -141,7 +141,10 @@ func ValidateProtocolParameterUpdateDomains(
 		checkProtocolParameterUpdateKey,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ValidateProtocolParameterUpdateDomains: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	for _, width := range protocolParameterUpdateWidths {
 		key, maximum := width.key, width.maximum
@@ -176,8 +179,8 @@ func ValidateProtocolParameterUpdateDomains(
 		if !ok {
 			continue
 		}
-		// The check on the raw components comes first: cbor.Rat reduces
-		// them with big.Rat.SetFrac, whose cost is quadratic in their size.
+		// The check on the raw components comes first: it bounds their
+		// reduction to the Word64 domain, far more tightly than cbor.Rat does.
 		if err := ValidateNonNegativeBoundedRatCBOR(raw); err != nil {
 			return nil, ProtocolParameterUpdateDomainError{
 				Field:  protocolParameterUpdateFieldName(key),

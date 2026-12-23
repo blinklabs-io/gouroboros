@@ -236,7 +236,10 @@ func decodeDijkstraProtocolParametersCbor(
 	case 35:
 		var legacy dijkstraProtocolParametersCborLegacy
 		if _, err := cbor.Decode(cborData, &legacy); err != nil {
-			return dijkstraProtocolParametersCbor{}, err
+			return dijkstraProtocolParametersCbor{}, fmt.Errorf(
+				"decodeDijkstraProtocolParametersCbor: decode dijkstraProtocolParametersCborLegacy: %w",
+				err,
+			)
 		}
 		return dijkstraProtocolParametersCbor{
 			MinFeeA:                    legacy.MinFeeA,
@@ -278,7 +281,10 @@ func decodeDijkstraProtocolParametersCbor(
 	case 46:
 		fields := make([]cbor.RawMessage, 0, 54)
 		if _, err := cbor.Decode(cborData, &fields); err != nil {
-			return dijkstraProtocolParametersCbor{}, err
+			return dijkstraProtocolParametersCbor{}, fmt.Errorf(
+				"decodeDijkstraProtocolParametersCbor: decode CBOR array: %w",
+				err,
+			)
 		}
 		fields = append(fields,
 			cbor.RawMessage{0x00}, // perasMinCandidateBlockAge
@@ -292,17 +298,26 @@ func decodeDijkstraProtocolParametersCbor(
 		)
 		extended, err := cbor.Encode(fields)
 		if err != nil {
-			return dijkstraProtocolParametersCbor{}, err
+			return dijkstraProtocolParametersCbor{}, fmt.Errorf(
+				"decodeDijkstraProtocolParametersCbor: encode CBOR array: %w",
+				err,
+			)
 		}
 		var current dijkstraProtocolParametersCbor
 		if _, err := cbor.Decode(extended, &current); err != nil {
-			return dijkstraProtocolParametersCbor{}, err
+			return dijkstraProtocolParametersCbor{}, fmt.Errorf(
+				"decodeDijkstraProtocolParametersCbor: decode dijkstraProtocolParametersCbor: %w",
+				err,
+			)
 		}
 		return current, nil
 	case 54:
 		var current dijkstraProtocolParametersCbor
 		if _, err := cbor.Decode(cborData, &current); err != nil {
-			return dijkstraProtocolParametersCbor{}, err
+			return dijkstraProtocolParametersCbor{}, fmt.Errorf(
+				"decodeDijkstraProtocolParametersCbor: decode dijkstraProtocolParametersCbor: %w",
+				err,
+			)
 		}
 		return current, nil
 	default:
@@ -317,7 +332,10 @@ func (p *DijkstraProtocolParameters) UnmarshalCBOR(cborData []byte) error {
 	arrayLen, _, _ := cbor.ArrayInfo(cborData)
 	tmp, err := decodeDijkstraProtocolParametersCbor(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UnmarshalCBOR: decode dijkstra protocol parameters cbor: %w",
+			err,
+		)
 	}
 	if arrayLen != 54 {
 		tmp.PerasHealingFactor, tmp.PerasQuorumThresholdSafetyMargin = defaultDijkstraPerasIntervals(
@@ -329,21 +347,30 @@ func (p *DijkstraProtocolParameters) UnmarshalCBOR(cborData []byte) error {
 		tmp.MaxPledgeLeverage,
 		tmp.MinPoolMargin,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.UnmarshalCBOR: validate dijkstra reward parameter domains: %w",
+			err,
+		)
 	}
 	if arrayLen == 54 {
 		if err := validateDijkstraCurrentPerasParameterDomains(
 			tmp.PerasHealingFactor,
 			tmp.PerasQuorumThresholdSafetyMargin,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraProtocolParameters.UnmarshalCBOR: validate dijkstra current peras parameter domains: %w",
+				err,
+			)
 		}
 	} else {
 		if err := validateDijkstraPerasParameterDomains(
 			tmp.PerasHealingFactor,
 			tmp.PerasQuorumThresholdSafetyMargin,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraProtocolParameters.UnmarshalCBOR: validate dijkstra peras parameter domains: %w",
+				err,
+			)
 		}
 	}
 	if len(tmp.PerasBootstrapRound) > 1 {
@@ -418,7 +445,10 @@ func (p DijkstraProtocolParameters) MarshalCBOR() ([]byte, error) {
 		p.RefInputsCostPerMultiAssetPolicy,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraProtocolParameters.MarshalCBOR: resolve ref inputs cost per multi asset byte: %w",
+			err,
+		)
 	}
 	p.RefInputsCostPerMultiAssetByte = refInputsCostPerMultiAssetByte
 	p.RefInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetByte
@@ -430,11 +460,17 @@ func (p DijkstraProtocolParameters) MarshalCBOR() ([]byte, error) {
 		p.PerasHealingFactor,
 		p.PerasQuorumThresholdSafetyMargin,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraProtocolParameters.MarshalCBOR: validate dijkstra current peras parameter domains: %w",
+			err,
+		)
 	}
 	encoded, err := cbor.Encode(p.toCbor())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraProtocolParameters.MarshalCBOR: encode dijkstraProtocolParametersCbor: %w",
+			err,
+		)
 	}
 	return common.ReplaceCostModelsArrayItem(
 		encoded,
@@ -634,7 +670,10 @@ func (p *DijkstraProtocolParameters) ApplyUpdate(
 		return nil
 	}
 	if err := validateDijkstraProtocolParameterUpdateDomains(paramUpdate); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.ApplyUpdate: validate dijkstra protocol parameter update domains: %w",
+			err,
+		)
 	}
 	committeeStakeCoverage := p.CommitteeStakeCoverage
 	if paramUpdate.CommitteeStakeCoverage != nil {
@@ -648,7 +687,10 @@ func (p *DijkstraProtocolParameters) ApplyUpdate(
 		committeeStakeCoverage,
 		quorumStakeThreshold,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameters.ApplyUpdate: validate leios committee stake parameters: %w",
+			err,
+		)
 	}
 	return p.updateUnchecked(paramUpdate)
 }
@@ -782,16 +824,25 @@ func (DijkstraProtocolParameterUpdate) IsProtocolParameterUpdate() {}
 func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	type tDijkstraProtocolParameterUpdate DijkstraProtocolParameterUpdate
 	var tmp tDijkstraProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: decode tDijkstraProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	fields, _, err := cbor.DecodeRawMap[int](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: cbor decode raw map: %w",
+			err,
+		)
 	}
 	if raw, ok := fields[38]; ok {
 		tmp.MaxPledgeLeverageSet = true
@@ -849,16 +900,25 @@ func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	inheritedCbor, err := cbor.Encode(fields)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	var inherited conway.ConwayProtocolParameterUpdate
 	if err := inherited.UnmarshalCBOR(inheritedCbor); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: decode conway.ConwayProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraProtocolParameterUpdateDomains(
 		(*DijkstraProtocolParameterUpdate)(&tmp),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: validate dijkstra protocol parameter update domains: %w",
+			err,
+		)
 	}
 	*u = DijkstraProtocolParameterUpdate(tmp)
 	u.RefInputsCostPerMultiAssetPolicy = u.RefInputsCostPerMultiAssetByte
@@ -872,7 +932,10 @@ func (u DijkstraProtocolParameterUpdate) Cbor() []byte {
 
 func (u DijkstraProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	if err := validateLeiosGenesisOnlyParameters(&u); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.MarshalCBOR: validate leios genesis only parameters: %w",
+			err,
+		)
 	}
 	if raw := u.Cbor(); len(raw) > 0 {
 		return raw, nil
@@ -926,7 +989,10 @@ func (u DijkstraProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	if u.CostModels != nil {
 		costModels, err := common.EncodeCostModels(u.CostModels)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DijkstraProtocolParameterUpdate.MarshalCBOR: encode CBOR map: %w",
+				err,
+			)
 		}
 		fields[18] = cbor.RawMessage(costModels)
 	}
@@ -1040,7 +1106,10 @@ func (u DijkstraProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	}
 	refInputsCostPerMultiAssetByte, err := u.refInputsCostPerMultiAssetByteChecked()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.MarshalCBOR: ref inputs cost per multi asset byte checked: %w",
+			err,
+		)
 	}
 	if refInputsCostPerMultiAssetByte != nil {
 		fields[55] = *refInputsCostPerMultiAssetByte

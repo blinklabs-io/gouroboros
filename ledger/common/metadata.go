@@ -133,7 +133,10 @@ func DecodeMetadatumRaw(b []byte) (TransactionMetadatum, error) {
 	b = slices.Clone(b)
 	md, n, err := decodeMetadatumAt(b, 0, 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DecodeMetadatumRaw: decode metadatum at: %w",
+			err,
+		)
 	}
 	if n != len(b) {
 		return nil, fmt.Errorf(
@@ -154,7 +157,10 @@ func decodeTransactionMetadataLabels(
 ) (TransactionMetadatum, error) {
 	md, err := DecodeMetadatumRaw(b)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeTransactionMetadataLabels: decode metadatum raw: %w",
+			err,
+		)
 	}
 	metadata, ok := md.(MetaMap)
 	if !ok {
@@ -255,7 +261,10 @@ func decodeMetadatumStringAt(
 		}
 		chunkMajor, chunkArg, chunkNext, chunkIndef, err := cborItemHead(b, pos)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, fmt.Errorf(
+				"decodeMetadatumStringAt: cbor item head: %w",
+				err,
+			)
 		}
 		if chunkMajor != major || chunkIndef {
 			return nil, 0, errors.New(
@@ -577,7 +586,10 @@ func DecodeAuxiliaryDataToMetadata(raw []byte) (TransactionMetadatum, error) {
 		// auxiliary_data_array = [transaction_metadata, auxiliary_scripts]
 		var arr []cbor.RawMessage
 		if _, err := cbor.Decode(raw, &arr); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataToMetadata: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(arr) != 2 {
 			return nil, errors.New("auxiliary_data_array must have 2 elements")
@@ -594,7 +606,10 @@ func DecodeAuxiliaryDataToMetadata(raw []byte) (TransactionMetadatum, error) {
 		if !ok {
 			var tmpTag cbor.RawTag
 			if _, err := cbor.Decode(raw, &tmpTag); err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"DecodeAuxiliaryDataToMetadata: decode cbor.RawTag: %w",
+					err,
+				)
 			}
 			if tmpTag.Number != cbor.CborTagMap {
 				return nil, fmt.Errorf(
@@ -610,7 +625,10 @@ func DecodeAuxiliaryDataToMetadata(raw []byte) (TransactionMetadatum, error) {
 		}
 		auxMap, _, err := cbor.DecodeRawMap[uint](taggedContent)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataToMetadata: cbor decode raw map: %w",
+				err,
+			)
 		}
 		if metadataRaw := auxMap[0]; len(metadataRaw) > 0 {
 			return decodeTransactionMetadataRaw(metadataRaw)
@@ -638,7 +656,10 @@ func (s *BabbageTransactionMetadataSet) UnmarshalCBOR(data []byte) error {
 	}
 	var entries map[uint]babbageAuxiliaryData
 	if _, err := cbor.DecodeLenient(data, &entries); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionMetadataSet.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	s.SetCbor(data)
 	s.data = make(map[uint]cbor.RawMessage, len(entries))
@@ -662,14 +683,23 @@ type babbageAuxiliaryData struct {
 func (a *babbageAuxiliaryData) UnmarshalCBOR(data []byte) error {
 	auxData, err := DecodeAuxiliaryDataForEra(data, AuxiliaryDataEraBabbage)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"babbageAuxiliaryData.UnmarshalCBOR: decode auxiliary data for era: %w",
+			err,
+		)
 	}
 	metadata, err := auxData.Metadata()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"babbageAuxiliaryData.UnmarshalCBOR: metadata: %w",
+			err,
+		)
 	}
 	if err := a.raw.UnmarshalCBOR(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"babbageAuxiliaryData.UnmarshalCBOR: decode raw auxiliary data: %w",
+			err,
+		)
 	}
 	a.metadata = metadata
 	return nil
@@ -682,7 +712,10 @@ func (s *TransactionMetadataSet) UnmarshalCBOR(cborData []byte) error {
 	s.SetCbor(cborData)
 	s.data = make(map[uint]cbor.RawMessage)
 	if _, err := cbor.Decode(cborData, &s.data); err != nil {
-		return err
+		return fmt.Errorf(
+			"TransactionMetadataSet.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	s.metadata = make(map[uint]TransactionMetadatum)
 	for k, raw := range s.data {
@@ -1122,7 +1155,10 @@ func (a *AlonzoAuxiliaryData) decodeTaggedAuxiliaryDataMap(
 		value := cbor.RawMessage(content[offset:valueEnd])
 		offset = valueEnd
 		if err := a.decodeTaggedAuxiliaryDataField(key, value, rules); err != nil {
-			return err
+			return fmt.Errorf(
+				"AlonzoAuxiliaryData.decodeTaggedAuxiliaryDataMap: decode AlonzoAuxiliaryData: %w",
+				err,
+			)
 		}
 	}
 	if offset != len(content) {
@@ -1154,7 +1190,10 @@ func (a *AlonzoAuxiliaryData) decodeTaggedAuxiliaryDataField(
 		}
 	case 1:
 		if err := validateCBORArray(value, "auxiliary-data native scripts"); err != nil {
-			return err
+			return fmt.Errorf(
+				"AlonzoAuxiliaryData.decodeTaggedAuxiliaryDataField: validate cbor array: %w",
+				err,
+			)
 		}
 		if _, err = cbor.Decode(value, &a.nativeScripts); err != nil {
 			return fmt.Errorf("decode auxiliary-data native scripts: %w", err)
@@ -1167,7 +1206,10 @@ func (a *AlonzoAuxiliaryData) decodeTaggedAuxiliaryDataField(
 		}
 	case 2, 3, 4, 5:
 		if err := validateCBORArray(value, "auxiliary-data Plutus scripts"); err != nil {
-			return err
+			return fmt.Errorf(
+				"AlonzoAuxiliaryData.decodeTaggedAuxiliaryDataField: validate cbor array: %w",
+				err,
+			)
 		}
 		version := key - 1
 		if version > uint64(rules.maxPlutusVersion) {
@@ -1229,42 +1271,60 @@ func (a AlonzoAuxiliaryData) MarshalCBOR() ([]byte, error) {
 	if a.metadata != nil {
 		metaCbor, err := cbor.Encode(a.metadata)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		auxMap[0] = metaCbor
 	}
 	if len(a.nativeScripts) > 0 {
 		scriptsCbor, err := cbor.Encode(a.nativeScripts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		auxMap[1] = scriptsCbor
 	}
 	if len(a.plutusV1Scripts) > 0 {
 		scriptsCbor, err := cbor.Encode(a.plutusV1Scripts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		auxMap[2] = scriptsCbor
 	}
 	if len(a.plutusV2Scripts) > 0 {
 		scriptsCbor, err := cbor.Encode(a.plutusV2Scripts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		auxMap[3] = scriptsCbor
 	}
 	if len(a.plutusV3Scripts) > 0 {
 		scriptsCbor, err := cbor.Encode(a.plutusV3Scripts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		auxMap[4] = scriptsCbor
 	}
 	if len(a.plutusV4Scripts) > 0 {
 		scriptsCbor, err := cbor.Encode(a.plutusV4Scripts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR array: %w",
+				err,
+			)
 		}
 		auxMap[5] = scriptsCbor
 	}
@@ -1272,7 +1332,10 @@ func (a AlonzoAuxiliaryData) MarshalCBOR() ([]byte, error) {
 	// Encode the map directly, not the bytes
 	mapBytes, err := cbor.Encode(&auxMap)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"AlonzoAuxiliaryData.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 
 	// Create a raw tag with the map bytes as content
@@ -1300,7 +1363,10 @@ func DecodeAuxiliaryDataForEra(
 	}
 	rules, err := auxiliaryDataRulesForEra(era)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DecodeAuxiliaryDataForEra: auxiliary data rules for era: %w",
+			err,
+		)
 	}
 
 	typeByte := raw[0] & cborTypeMask
@@ -1315,7 +1381,10 @@ func DecodeAuxiliaryDataForEra(
 		}
 		auxData := &ShelleyAuxiliaryData{}
 		if err := auxData.unmarshalCBOR(raw, rules); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: decode ShelleyAuxiliaryData: %w",
+				err,
+			)
 		}
 		return auxData, nil
 
@@ -1326,11 +1395,17 @@ func DecodeAuxiliaryDataForEra(
 			)
 		}
 		if err := validateCBORArray(raw, "Shelley-MA auxiliary data"); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: validate cbor array: %w",
+				err,
+			)
 		}
 		var components []cbor.RawMessage
 		if _, err := cbor.Decode(raw, &components); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(components) != 2 {
 			return nil, fmt.Errorf(
@@ -1343,11 +1418,17 @@ func DecodeAuxiliaryDataForEra(
 			return nil, errors.New("Shelley-MA metadata must be a CBOR map")
 		}
 		if err := validateCBORArray(components[1], "Shelley-MA native scripts"); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: validate cbor array: %w",
+				err,
+			)
 		}
 		auxData := &ShelleyMaAuxiliaryData{}
 		if err := auxData.unmarshalCBOR(raw, rules); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: decode ShelleyMaAuxiliaryData: %w",
+				err,
+			)
 		}
 		if err := ValidateNativeScriptConstructors(
 			auxData.nativeScripts,
@@ -1368,7 +1449,10 @@ func DecodeAuxiliaryDataForEra(
 		}
 		auxData := &AlonzoAuxiliaryData{}
 		if err := auxData.unmarshalCBOR(raw, rules); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataForEra: decode AlonzoAuxiliaryData: %w",
+				err,
+			)
 		}
 		return auxData, nil
 

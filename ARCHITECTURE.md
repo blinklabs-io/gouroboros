@@ -491,6 +491,11 @@ registration against the state before the block. `VerifyBlock()` combines both.
 Byron transaction validation also requires `VerifyConfig.ByronTxFeePolicy` and
 fails closed when it is unset: the fee must be at least the linear policy's
 minimum for the serialized transaction size, except for redeem-only spends.
+It also requires `VerifyConfig.ByronSizeLimits` and fails closed when it is
+unset: a transaction larger than `MaxTxSize` is rejected, and a main block or
+header larger than `MaxBlockSize` or `MaxHeaderSize` is rejected unless
+`SkipBlockLimitsValidation` is set. Value conservation counts every output in
+the body, not only the first 65,536 that become UTxOs.
 `VerifyBlock()` also requires `VerifyConfig.MaxKesEvolutions` (the Shelley
 genesis maxKESEvolutions) and fails closed when it is zero, unless
 `SkipKesEvolutionsValidation` is set; it rejects a header whose KES evolution

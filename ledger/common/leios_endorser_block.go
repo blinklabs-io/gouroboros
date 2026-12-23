@@ -25,10 +25,12 @@ import (
 )
 
 // LeiosMaxTxsPerEndorserBlock is the most transaction references an
-// endorser block may carry. The reference node derives it from the 600000-byte
-// endorser block ceiling over the smallest encoded reference, and enforces
-// that byte ceiling rather than counting references.
-const LeiosMaxTxsPerEndorserBlock = 17142
+// endorser block may carry: the CDDL bound on eb_references
+// (`{1*65535 hash32 => uint .size 4}`). The reference also bounds the encoded
+// block by bytes (see pcommon.MaxLeiosEndorserBlockSize), which is what
+// limits the count in practice; Validate and MarshalCBOR enforce both, the
+// byte bound on the received bytes when the block has them.
+const LeiosMaxTxsPerEndorserBlock = 65535
 
 const (
 	cborTypeUnsignedInt   uint8 = 0x00
@@ -40,7 +42,7 @@ const (
 // or indefinite length, from transaction hash to encoded transaction size, in
 // endorser-block order:
 //
-//	endorser_block = { 1*17142 hash32 => uint .size 4 }
+//	endorser_block = { 1*65535 hash32 => uint .size 4 }
 //
 // Leios is an overlay protocol, not a ledger era. This is not a normal ledger
 // block and intentionally does not implement Block.
@@ -60,7 +62,10 @@ func (b *LeiosEndorserBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	refs, err := decodeLeiosTransactionReferences(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LeiosEndorserBlock.UnmarshalCBOR: decode leios transaction references: %w",
+			err,
+		)
 	}
 	b.TransactionReferences = refs
 	b.SetCbor(cborData)
@@ -71,8 +76,11 @@ func (b LeiosEndorserBlock) MarshalCBOR() ([]byte, error) {
 	if raw := b.Cbor(); len(raw) > 0 {
 		return raw, nil
 	}
-	if err := validateLeiosTransactionReferences(b.TransactionReferences); err != nil {
-		return nil, err
+	if err := validateLeiosLocalReferences(b.TransactionReferences); err != nil {
+		return nil, fmt.Errorf(
+			"LeiosEndorserBlock.MarshalCBOR: validate leios local references: %w",
+			err,
+		)
 	}
 	return encodeLeiosTransactionReferences(b.TransactionReferences)
 }
@@ -87,7 +95,7 @@ func (b LeiosEndorserBlock) Hash() Blake2b256 {
 	if raw := b.Cbor(); len(raw) > 0 {
 		return Blake2b256Hash(raw)
 	}
-	if err := validateLeiosTransactionReferences(b.TransactionReferences); err != nil {
+	if err := validateLeiosLocalReferences(b.TransactionReferences); err != nil {
 		return Blake2b256{}
 	}
 	raw, err := encodeLeiosTransactionReferences(b.TransactionReferences)
@@ -97,8 +105,18 @@ func (b LeiosEndorserBlock) Hash() Blake2b256 {
 	return Blake2b256Hash(raw)
 }
 
+// Validate checks the reference set and the byte ceiling. A block that
+// carries received bytes is bounded by those bytes, since the reference bounds
+// what was sent and an indefinite-length map is shorter than its canonical
+// form. A block with no received bytes is bounded by its canonical encoding.
 func (b LeiosEndorserBlock) Validate() error {
-	return validateLeiosTransactionReferences(b.TransactionReferences)
+	if raw := b.Cbor(); len(raw) > 0 {
+		if len(raw) > pcommon.MaxLeiosEndorserBlockSize {
+			return leiosEncodedSizeError(len(raw))
+		}
+		return validateLeiosTransactionReferences(b.TransactionReferences)
+	}
+	return validateLeiosLocalReferences(b.TransactionReferences)
 }
 
 func NewLeiosEndorserBlockFromCbor(
@@ -107,7 +125,10 @@ func NewLeiosEndorserBlockFromCbor(
 	var block LeiosEndorserBlock
 	bytesRead, err := cbor.Decode(data, &block)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewLeiosEndorserBlockFromCbor: decode LeiosEndorserBlock: %w",
+			err,
+		)
 	}
 	if bytesRead != len(data) {
 		return nil, fmt.Errorf(
@@ -142,6 +163,45 @@ func validateLeiosTransactionReferences(
 	return nil
 }
 
+// validateLeiosLocalReferences additionally bounds the canonical encoding of
+// refs for a block with no received bytes. The decoder rejects any encoding
+// past the byte ceiling, so a block that encodes larger is one no peer can
+// read back.
+func validateLeiosLocalReferences(refs []LeiosTransactionReference) error {
+	if err := validateLeiosTransactionReferences(refs); err != nil {
+		return err
+	}
+	if size := leiosEncodedReferencesSize(refs); size > pcommon.MaxLeiosEndorserBlockSize {
+		return leiosEncodedSizeError(size)
+	}
+	return nil
+}
+
+// leiosEncodedReferencesSize is the length of the canonical encoding of refs,
+// computed without building it.
+func leiosEncodedReferencesSize(refs []LeiosTransactionReference) int {
+	size := len(encodeCborMapHeader(uint64(len(refs))))
+	for _, ref := range refs {
+		// Two-byte byte-string head and the hash, then the size's head.
+		size += 2 + Blake2b256Size +
+			len(
+				encodeCborTypeHeader(
+					cborTypeUnsignedInt,
+					uint64(ref.TransactionSize),
+				),
+			)
+	}
+	return size
+}
+
+func leiosEncodedSizeError(size int) error {
+	return fmt.Errorf(
+		"leios endorser block of %d bytes exceeds %d",
+		size,
+		pcommon.MaxLeiosEndorserBlockSize,
+	)
+}
+
 func encodeLeiosTransactionReferences(
 	refs []LeiosTransactionReference,
 ) ([]byte, error) {
@@ -149,11 +209,17 @@ func encodeLeiosTransactionReferences(
 	for _, ref := range refs {
 		hashCbor, err := cbor.Encode(ref.TransactionHash)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeLeiosTransactionReferences: encode Blake2b256: %w",
+				err,
+			)
 		}
 		sizeCbor, err := cbor.Encode(ref.TransactionSize)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeLeiosTransactionReferences: cbor encode: %w",
+				err,
+			)
 		}
 		ret = append(ret, hashCbor...)
 		ret = append(ret, sizeCbor...)
@@ -168,11 +234,7 @@ func decodeLeiosTransactionReferences(
 	// reference count, so wide CBOR heads can exceed the ceiling well under
 	// LeiosMaxTxsPerEndorserBlock references.
 	if len(raw) > pcommon.MaxLeiosEndorserBlockSize {
-		return nil, fmt.Errorf(
-			"leios endorser block of %d bytes exceeds %d",
-			len(raw),
-			pcommon.MaxLeiosEndorserBlockSize,
-		)
+		return nil, leiosEncodedSizeError(len(raw))
 	}
 	dec, err := cbor.NewStreamDecoder(raw)
 	if err != nil {
@@ -185,7 +247,10 @@ func decodeLeiosTransactionReferences(
 	count := 0
 	if indefinite {
 		if err := dec.Advance(1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeLeiosTransactionReferences: advance stream decoder: %w",
+				err,
+			)
 		}
 	} else {
 		count, _, _, err = dec.DecodeMapHeader()
@@ -222,7 +287,10 @@ func decodeLeiosTransactionReferences(
 			}
 			if raw[pos] == cborBreakByte {
 				if err := dec.Advance(1); err != nil {
-					return nil, err
+					return nil, fmt.Errorf(
+						"decodeLeiosTransactionReferences: advance stream decoder: %w",
+						err,
+					)
 				}
 				break
 			}
@@ -307,7 +375,10 @@ func decodeLeiosTransactionReferences(
 		)
 	}
 	if err := validateLeiosTransactionReferences(refs); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeLeiosTransactionReferences: validate leios transaction references: %w",
+			err,
+		)
 	}
 	return refs, nil
 }

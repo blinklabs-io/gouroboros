@@ -189,7 +189,10 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	}
 	rawParts, err := byronArrayFields(cborData, "byron main block header")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(rawParts) != 5 {
 		return fmt.Errorf(
@@ -215,7 +218,10 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		"byron main block consensus data",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(consensusData) != 4 {
 		return fmt.Errorf(
@@ -228,7 +234,10 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		"byron main block body proof",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(bodyProof) != bodyProofLength {
 		return fmt.Errorf(
@@ -238,26 +247,44 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := requireByronArrayLength(bodyProof[bodyProofTxIndex], "byron transaction proof", txProofLength); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	if err := requireByronArrayLength(consensusData[0], "byron slot identifier", 2); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	if err := requireByronVerificationKey(consensusData[1], "Byron main header verification key"); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron verification key: %w",
+			err,
+		)
 	}
 	if err := requireByronArrayLength(consensusData[2], "byron chain difficulty", 1); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	if err := requireByronArrayLength(extraData[0], "byron block version", 3); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	softwareVersion, err := byronArrayFields(
 		extraData[1],
 		"byron software version",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(softwareVersion) != 2 {
 		return fmt.Errorf(
@@ -266,7 +293,10 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := requireByronTextString(softwareVersion[0], "Byron application name"); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron text string: %w",
+			err,
+		)
 	}
 	// The reference's decCBORBlockVersions requires this field's map to be
 	// empty (Cardano.Chain.Common.Attributes.dropEmptyAttributes), even
@@ -277,17 +307,26 @@ func (h *ByronMainBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	if err := requireEmptyCborMap(
 		extraData[2], "byron main block header attributes",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require empty cbor map: %w",
+			err,
+		)
 	}
 	if err := requireByronByteString(
 		extraData[3], "byron main block extra data proof",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: require byron byte string: %w",
+			err,
+		)
 	}
 	type tByronMainBlockHeader ByronMainBlockHeader
 	var tmp tByronMainBlockHeader
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockHeader.UnmarshalCBOR: decode tByronMainBlockHeader: %w",
+			err,
+		)
 	}
 	*h = ByronMainBlockHeader(tmp)
 	h.SetCbor(cborData)
@@ -449,11 +488,17 @@ func (t *ByronTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := requireByronArrayLength(cborData, "byron transaction body", 3); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionBody.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	attributes, err := byronArrayField(cborData, "byron transaction body", 2, 3)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionBody.UnmarshalCBOR: byron array field: %w",
+			err,
+		)
 	}
 	if err := validateTransactionAttributes(attributes); err != nil {
 		return fmt.Errorf("invalid Byron transaction attributes: %w", err)
@@ -461,7 +506,10 @@ func (t *ByronTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	type tByronTransaction ByronTransactionBody
 	var tmp tByronTransaction
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionBody.UnmarshalCBOR: decode tByronTransaction: %w",
+			err,
+		)
 	}
 	*t = ByronTransactionBody(tmp)
 	t.SetCbor(cborData)
@@ -641,7 +689,10 @@ func (t *ByronTransaction) UnmarshalCBOR(cborData []byte) error {
 	}
 	txArray, err := byronArrayFields(cborData, "byron transaction")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransaction.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 
 	if len(txArray) != 2 {
@@ -741,7 +792,10 @@ func (t *ByronTransaction) ValidateVKeyWitnesses(protocolMagic uint32) error {
 			idx,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronTransaction.ValidateVKeyWitnesses: decode transaction witness: %w",
+				err,
+			)
 		}
 		tag := byte(0x01)
 		if constructor == 2 {
@@ -776,17 +830,30 @@ func (t *ByronTransaction) ValidateVKeyWitnesses(protocolMagic uint32) error {
 // ValidateAgainstUtxo verifies a Byron transaction using the UTxO set it
 // consumes. Byron fees are implicit: the fee is the resolved input value minus
 // the output value and must be at least the minimum from feePolicy, which is
-// required.
+// required. The serialized transaction, witnesses included, must not exceed
+// limits.MaxTxSize, which is also required.
 func (t *ByronTransaction) ValidateAgainstUtxo(
 	protocolMagic uint32,
 	state common.UtxoState,
 	feePolicy *common.ByronTxFeePolicy,
+	limits *common.ByronSizeLimits,
 ) error {
 	if state == nil {
 		return errors.New("byron transaction validation requires UTxO state")
 	}
 	if feePolicy == nil {
 		return errors.New("byron transaction validation requires a fee policy")
+	}
+	if limits == nil {
+		return errors.New("byron transaction validation requires size limits")
+	}
+	// validateTxAux checks the size, witnesses included, before anything else.
+	if txSize := uint64(len(t.Cbor())); txSize > limits.MaxTxSize {
+		return fmt.Errorf(
+			"byron transaction size %d exceeds maximum %d",
+			txSize,
+			limits.MaxTxSize,
+		)
 	}
 	// The reference decodes both lists as NonEmpty. Without this, a
 	// transaction with no inputs is vacuously redeem-only and pays no fee.
@@ -827,7 +894,10 @@ func (t *ByronTransaction) ValidateAgainstUtxo(
 			idx,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronTransaction.ValidateAgainstUtxo: decode transaction witness: %w",
+				err,
+			)
 		}
 		matches, err := byronWitnessMatchesAddress(
 			constructor,
@@ -861,14 +931,19 @@ func (t *ByronTransaction) ValidateAgainstUtxo(
 		inputValue.Add(inputValue, amount)
 	}
 	if err := t.ValidateVKeyWitnesses(protocolMagic); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransaction.ValidateAgainstUtxo: validate v key witnesses: %w",
+			err,
+		)
 	}
+	// The reference balances every output in the body, not only the prefix
+	// that Produced turns into UTxOs.
 	outputValue := new(big.Int)
-	for idx, utxo := range t.Produced() {
-		if utxo.Output == nil {
+	for idx, output := range t.Outputs() {
+		if output == nil {
 			return fmt.Errorf("byron transaction output %d is nil", idx)
 		}
-		amount := utxo.Output.Amount()
+		amount := output.Amount()
 		if amount == nil || amount.Sign() < 0 {
 			return fmt.Errorf(
 				"byron transaction output %d has invalid value",
@@ -969,7 +1044,10 @@ func byronWitnessMatchesAddress(
 		address.ByronAttr(),
 	})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"byronWitnessMatchesAddress: encode CBOR array: %w",
+			err,
+		)
 	}
 	sha3Sum := sha3.Sum256(rootData)
 	root := common.Blake2b224Hash(sha3Sum[:])
@@ -1350,14 +1428,23 @@ func NewByronTransactionInput(
 
 func (i *ByronTransactionInput) UnmarshalCBOR(data []byte) error {
 	if err := validateByronDefiniteStrings(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionInput.UnmarshalCBOR: validate byron definite strings: %w",
+			err,
+		)
 	}
 	if err := requireByronArrayLength(data, "byron transaction input", 2); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionInput.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	id, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionInput.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	switch id {
 	case 0:
@@ -1368,10 +1455,16 @@ func (i *ByronTransactionInput) UnmarshalCBOR(data []byte) error {
 			Cbor cbor.WrappedCbor
 		}
 		if _, err := cbor.Decode(data, &tmpData); err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronTransactionInput.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		if err := requireByronArrayLength(tmpData.Cbor, "byron transaction input reference", 2); err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronTransactionInput.UnmarshalCBOR: require byron array length: %w",
+				err,
+			)
 		}
 		// Decode inner data
 		type tByronTransactionInput ByronTransactionInput
@@ -1379,7 +1472,10 @@ func (i *ByronTransactionInput) UnmarshalCBOR(data []byte) error {
 		innerBytes := tmpData.Cbor.Bytes()
 		consumed, err := cbor.Decode(innerBytes, &tmp)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronTransactionInput.UnmarshalCBOR: decode tByronTransactionInput: %w",
+				err,
+			)
 		}
 		if consumed != len(innerBytes) {
 			return fmt.Errorf(
@@ -1410,7 +1506,10 @@ func (i ByronTransactionInput) MarshalCBOR() ([]byte, error) {
 		OutputIndex uint32
 	}{TxId: i.TxId, OutputIndex: i.OutputIndex})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ByronTransactionInput.MarshalCBOR: cbor encode: %w",
+			err,
+		)
 	}
 	return cbor.Encode(&struct {
 		cbor.StructAsArray
@@ -1469,10 +1568,16 @@ type ByronTransactionOutput struct {
 
 func (o *ByronTransactionOutput) UnmarshalCBOR(data []byte) error {
 	if err := validateByronDefiniteStrings(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionOutput.UnmarshalCBOR: validate byron definite strings: %w",
+			err,
+		)
 	}
 	if err := requireByronArrayLength(data, "byron transaction output", 2); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionOutput.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	// Save original CBOR
 	o.SetCbor(data)
@@ -1482,7 +1587,10 @@ func (o *ByronTransactionOutput) UnmarshalCBOR(data []byte) error {
 		Amount         uint64
 	}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionOutput.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if tmpData.Amount > MaxLovelace {
 		return fmt.Errorf(
@@ -1493,7 +1601,10 @@ func (o *ByronTransactionOutput) UnmarshalCBOR(data []byte) error {
 	}
 	o.OutputAmount = tmpData.Amount
 	if _, err := cbor.Decode(tmpData.WrappedAddress, &o.OutputAddress); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronTransactionOutput.UnmarshalCBOR: decode common.Address: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -1506,7 +1617,10 @@ func (o *ByronTransactionOutput) UnmarshalCBOR(data []byte) error {
 func (o ByronTransactionOutput) MarshalCBOR() ([]byte, error) {
 	addr, err := canonicalByronAddressCbor(o.OutputAddress)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ByronTransactionOutput.MarshalCBOR: canonical byron address cbor: %w",
+			err,
+		)
 	}
 	return cbor.Encode(&struct {
 		cbor.StructAsArray
@@ -1537,7 +1651,10 @@ func canonicalByronAddressCbor(addr common.Address) (cbor.RawMessage, error) {
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"canonicalByronAddressCbor: common new byron address from parts: %w",
+			err,
+		)
 	}
 	// Bytes returns the Byron address already as a CBOR item,
 	// [#6.24(payload), crc], so it is embedded as is rather than wrapped.
@@ -1674,7 +1791,10 @@ func (p *ByronUpdatePayload) UnmarshalCBOR(raw []byte) error {
 		return fmt.Errorf("%w: decode update votes: %w", ErrInvalidPayload, err)
 	}
 	if err := validateUpdatePayloadStructure(raw, tmp.Proposals, tmp.Votes); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdatePayload.UnmarshalCBOR: validate update payload structure: %w",
+			err,
+		)
 	}
 	*p = tmp
 	return nil
@@ -1700,7 +1820,10 @@ func (p *ByronUpdateProposal) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := requireByronArrayLength(cborData, "byron update proposal", updateProposalElementCount); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	verificationKey, err := byronArrayField(
 		cborData,
@@ -1709,10 +1832,16 @@ func (p *ByronUpdateProposal) UnmarshalCBOR(cborData []byte) error {
 		updateProposalElementCount,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.UnmarshalCBOR: byron array field: %w",
+			err,
+		)
 	}
 	if err := requireByronVerificationKey(verificationKey, "Byron update proposal verification key"); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.UnmarshalCBOR: require byron verification key: %w",
+			err,
+		)
 	}
 	signatureRaw, err := byronArrayField(
 		cborData,
@@ -1721,7 +1850,10 @@ func (p *ByronUpdateProposal) UnmarshalCBOR(cborData []byte) error {
 		updateProposalElementCount,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.UnmarshalCBOR: byron array field: %w",
+			err,
+		)
 	}
 	signature, err := decodeByronByteString(signatureRaw, false)
 	if err != nil || len(signature) != ed25519.SignatureSize {
@@ -1732,7 +1864,10 @@ func (p *ByronUpdateProposal) UnmarshalCBOR(cborData []byte) error {
 	type tByronUpdateProposal ByronUpdateProposal
 	var tmp tByronUpdateProposal
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.UnmarshalCBOR: decode tByronUpdateProposal: %w",
+			err,
+		)
 	}
 	*p = ByronUpdateProposal(tmp)
 	p.SetCbor(cborData)
@@ -1777,12 +1912,18 @@ func (m *ByronUpdateProposalBlockVersionMod) UnmarshalCBOR(
 		)
 	}
 	if err := requireByronArrayLength(cborData, "byron protocol parameter update", 14); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposalBlockVersionMod.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	type tByronUpdateProposalBlockVersionMod ByronUpdateProposalBlockVersionMod
 	var tmp tByronUpdateProposalBlockVersionMod
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposalBlockVersionMod.UnmarshalCBOR: decode tByronUpdateProposalBlockVersionMod: %w",
+			err,
+		)
 	}
 	for _, field := range []struct {
 		name   string
@@ -1861,7 +2002,10 @@ func (b *ByronMainBlockBody) UnmarshalCBOR(cborData []byte) error {
 	// Decode the fixed record as raw messages to preserve original CBOR.
 	rawParts, err := byronArrayFields(cborData, "byron main block body")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockBody.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(rawParts) != 4 {
 		return fmt.Errorf(
@@ -1875,11 +2019,17 @@ func (b *ByronMainBlockBody) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := validateDelegationPayloadWire(rawParts[2]); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockBody.UnmarshalCBOR: validate delegation payload wire: %w",
+			err,
+		)
 	}
 	updateParts, err := byronArrayFields(rawParts[3], "byron update payload")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockBody.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(updateParts) != updatePayloadElementCount ||
 		len(updateParts[updatePayloadVotesIndex]) == 0 ||
@@ -1896,7 +2046,10 @@ func (b *ByronMainBlockBody) UnmarshalCBOR(cborData []byte) error {
 		UpdPayload ByronUpdatePayload
 	}
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlockBody.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	var sscPayload cbor.Value
 	if _, err := cbor.DecodeLenient(tmp.SscPayload, &sscPayload); err != nil {
@@ -2006,18 +2159,27 @@ func (h *ByronEpochBoundaryBlockHeader) UnmarshalCBOR(cborData []byte) error {
 	// and chain difficulty, so each must use definite-length array framing.
 	rawParts, err := decodeDefiniteCborList(cborData, 5, "byron EBB header")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlockHeader.UnmarshalCBOR: decode definite cbor list: %w",
+			err,
+		)
 	}
 	consensusParts, err := decodeDefiniteCborList(
 		rawParts[3], 2, "byron EBB header consensus data",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlockHeader.UnmarshalCBOR: decode definite cbor list: %w",
+			err,
+		)
 	}
 	if _, err := decodeDefiniteCborList(
 		consensusParts[1], 1, "byron EBB header chain difficulty",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlockHeader.UnmarshalCBOR: decode definite cbor list: %w",
+			err,
+		)
 	}
 	// The reference reads ExtraData with
 	// dropBoundaryExtraHeaderDataRetainGenesisTag: enforceSize 1, then
@@ -2026,12 +2188,18 @@ func (h *ByronEpochBoundaryBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		rawParts[4], "byron EBB extra header data", true,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlockHeader.UnmarshalCBOR: decode byron extra data attributes: %w",
+			err,
+		)
 	}
 	type tByronEpochBoundaryBlockHeader ByronEpochBoundaryBlockHeader
 	var tmp tByronEpochBoundaryBlockHeader
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlockHeader.UnmarshalCBOR: decode tByronEpochBoundaryBlockHeader: %w",
+			err,
+		)
 	}
 	*h = ByronEpochBoundaryBlockHeader(tmp)
 	for _, attr := range attrs {
@@ -2148,7 +2316,10 @@ func (b *ByronMainBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	rawParts, err := byronArrayFields(cborData, "byron main block")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.UnmarshalCBOR: byron array fields: %w",
+			err,
+		)
 	}
 	if len(rawParts) != 3 {
 		return fmt.Errorf(
@@ -2166,7 +2337,10 @@ func (b *ByronMainBlock) UnmarshalCBOR(cborData []byte) error {
 	if err := requireByronArrayLength(
 		rawParts[2], "byron main block extra body data", 1,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.UnmarshalCBOR: require byron array length: %w",
+			err,
+		)
 	}
 	extraAttrs, err := byronArrayField(
 		rawParts[2], "byron main block extra body data", 0, 1,
@@ -2177,13 +2351,19 @@ func (b *ByronMainBlock) UnmarshalCBOR(cborData []byte) error {
 	if err := requireEmptyCborMap(
 		extraAttrs, "byron main block extra body data attributes",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.UnmarshalCBOR: require empty cbor map: %w",
+			err,
+		)
 	}
 
 	type tByronMainBlock ByronMainBlock
 	var tmp tByronMainBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.UnmarshalCBOR: decode tByronMainBlock: %w",
+			err,
+		)
 	}
 	// A CBOR null header decodes into a nil pointer without error, and every
 	// accessor on the block dereferences it. Rejecting it here keeps the
@@ -2297,7 +2477,10 @@ func (b *ByronEpochBoundaryBlock) UnmarshalCBOR(cborData []byte) error {
 	// decCBORABoundaryBlock requires a definite three-field outer array.
 	rawParts, err := decodeDefiniteCborList(cborData, 3, "byron EBB")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlock.UnmarshalCBOR: decode definite cbor list: %w",
+			err,
+		)
 	}
 	// dropBoundaryBody is dropList dropBytes, and dropList opens with
 	// decodeListLenIndef, so a definite-length body is rejected even when
@@ -2315,7 +2498,10 @@ func (b *ByronEpochBoundaryBlock) UnmarshalCBOR(cborData []byte) error {
 		if err := requireCborByteString(
 			entry, fmt.Sprintf("byron EBB body entry %d", idx),
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronEpochBoundaryBlock.UnmarshalCBOR: require cbor byte string: %w",
+				err,
+			)
 		}
 	}
 	// dropBoundaryExtraBodyData is enforceSize 1 >> dropAttributes.
@@ -2323,11 +2509,17 @@ func (b *ByronEpochBoundaryBlock) UnmarshalCBOR(cborData []byte) error {
 		rawParts[2], "byron EBB extra body data", false,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlock.UnmarshalCBOR: decode byron extra data attributes: %w",
+			err,
+		)
 	}
 	var header *ByronEpochBoundaryBlockHeader
 	if _, err := cbor.Decode(rawParts[0], &header); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronEpochBoundaryBlock.UnmarshalCBOR: decode CBOR value: %w",
+			err,
+		)
 	}
 	if header == nil {
 		return errors.New("byron EBB block missing header")
@@ -2420,7 +2612,10 @@ func decodeByronExtraDataAttributes(
 ) ([]byronAttribute, error) {
 	parts, err := decodeDefiniteCborList(raw, 1, field)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeByronExtraDataAttributes: decode definite cbor list: %w",
+			err,
+		)
 	}
 	field += " attributes"
 	decoder, err := cbor.NewStreamDecoder(parts[0])
@@ -2461,7 +2656,10 @@ func decodeByronExtraDataAttributes(
 		if err := requireCborByteString(
 			rawValue, fmt.Sprintf("%s value %d", field, idx),
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeByronExtraDataAttributes: require cbor byte string: %w",
+				err,
+			)
 		}
 		var value []byte
 		if _, err := cbor.Decode(rawValue, &value); err != nil {
@@ -2484,7 +2682,7 @@ func decodeCborWord8(raw cbor.RawMessage) (uint8, error) {
 	}
 	var value uint64
 	if _, err := cbor.Decode(raw, &value); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("decodeCborWord8: cbor decode: %w", err)
 	}
 	if value > math.MaxUint8 {
 		return 0, fmt.Errorf("value %d does not fit in a Word8", value)
@@ -2624,7 +2822,10 @@ func NewByronEpochBoundaryBlockFromCbor(
 	// does not either; see ValidateBodyProof's own doc comment.
 	if !cfg.SkipBodyHashValidation {
 		if err := byronEbbBlock.ValidateBodyProof(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewByronEpochBoundaryBlockFromCbor: validate body proof: %w",
+				err,
+			)
 		}
 	}
 	return &byronEbbBlock, nil
@@ -2662,7 +2863,10 @@ func NewByronMainBlockFromCbor(
 	// validate the decoded value before trusting it.
 	if !cfg.SkipBodyHashValidation {
 		if err := byronMainBlock.ValidateBodyProof(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewByronMainBlockFromCbor: validate body proof: %w",
+				err,
+			)
 		}
 	}
 	return &byronMainBlock, nil

@@ -63,14 +63,20 @@ func ValidatePBFTHeader(
 	}
 	issuer, err := ValidatePBFTHeaderCrypto(header, config)
 	if err != nil {
-		return PBFTIssuer{}, err
+		return PBFTIssuer{}, fmt.Errorf(
+			"ValidatePBFTHeader: validate pbft header crypto: %w",
+			err,
+		)
 	}
 	activeIssuer, err := resolveActivePBFTIssuer(
 		config.GenesisDelegations,
 		issuer.DelegateKeyHash,
 	)
 	if err != nil {
-		return PBFTIssuer{}, err
+		return PBFTIssuer{}, fmt.Errorf(
+			"ValidatePBFTHeader: resolve active pbft issuer: %w",
+			err,
+		)
 	}
 	issuer.GenesisKeyHash = activeIssuer
 	return issuer, nil
@@ -124,7 +130,10 @@ func ValidatePBFTHeaderCrypto(
 
 	issuer, err := parsePBFTIssuerFromHeader(header)
 	if err != nil {
-		return PBFTIssuer{}, err
+		return PBFTIssuer{}, fmt.Errorf(
+			"ValidatePBFTHeaderCrypto: parse pbft issuer from header: %w",
+			err,
+		)
 	}
 	slot, err := ledgerbyron.SlotNumberFromHeader(
 		header,
@@ -267,6 +276,12 @@ func PBFTIssuerFromHeader(
 	header *ledgerbyron.ByronMainBlockHeader,
 ) (PBFTIssuer, error) {
 	issuer, err := parsePBFTIssuerFromHeader(header)
+	if err != nil {
+		err = fmt.Errorf(
+			"PBFTIssuerFromHeader: parse pbft issuer from header: %w",
+			err,
+		)
+	}
 	return issuer, err
 }
 
@@ -286,7 +301,10 @@ func parsePBFTIssuerFromHeader(
 		header.ConsensusData.PubKey,
 	)
 	if err != nil {
-		return PBFTIssuer{}, err
+		return PBFTIssuer{}, fmt.Errorf(
+			"parsePBFTIssuerFromHeader: pbft verification key hash: %w",
+			err,
+		)
 	}
 	issuer := PBFTIssuer{
 		GenesisKeyHash: genesisKeyHash,
@@ -341,7 +359,10 @@ func parsePBFTIssuerFromHeader(
 		}
 		issuer.DelegateKeyHash, err = PBFTVerificationKeyHash(delegateKey)
 		if err != nil {
-			return PBFTIssuer{}, err
+			return PBFTIssuer{}, fmt.Errorf(
+				"parsePBFTIssuerFromHeader: pbft verification key hash: %w",
+				err,
+			)
 		}
 		return issuer, nil
 	case byronSigTypeSimple, byronSigTypeLight:
@@ -531,7 +552,7 @@ func (s PBFTState) Observe(
 	issuer common.Blake2b224,
 ) (PBFTState, error) {
 	if err := s.validate(); err != nil {
-		return PBFTState{}, err
+		return PBFTState{}, fmt.Errorf("PBFTState.Observe: validate: %w", err)
 	}
 	if s.log == nil {
 		return s.advance(s.window(), issuer), nil
@@ -548,7 +569,10 @@ func (s PBFTState) Transition(
 	issuer common.Blake2b224,
 ) (PBFTState, error) {
 	if err := s.validate(); err != nil {
-		return PBFTState{}, err
+		return PBFTState{}, fmt.Errorf(
+			"PBFTState.Transition: validate: %w",
+			err,
+		)
 	}
 	var issuerCount uint64
 	if s.log == nil {

@@ -160,7 +160,10 @@ func (p PeerAddress) MarshalCBOR() ([]byte, error) {
 func (p *PeerAddress) UnmarshalCBOR(cborData []byte) error {
 	peerType, err := cbor.DecodeIdFromList(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PeerAddress.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	switch peerType {
 	case 0:
@@ -172,7 +175,7 @@ func (p *PeerAddress) UnmarshalCBOR(cborData []byte) error {
 			Port     uint16
 		}{}
 		if _, err := cbor.Decode(cborData, &tmpPeer); err != nil {
-			return err
+			return fmt.Errorf("PeerAddress.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		p.IP = make(net.IP, net.IPv4len)
 		binary.LittleEndian.PutUint32(p.IP, tmpPeer.Address)
@@ -181,7 +184,10 @@ func (p *PeerAddress) UnmarshalCBOR(cborData []byte) error {
 		// IPv6
 		cborListLen, err := cbor.ListLength(cborData)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PeerAddress.UnmarshalCBOR: cbor list length: %w",
+				err,
+			)
 		}
 		switch cborListLen {
 		case 8:
@@ -198,7 +204,10 @@ func (p *PeerAddress) UnmarshalCBOR(cborData []byte) error {
 				Port     uint16
 			}{}
 			if _, err := cbor.Decode(cborData, &tmpPeer); err != nil {
-				return err
+				return fmt.Errorf(
+					"PeerAddress.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			p.IP = make(net.IP, net.IPv6len)
 			binary.BigEndian.PutUint32(p.IP[0:], tmpPeer.Address1)
@@ -218,7 +227,10 @@ func (p *PeerAddress) UnmarshalCBOR(cborData []byte) error {
 				Port     uint16
 			}{}
 			if _, err := cbor.Decode(cborData, &tmpPeer); err != nil {
-				return err
+				return fmt.Errorf(
+					"PeerAddress.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			p.IP = make(net.IP, net.IPv6len)
 			binary.BigEndian.PutUint32(p.IP[0:], tmpPeer.Address1)

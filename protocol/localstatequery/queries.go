@@ -158,7 +158,7 @@ func (q *QueryWrapper) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("QueryWrapper.UnmarshalCBOR: decode query: %w", err)
 	}
 	q.Query = tmpQuery
 	return nil
@@ -188,7 +188,7 @@ func (q *BlockQuery) UnmarshalCBOR(data []byte) error {
 		SubQuery cbor.RawMessage
 	}{}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("BlockQuery.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	// Decode query
 	tmpQuery, err := decodeQuery(
@@ -201,7 +201,7 @@ func (q *BlockQuery) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("BlockQuery.UnmarshalCBOR: decode query: %w", err)
 	}
 	q.Query = tmpQuery
 	return nil
@@ -235,12 +235,15 @@ func (q *ShelleyQuery) UnmarshalCBOR(data []byte) error {
 		}
 	}{}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("ShelleyQuery.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	// Decode query
 	tmpQuery, err := decodeShelleyQuery(tmpData.Inner.SubQuery)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyQuery.UnmarshalCBOR: decode shelley query: %w",
+			err,
+		)
 	}
 	q.Era = tmpData.Inner.Era
 	q.Query = tmpQuery
@@ -350,7 +353,10 @@ func validateShelleyQuerySets(data []byte, queryType int) error {
 		fmt.Sprintf("shelley query %d", queryType),
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateShelleyQuerySets: cborpreflight array items: %w",
+			err,
+		)
 	}
 	for _, pos := range positions {
 		if pos >= len(fields) {
@@ -363,7 +369,10 @@ func validateShelleyQuerySets(data []byte, queryType int) error {
 			fmt.Sprintf("shelley query %d filter %d", queryType, pos),
 			nil,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateShelleyQuerySets: cborpreflight validate array: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -389,7 +398,7 @@ func (q *HardForkQuery) UnmarshalCBOR(data []byte) error {
 		SubQuery cbor.RawMessage
 	}{}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("HardForkQuery.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	// Decode query
 	tmpQuery, err := decodeQuery(
@@ -401,7 +410,7 @@ func (q *HardForkQuery) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("HardForkQuery.UnmarshalCBOR: decode query: %w", err)
 	}
 	q.Query = tmpQuery
 	return nil
@@ -432,7 +441,7 @@ func (q *AnytimeQuery) UnmarshalCBOR(data []byte) error {
 		Era      uint
 	}{}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("AnytimeQuery.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	tmpQuery, err := decodeQuery(
 		tmpData.SubQuery,
@@ -442,7 +451,7 @@ func (q *AnytimeQuery) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("AnytimeQuery.UnmarshalCBOR: decode query: %w", err)
 	}
 	q.Era = tmpData.Era
 	q.Query = tmpQuery
@@ -475,7 +484,10 @@ func (q *ShelleyNonMyopicMemberRewardsQuery) UnmarshalCBOR(data []byte) error {
 		"non-myopic member rewards stakes",
 		nil,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyNonMyopicMemberRewardsQuery.UnmarshalCBOR: cborpreflight validate second field array: %w",
+			err,
+		)
 	}
 	var tmp struct {
 		cbor.StructAsArray
@@ -483,7 +495,10 @@ func (q *ShelleyNonMyopicMemberRewardsQuery) UnmarshalCBOR(data []byte) error {
 		Stakes cbor.SetType[cbor.RawMessage]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyNonMyopicMemberRewardsQuery.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	q.Type = tmp.Type
 	q.Stakes = tmp.Stakes
@@ -533,7 +548,10 @@ type ShelleyCborQuery struct {
 func (q *ShelleyCborQuery) UnmarshalCBOR(data []byte) error {
 	decoded, err := decodeShelleyCborQuery(data, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyCborQuery.UnmarshalCBOR: decode shelley cbor query: %w",
+			err,
+		)
 	}
 	*q = *decoded
 	return nil
@@ -631,7 +649,10 @@ type ShelleyPoolStateQuery struct {
 func (q *ShelleyPoolStateQuery) UnmarshalCBOR(data []byte) error {
 	queryType, pools, err := decodePoolFilterQuery(data, "GetPoolState")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyPoolStateQuery.UnmarshalCBOR: decode pool filter query: %w",
+			err,
+		)
 	}
 	q.Type = queryType
 	q.Pools = pools
@@ -654,7 +675,10 @@ type ShelleyStakeSnapshotsQuery struct {
 func (q *ShelleyStakeSnapshotsQuery) UnmarshalCBOR(data []byte) error {
 	queryType, pools, err := decodePoolFilterQuery(data, "GetStakeSnapshots")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyStakeSnapshotsQuery.UnmarshalCBOR: decode pool filter query: %w",
+			err,
+		)
 	}
 	q.Type = queryType
 	q.Pools = pools
@@ -667,7 +691,10 @@ func decodePoolFilterQuery(
 ) (int, []cbor.SetType[ledger.PoolId], error) {
 	fields, err := cborpreflight.ArrayItems(data, 2, queryName+" query")
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf(
+			"decodePoolFilterQuery: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return 0, nil, fmt.Errorf(
@@ -682,7 +709,10 @@ func decodePoolFilterQuery(
 		queryName+" pool filter; expected at most one pool set",
 	)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf(
+			"decodePoolFilterQuery: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(filters) == 1 {
 		if err := cborpreflight.ValidateArray(
@@ -691,7 +721,10 @@ func decodePoolFilterQuery(
 			queryName+" pool set",
 			nil,
 		); err != nil {
-			return 0, nil, err
+			return 0, nil, fmt.Errorf(
+				"decodePoolFilterQuery: cborpreflight validate array: %w",
+				err,
+			)
 		}
 	}
 	var tmp struct {
@@ -700,7 +733,7 @@ func decodePoolFilterQuery(
 		Pools []cbor.SetType[ledger.PoolId]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("decodePoolFilterQuery: cbor decode: %w", err)
 	}
 	return tmp.Type, tmp.Pools, nil
 }
@@ -725,7 +758,10 @@ type ShelleyPoolDistrQuery struct {
 func (q *ShelleyPoolDistrQuery) UnmarshalCBOR(data []byte) error {
 	queryType, pools, err := decodePoolFilterQuery(data, "GetPoolDistr")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyPoolDistrQuery.UnmarshalCBOR: decode pool filter query: %w",
+			err,
+		)
 	}
 	q.Type = queryType
 	q.Pools = pools
@@ -747,7 +783,10 @@ type ShelleyPoolDistr2Query struct {
 func (q *ShelleyPoolDistr2Query) UnmarshalCBOR(data []byte) error {
 	queryType, pools, err := decodePoolFilterQuery(data, "GetPoolDistr2")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyPoolDistr2Query.UnmarshalCBOR: decode pool filter query: %w",
+			err,
+		)
 	}
 	q.Type = queryType
 	q.Pools = pools
@@ -773,7 +812,7 @@ func decodeQuery(
 	// Determine query type
 	queryType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeQuery: cbor decode id from list: %w", err)
 	}
 	var tmpQuery any
 	for typeId, queryObj := range queryTypes {
@@ -791,7 +830,7 @@ func decodeQuery(
 	}
 	// Decode query
 	if _, err := cbor.Decode(data, tmpQuery); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeQuery: cbor decode: %w", err)
 	}
 	return tmpQuery, nil
 }
@@ -889,7 +928,10 @@ func (s *SystemStartResult) UnmarshalJSON(data []byte) error {
 		Picoseconds string `json:"picoseconds"`
 	}
 	if err := json.Unmarshal(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"SystemStartResult.UnmarshalJSON: json unmarshal: %w",
+			err,
+		)
 	}
 	s.Year.SetString(tmp.Year, 10)
 	s.Day = tmp.Day
@@ -938,7 +980,7 @@ func (r *EraHistoryResult) UnmarshalCBOR(data []byte) error {
 	type plain EraHistoryResult
 	var tmp plain
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("decode plain: %w", err)
 	}
 	*r = EraHistoryResult(tmp)
 	return nil
@@ -956,7 +998,7 @@ func (r *eraHistoryReply) UnmarshalCBOR(data []byte) error {
 	}
 	var eras growingArray[EraHistoryResult]
 	if err := eras.UnmarshalCBOR(data); err != nil {
-		return err
+		return fmt.Errorf("decode growingArray[EraHistoryResult]: %w", err)
 	}
 	if len(eras) == 0 {
 		return errors.New("era history must contain at least one era summary")
@@ -976,7 +1018,10 @@ type eraHistoryResultBound struct {
 func (b *eraHistoryResultBound) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeEraHistoryArrayOneOf(data, "bound", 3, 4)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultBound.UnmarshalCBOR: decode era history array one of: %w",
+			err,
+		)
 	}
 	if isEraHistoryNull(fields[0]) {
 		return errors.New("decode era history bound timespan: null")
@@ -991,17 +1036,26 @@ func (b *eraHistoryResultBound) UnmarshalCBOR(data []byte) error {
 	}
 	slotNo, err := decodeEraHistoryInt(fields[1], "bound slot number")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultBound.UnmarshalCBOR: decode era history int: %w",
+			err,
+		)
 	}
 	epochNo, err := decodeEraHistoryInt(fields[2], "bound epoch number")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultBound.UnmarshalCBOR: decode era history int: %w",
+			err,
+		)
 	}
 	var perasRound *uint64
 	if len(fields) == 4 {
 		value, err := decodeEraHistoryUint(fields[3], "bound Peras round")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"eraHistoryResultBound.UnmarshalCBOR: decode era history uint: %w",
+				err,
+			)
 		}
 		perasRound = &value
 	}
@@ -1039,7 +1093,10 @@ type EraStartResult struct {
 func (r *EraStartResult) UnmarshalCBOR(data []byte) error {
 	items, err := decodeBoundedArray(data, 1, "era start")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"EraStartResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(items) == 0 {
 		*r = EraStartResult{}
@@ -1110,14 +1167,20 @@ func (s *eraHistorySafeZone) UnmarshalCBOR(data []byte) error {
 		3,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistorySafeZone.UnmarshalCBOR: decode era history array one of: %w",
+			err,
+		)
 	}
 	if len(fields) == 0 {
 		return errors.New("decode era history safe zone: empty array")
 	}
 	tag, err := decodeEraHistoryUint(fields[0], "safe zone tag")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistorySafeZone.UnmarshalCBOR: decode era history uint: %w",
+			err,
+		)
 	}
 	switch tag {
 	case 0:
@@ -1132,11 +1195,17 @@ func (s *eraHistorySafeZone) UnmarshalCBOR(data []byte) error {
 			"safe-from-tip slot count",
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"eraHistorySafeZone.UnmarshalCBOR: decode era history uint: %w",
+				err,
+			)
 		}
 		safeBeforeEpoch, err := decodeSafeBeforeEpoch(fields[2])
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"eraHistorySafeZone.UnmarshalCBOR: decode safe before epoch: %w",
+				err,
+			)
 		}
 		*s = eraHistorySafeZone{
 			SafeFromTip:     &safeFromTip,
@@ -1181,14 +1250,20 @@ func decodeSafeBeforeEpoch(data []byte) (*uint64, error) {
 		2,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeSafeBeforeEpoch: decode era history array one of: %w",
+			err,
+		)
 	}
 	if len(fields) == 0 {
 		return nil, errors.New("decode safe-before-epoch: empty array")
 	}
 	tag, err := decodeEraHistoryUint(fields[0], "safe-before-epoch tag")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeSafeBeforeEpoch: decode era history uint: %w",
+			err,
+		)
 	}
 	if len(fields) == 1 && tag == 0 {
 		return nil, nil
@@ -1196,7 +1271,10 @@ func decodeSafeBeforeEpoch(data []byte) (*uint64, error) {
 	if len(fields) == 2 && tag == 1 {
 		epochNo, err := decodeEraHistoryUint(fields[1], "safe-before epoch number")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeSafeBeforeEpoch: decode era history uint: %w",
+				err,
+			)
 		}
 		return &epochNo, nil
 	}
@@ -1219,15 +1297,24 @@ type eraHistoryResultParams struct {
 func (p *eraHistoryResultParams) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeEraHistoryArrayOneOf(data, "parameters", 4, 5)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultParams.UnmarshalCBOR: decode era history array one of: %w",
+			err,
+		)
 	}
 	epochLength, err := decodeEraHistoryInt(fields[0], "epoch length")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultParams.UnmarshalCBOR: decode era history int: %w",
+			err,
+		)
 	}
 	slotLength, err := decodeEraHistoryInt(fields[1], "slot length")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultParams.UnmarshalCBOR: decode era history int: %w",
+			err,
+		)
 	}
 	var safeZone eraHistorySafeZone
 	if _, err := cbor.Decode(fields[2], &safeZone); err != nil {
@@ -1235,13 +1322,19 @@ func (p *eraHistoryResultParams) UnmarshalCBOR(data []byte) error {
 	}
 	genesisWindow, err := decodeEraHistoryUint(fields[3], "genesis window")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"eraHistoryResultParams.UnmarshalCBOR: decode era history uint: %w",
+			err,
+		)
 	}
 	var perasRoundLength *uint64
 	if len(fields) == 5 {
 		value, err := decodeEraHistoryUint(fields[4], "Peras round length")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"eraHistoryResultParams.UnmarshalCBOR: decode era history uint: %w",
+				err,
+			)
 		}
 		perasRoundLength = &value
 	}
@@ -1339,7 +1432,10 @@ func decodeEraHistoryArrayOneOf(
 func decodeEraHistoryInt(data []byte, name string) (int, error) {
 	value, err := decodeEraHistoryUint(data, name)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"decodeEraHistoryInt: decode era history uint: %w",
+			err,
+		)
 	}
 	maxInt := uint64(^uint(0) >> 1)
 	if value > maxInt {
@@ -1399,7 +1495,10 @@ type ProposedProtocolParamsUpdatesResult map[lcommon.GenesisHash]lcommon.Protoco
 func (r *ProposedProtocolParamsUpdatesResult) UnmarshalCBOR(data []byte) error {
 	var tmp growingMap[lcommon.GenesisHash, lcommon.ProtocolParameterUpdate]
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ProposedProtocolParamsUpdatesResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*r = ProposedProtocolParamsUpdatesResult(tmp)
 	return nil
@@ -1417,7 +1516,10 @@ type StakeDistributionResult struct {
 func (r *StakeDistributionResult) UnmarshalCBOR(data []byte) error {
 	results, err := decodePoolStakeMap(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDistributionResult.UnmarshalCBOR: decode pool stake map: %w",
+			err,
+		)
 	}
 	r.Results = results
 	return nil
@@ -1434,7 +1536,7 @@ func (r *UTxOsResult) UnmarshalCBOR(data []byte) error {
 		Results ledgerStateUTxOs
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("UTxOsResult.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	r.Results = tmp.Results
 	return nil
@@ -1477,7 +1579,10 @@ func (m *ledgerStateUTxOs) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ledgerStateUTxOs.UnmarshalCBOR: cborpreflight validate map: %w",
+			err,
+		)
 	}
 	*m = entries
 	return nil
@@ -1498,7 +1603,7 @@ type UtxoId struct {
 func (u *UtxoId) UnmarshalCBOR(data []byte) error {
 	listLen, err := cbor.ListLength(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("UtxoId.UnmarshalCBOR: cbor list length: %w", err)
 	}
 	switch listLen {
 	case 2:
@@ -1508,7 +1613,7 @@ func (u *UtxoId) UnmarshalCBOR(data []byte) error {
 			Idx  int
 		}
 		if _, err := cbor.Decode(data, &tmpData); err != nil {
-			return err
+			return fmt.Errorf("UtxoId.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		u.Hash = tmpData.Hash
 		u.Idx = tmpData.Idx
@@ -1516,7 +1621,7 @@ func (u *UtxoId) UnmarshalCBOR(data []byte) error {
 		type tUtxoId UtxoId
 		var tmp tUtxoId
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf("decode tUtxoId: %w", err)
 		}
 		*u = UtxoId(tmp)
 	default:
@@ -1561,7 +1666,10 @@ func (r *StakeDelegDepositsResult) UnmarshalCBOR(data []byte) error {
 		Deposits growingMap[StakeCredential, uint64]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDelegDepositsResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*r = StakeDelegDepositsResult(tmp.Deposits)
 	return nil
@@ -1579,7 +1687,10 @@ func (r *FilteredDelegationsAndRewardAccountsResult) UnmarshalCBOR(
 		}
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"FilteredDelegationsAndRewardAccountsResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	r.Delegations = tmp.Inner.Delegations
 	r.Rewards = tmp.Inner.Rewards
@@ -1639,7 +1750,10 @@ func (r *RewardProvenanceResult) UnmarshalCBOR(data []byte) error {
 		}
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"RewardProvenanceResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	r.EpochLength = tmp.Inner.EpochLength
 	r.PoolMints = tmp.Inner.PoolMints
@@ -1671,7 +1785,10 @@ func (r *UTxOByTxInResult) UnmarshalCBOR(data []byte) error {
 		Results ledgerStateUTxOs
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"UTxOByTxInResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	r.Results = tmp.Results
 	return nil
@@ -1692,7 +1809,7 @@ type stakePoolsWire struct {
 func (r *StakePoolsResult) UnmarshalCBOR(data []byte) error {
 	var tmp stakePoolsWire
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("decode stakePoolsWire: %w", err)
 	}
 	*r = StakePoolsResult{Results: tmp.Results}
 	return nil
@@ -1758,11 +1875,17 @@ func (r *StakePoolParamsResult) UnmarshalCBOR(data []byte) error {
 		Results cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolParamsResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	var res StakePoolParamsResult
 	if err := decodeGrowingMap(tmp.Results, &res.Results); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakePoolParamsResult.UnmarshalCBOR: decode growing map: %w",
+			err,
+		)
 	}
 	for poolId, params := range res.Results {
 		if params.PoolMetadata == nil {
@@ -1849,7 +1972,10 @@ func (r *RewardInfoPoolsResult) UnmarshalCBOR(data []byte) error {
 		}
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"RewardInfoPoolsResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	r.Params = tmp.Inner.Params
 	r.Pools = tmp.Inner.Pools
@@ -1888,11 +2014,14 @@ func (p *PoolStateParams) UnmarshalCBOR(data []byte) error {
 	type poolStateParams PoolStateParams
 	var tmp poolStateParams
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("decode poolStateParams: %w", err)
 	}
 	if tmp.PoolMetadata != nil {
 		if err := validateQueryPoolMetadataURL(tmp.PoolMetadata.Url); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolStateParams.UnmarshalCBOR: validate query pool metadata url: %w",
+				err,
+			)
 		}
 	}
 	*p = PoolStateParams(tmp)
@@ -1902,7 +2031,10 @@ func (p *PoolStateParams) UnmarshalCBOR(data []byte) error {
 func (p PoolStateParams) MarshalCBOR() ([]byte, error) {
 	if p.PoolMetadata != nil {
 		if err := validateQueryPoolMetadataURL(p.PoolMetadata.Url); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"PoolStateParams.MarshalCBOR: validate query pool metadata url: %w",
+				err,
+			)
 		}
 	}
 	type poolStateParams PoolStateParams
@@ -1934,7 +2066,7 @@ func (r *PoolStateResult) UnmarshalCBOR(data []byte) error {
 		Deposits growingMap[ledger.Blake2b224, uint64]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("PoolStateResult.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	convert := func(
 		name string,
@@ -1962,11 +2094,11 @@ func (r *PoolStateResult) UnmarshalCBOR(data []byte) error {
 	}
 	pstate, err := convert("pstate", tmp.PState)
 	if err != nil {
-		return err
+		return fmt.Errorf("PoolStateResult.UnmarshalCBOR: convert: %w", err)
 	}
 	fstate, err := convert("fstate", tmp.FState)
 	if err != nil {
-		return err
+		return fmt.Errorf("PoolStateResult.UnmarshalCBOR: convert: %w", err)
 	}
 	*r = PoolStateResult{
 		PState: pstate, FState: fstate,
@@ -2024,7 +2156,10 @@ type PoolDistrResult struct {
 func (r *PoolDistrResult) UnmarshalCBOR(data []byte) error {
 	results, err := decodePoolStakeMap(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolDistrResult.UnmarshalCBOR: decode pool stake map: %w",
+			err,
+		)
 	}
 	r.Results = results
 	return nil
@@ -2106,7 +2241,10 @@ type ShelleyGetLedgerPeerSnapshotQuery struct {
 func (q *ShelleyGetLedgerPeerSnapshotQuery) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeBoundedArray(data, 2, "GetLedgerPeerSnapshot")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyGetLedgerPeerSnapshotQuery.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 1 && len(fields) != 2 {
 		return fmt.Errorf(
@@ -2116,7 +2254,10 @@ func (q *ShelleyGetLedgerPeerSnapshotQuery) UnmarshalCBOR(data []byte) error {
 	}
 	var queryType int
 	if _, err := cbor.Decode(fields[0], &queryType); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyGetLedgerPeerSnapshotQuery.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if queryType != QueryTypeShelleyGetLedgerPeerSnapshot {
 		return fmt.Errorf(
@@ -2131,7 +2272,10 @@ func (q *ShelleyGetLedgerPeerSnapshotQuery) UnmarshalCBOR(data []byte) error {
 	if len(fields) == 2 {
 		var kind uint8
 		if _, err := cbor.Decode(fields[1], &kind); err != nil {
-			return err
+			return fmt.Errorf(
+				"ShelleyGetLedgerPeerSnapshotQuery.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		switch LedgerPeerKind(kind) {
 		case LedgerPeerKindAll, LedgerPeerKindBig:
@@ -2193,7 +2337,7 @@ func (c *Committee) UnmarshalCBOR(data []byte) error {
 		Threshold cbor.Rat
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("Committee.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	*c = Committee{
 		Members:   tmp.Members,
@@ -2226,7 +2370,7 @@ func (s *GovActionState) UnmarshalCBOR(data []byte) error {
 		ExpiresAfter      uint64
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("GovActionState.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	*s = GovActionState{
 		Id:                tmp.Id,
@@ -2282,7 +2426,7 @@ func (g *GovStateResult) UnmarshalCBOR(data []byte) error {
 		DRepPulsingState cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("GovStateResult.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	*g = GovStateResult{
 		ProposalRoots:    tmp.Proposals.Roots,
@@ -2302,13 +2446,13 @@ func (g *GovStateResult) UnmarshalCBOR(data []byte) error {
 func (g GovStateResult) MarshalCBOR() ([]byte, error) {
 	roots, err := g.ProposalRoots.MarshalCBOR()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("marshal cbor: %w", err)
 	}
 	proposals := make([][]byte, 0, len(g.Proposals))
 	for _, p := range g.Proposals {
 		enc, err := p.MarshalCBOR()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode GovActionState: %w", err)
 		}
 		proposals = append(proposals, enc)
 	}
@@ -2318,13 +2462,16 @@ func (g GovStateResult) MarshalCBOR() ([]byte, error) {
 	}
 	anchor, err := cbor.Encode(g.Constitution.Anchor)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode common.GovAnchor: %w", err)
 	}
 	guardrails := []byte{0xf6}
 	if g.Constitution.ScriptHash != nil {
 		guardrails, err = cbor.Encode([]byte(g.Constitution.ScriptHash))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"GovStateResult.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 	}
 	raws := []struct {
@@ -2367,14 +2514,17 @@ func (g *GovStateResult) DecodeCommittee() (*Committee, error) {
 	}
 	wrapper, err := decodeBoundedArray(g.Committee, 1, "committee")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovStateResult.DecodeCommittee: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(wrapper) == 0 {
 		return nil, nil
 	}
 	var committee Committee
 	if _, err := cbor.Decode(wrapper[0], &committee); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decode Committee: %w", err)
 	}
 	return &committee, nil
 }
@@ -2425,12 +2575,15 @@ func (e *DRepStateEntry) UnmarshalCBOR(data []byte) error {
 		Delegators growingArray[StakeCredential]
 	}
 	if _, err := cbor.Decode(data, &raw); err != nil {
-		return err
+		return fmt.Errorf("DRepStateEntry.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	// The anchor is a StrictMaybe: a list of zero or one anchors.
 	anchors, err := decodeBoundedArray(raw.Anchor, 1, "DRep state anchor")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DRepStateEntry.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	var anchor *lcommon.GovAnchor
 	if len(anchors) == 1 {
@@ -2508,11 +2661,17 @@ const (
 func (h *HotCredAuthStatusValue) UnmarshalCBOR(data []byte) error {
 	listLen, err := cbor.ListLength(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"HotCredAuthStatusValue.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
 	}
 	tag, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"HotCredAuthStatusValue.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	switch {
 	case listLen == 2 && tag == hotCredWireAuthorized:
@@ -2522,7 +2681,10 @@ func (h *HotCredAuthStatusValue) UnmarshalCBOR(data []byte) error {
 			Credential lcommon.Credential
 		}
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"HotCredAuthStatusValue.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		*h = HotCredAuthStatusValue{
 			Status:     HotCredAuthorized,
@@ -2537,14 +2699,20 @@ func (h *HotCredAuthStatusValue) UnmarshalCBOR(data []byte) error {
 			Anchor cbor.RawMessage
 		}
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"HotCredAuthStatusValue.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		anchor, err := decodeStrictMaybe[lcommon.GovAnchor](
 			tmp.Anchor,
 			"resigned committee member anchor",
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"HotCredAuthStatusValue.UnmarshalCBOR: decode strict maybe: %w",
+				err,
+			)
 		}
 		*h = HotCredAuthStatusValue{Status: HotCredResigned, Anchor: anchor}
 	default:
@@ -2590,7 +2758,10 @@ func strictMaybe[T any](v *T) []any {
 func decodeStrictMaybe[T any](data []byte, label string) (*T, error) {
 	items, err := decodeBoundedArray(data, 1, label)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeStrictMaybe: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(items) == 0 {
 		return nil, nil
@@ -2730,7 +2901,10 @@ func (s *CommitteeMemberState) UnmarshalCBOR(data []byte) error {
 		NextEpochChange NextEpochChangeValue
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMemberState.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if tmp.Status < MemberStatusActive ||
 		tmp.Status > MemberStatusUnrecognized {
@@ -2741,7 +2915,10 @@ func (s *CommitteeMemberState) UnmarshalCBOR(data []byte) error {
 		"committee member expiry",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMemberState.UnmarshalCBOR: decode strict maybe: %w",
+			err,
+		)
 	}
 	*s = CommitteeMemberState{
 		HotCredStatus:   tmp.HotCredStatus,
@@ -2791,14 +2968,20 @@ func (r *CommitteeMembersStateResult) UnmarshalCBOR(data []byte) error {
 		Epoch     uint64
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMembersStateResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	threshold, err := decodeStrictMaybe[cbor.Rat](
 		tmp.Threshold,
 		"committee threshold",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMembersStateResult.UnmarshalCBOR: decode strict maybe: %w",
+			err,
+		)
 	}
 	*r = CommitteeMembersStateResult{
 		Members:   tmp.Members,
@@ -2816,7 +2999,10 @@ func (r CommitteeMembersStateResult) MarshalCBOR() ([]byte, error) {
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"CommitteeMembersStateResult.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	return cbor.Encode([]any{
 		cbor.RawMessage(members),
@@ -2837,7 +3023,10 @@ func (r *FilteredVoteDelegateesResult) UnmarshalCBOR(data []byte) error {
 		Delegatees growingMap[StakeCredential, lcommon.Drep]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"FilteredVoteDelegateesResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*r = FilteredVoteDelegateesResult(tmp.Delegatees)
 	return nil
@@ -2856,7 +3045,10 @@ func (r *SPOStakeDistrResult) UnmarshalCBOR(data []byte) error {
 		Results growingMap[ledger.PoolId, uint64]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"SPOStakeDistrResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*r = SPOStakeDistrResult{Results: tmp.Results}
 	return nil
@@ -2873,7 +3065,7 @@ func (r *ProposalsResult) UnmarshalCBOR(data []byte) error {
 		Proposals growingArray[GovActionState]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("ProposalsResult.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	*r = ProposalsResult(tmp.Proposals)
 	return nil
@@ -2905,7 +3097,7 @@ func (e *EnactState) UnmarshalCBOR(data []byte) error {
 		PrevActionIds cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("EnactState.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	*e = EnactState{
 		Committee:     tmp.Committee,
@@ -2939,7 +3131,10 @@ func (r *RatifyStateResult) UnmarshalCBOR(data []byte) error {
 		Delayed    bool
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"RatifyStateResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*r = RatifyStateResult{
 		EnactState: tmp.EnactState,

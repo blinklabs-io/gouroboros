@@ -170,7 +170,7 @@ func (c *Client) SubmitTx(eraId uint16, tx []byte) error {
 	}
 	msg := NewMsgSubmitTx(eraId, tx)
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("Client.SubmitTx: send message: %w", err)
 	}
 	select {
 	case err, ok := <-c.submitResultChan:
@@ -246,7 +246,10 @@ func (c *Client) handleRejectTx(msg protocol.Message) error {
 	msgRejectTx := msg.(*MsgRejectTx)
 	rejectErr, err := ledger.NewTxSubmitErrorFromCbor(msgRejectTx.Reason)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRejectTx: ledger new tx submit error from cbor: %w",
+			err,
+		)
 	}
 	err = TransactionRejectedError{
 		Reason:     rejectErr,

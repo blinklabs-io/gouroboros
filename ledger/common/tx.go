@@ -239,7 +239,7 @@ func TransactionOutputCborSize(txOut TransactionOutput) (uint64, error) {
 	}
 	encoded, err := cbor.Encode(txOut)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("TransactionOutputCborSize: cbor encode: %w", err)
 	}
 	return uint64(len(encoded)), nil
 }
@@ -379,9 +379,12 @@ func ValidateMapFields(
 	unsupportedFields []uint,
 	positiveFields ...uint,
 ) error {
-	fields, _, err := cbor.DecodeRawMap[uint](cborData)
+	fields, _, err := cbor.DecodeRawMapView[uint](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateMapFields: cbor decode raw map view: %w",
+			err,
+		)
 	}
 	return ValidateDecodedMapFields(
 		fields,
@@ -583,7 +586,10 @@ func (b *TransactionBodyBase) DecodeValidityIntervalUpperBoundPresence(
 ) error {
 	presence, err := decodeTransactionBodyFieldPresence(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"TransactionBodyBase.DecodeValidityIntervalUpperBoundPresence: decode transaction body field presence: %w",
+			err,
+		)
 	}
 	b.validityIntervalUpperBoundPresent =
 		upperBound != 0 || presence.validityIntervalUpperBound
@@ -605,7 +611,10 @@ func (b *TransactionBodyBase) DecodeTransactionBodyFieldPresence(
 	b.currentTreasuryValuePresent = currentTreasuryValueNonzero
 	presence, err := decodeTransactionBodyFieldPresence(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"TransactionBodyBase.DecodeTransactionBodyFieldPresence: decode transaction body field presence: %w",
+			err,
+		)
 	}
 	presence.validityIntervalUpperBound = upperBound != 0 ||
 		presence.validityIntervalUpperBound
@@ -644,7 +653,10 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 ) ([]byte, error) {
 	cborData, err := cbor.EncodeGeneric(body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode generic: %w",
+			err,
+		)
 	}
 	upperBound, present := TransactionValidityIntervalUpperBound(body)
 	lowerBound, lowerBoundPresent := TransactionValidityIntervalLowerBound(body)
@@ -667,7 +679,10 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		totalCollateral != nil && totalCollateral.Sign() == 0
 	bodyFields := make(map[uint]cbor.RawMessage)
 	if _, err := cbor.DecodeLedgerMap(cborData, &bodyFields); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EncodeTransactionBodyWithValidityIntervalUpperBound: decode CBOR map: %w",
+			err,
+		)
 	}
 	if len(body.VotingProcedures()) == 0 {
 		delete(bodyFields, 19)
@@ -679,7 +694,10 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		}
 		encodedWithdrawals, err = EncodeRewardAccountMap(withdrawals)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: encode CBOR map: %w",
+				err,
+			)
 		}
 		bodyFields[5] = encodedWithdrawals
 	}
@@ -703,42 +721,60 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		}
 		encoded, err := cbor.Encode(value)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[key] = encoded
 	}
 	if preserveUpperBoundZero {
 		encodedUpperBound, err := cbor.Encode(upperBound)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[3] = encodedUpperBound
 	}
 	if preserveLowerBoundZero {
 		encodedLowerBound, err := cbor.Encode(lowerBound)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[8] = encodedLowerBound
 	}
 	if preserveTreasuryZero {
 		encodedTreasuryValue, err := cbor.Encode(uint64(0))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[21] = encodedTreasuryValue
 	}
 	if preserveNetworkIdZero {
 		encodedNetworkId, err := cbor.Encode(uint8(0))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[15] = encodedNetworkId
 	}
 	if preserveTotalCollateralZero {
 		encodedTotalCollateral, err := cbor.Encode(uint64(0))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				err,
+			)
 		}
 		bodyFields[17] = encodedTotalCollateral
 	}
@@ -878,14 +914,14 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	for _, i := range inputs {
 		input, err := i.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		txi = append(txi, input)
 	}
 	for _, o := range outputs {
 		output, err := o.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		txo = append(txo, output)
 	}
@@ -898,12 +934,18 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	}
 	withdrawals, err := withdrawalsToUtxorpc(tx.Withdrawals())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"TransactionBodyToUtxorpc: withdrawals to utxorpc: %w",
+			err,
+		)
 	}
 	ret.Withdrawals = withdrawals
 	collateral, err := collateralToUtxorpc(tx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"TransactionBodyToUtxorpc: collateral to utxorpc: %w",
+			err,
+		)
 	}
 	ret.Collateral = collateral
 	start := tx.ValidityIntervalStart()
@@ -913,7 +955,10 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	}
 	proposals, err := proposalsToUtxorpc(tx.ProposalProcedures())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"TransactionBodyToUtxorpc: proposals to utxorpc: %w",
+			err,
+		)
 	}
 	ret.Proposals = proposals
 	if len(referenceInputs) > 0 {
@@ -926,7 +971,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	for _, ri := range referenceInputs {
 		input, err := ri.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		ret.ReferenceInputs = append(ret.ReferenceInputs, input)
 	}
@@ -940,7 +985,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	for _, c := range certificates {
 		cert, err := c.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		ret.Certificates = append(ret.Certificates, cert)
 	}

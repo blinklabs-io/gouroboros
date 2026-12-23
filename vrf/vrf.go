@@ -126,6 +126,12 @@ func KeyGen(seed []byte) ([]byte, []byte, error) {
 // The secretKey is a 32-byte cryptographic seed, NOT a user password.
 // SHA-512 is the correct algorithm per IETF draft-irtf-cfrg-vrf-03.
 func Prove(secretKey []byte, alpha []byte) ([]byte, []byte, error) {
+	return prove(secretKey, alpha, nil)
+}
+
+// prove uses the public key encoding established by the key owner when it is
+// supplied. A nil encoding retains Prove's standalone key derivation.
+func prove(secretKey []byte, alpha []byte, publicKey []byte) ([]byte, []byte, error) {
 	if len(secretKey) != SeedSize {
 		return nil, nil, errors.New("secret key must be 32 bytes")
 	}
@@ -137,16 +143,19 @@ func Prove(secretKey []byte, alpha []byte) ([]byte, []byte, error) {
 	skHash := sha512.Sum512(secretKey)
 	defer cryptoutil.Wipe(skHash[:])
 
-	// Step 2: Compute public key Y = x * B
+	// Step 2: Compute public key Y = x * B unless the signer already did so.
 	xScalar := edwards25519.NewScalar()
 	defer cryptoutil.WipeScalar(xScalar)
 	if _, err := xScalar.SetBytesWithClamping(skHash[:32]); err != nil {
 		return nil, nil, err
 	}
-	Y := (&edwards25519.Point{}).ScalarBaseMult(xScalar)
+	if publicKey == nil {
+		Y := (&edwards25519.Point{}).ScalarBaseMult(xScalar)
+		publicKey = Y.Bytes()
+	}
 
 	// Step 3: Hash to curve using Elligator2
-	H, hBytes, err := hashToCurveElligator2(Y, alpha)
+	H, hBytes, err := hashToCurveElligator2Encoded(publicKey, alpha)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -601,11 +610,18 @@ func hashToCurveElligator2(
 	Y *edwards25519.Point,
 	alpha []byte,
 ) (*edwards25519.Point, []byte, error) {
+	return hashToCurveElligator2Encoded(Y.Bytes(), alpha)
+}
+
+func hashToCurveElligator2Encoded(
+	publicKey []byte,
+	alpha []byte,
+) (*edwards25519.Point, []byte, error) {
 	hs := sha512.New()
 
 	hs.Write([]byte{Suite})
 	hs.Write([]byte{1})
-	hs.Write(Y.Bytes())
+	hs.Write(publicKey)
 	hs.Write(alpha)
 	rString := hs.Sum(nil)
 	// sha512.Sum always returns non-nil, but nilaway needs reassurance

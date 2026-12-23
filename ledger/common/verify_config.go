@@ -189,6 +189,21 @@ type VerifyConfig struct {
 	// required for Byron transaction validation when SkipTransactionValidation
 	// is false; validation fails closed when it is nil.
 	ByronTxFeePolicy *ByronTxFeePolicy
+	// ByronSizeLimits holds the active Byron size limits from the adopted
+	// protocol parameters. It is required for Byron transaction validation
+	// when SkipTransactionValidation is false and for Byron block-size
+	// validation when SkipBlockLimitsValidation is false; validation fails
+	// closed when it is nil.
+	ByronSizeLimits *ByronSizeLimits
+}
+
+// ByronSizeLimits are the maximum sizes, in bytes, of the Byron protocol
+// parameters ppMaxTxSize, ppMaxBlockSize and ppMaxHeaderSize. Each limit is
+// inclusive: a value equal to its limit is accepted.
+type ByronSizeLimits struct {
+	MaxTxSize     uint64
+	MaxBlockSize  uint64
+	MaxHeaderSize uint64
 }
 
 // ByronTxFeePolicy is the Byron TxSizeLinear fee policy. Both values are in

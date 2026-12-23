@@ -87,7 +87,10 @@ func (s *messageScanner) scan(
 		if !s.started {
 			head, ok, err := cborwalk.ReadHead(data, s.offset)
 			if err != nil {
-				return s.result(maxBytes), err
+				return s.result(maxBytes), fmt.Errorf(
+					"messageScanner.scan: cborwalk read head: %w",
+					err,
+				)
 			}
 			if !ok {
 				return s.result(maxBytes), nil
@@ -105,13 +108,19 @@ func (s *messageScanner) scan(
 			s.started = true
 			if head.Indefinite {
 				if err := s.pushFrame(messageScanFrame{indefinite: true}); err != nil {
-					return s.result(maxBytes), err
+					return s.result(maxBytes), fmt.Errorf(
+						"messageScanner.scan: push frame: %w",
+						err,
+					)
 				}
 			} else {
 				if err := s.pushFrame(messageScanFrame{
 					remaining: head.Argument,
 				}); err != nil {
-					return s.result(maxBytes), err
+					return s.result(maxBytes), fmt.Errorf(
+						"messageScanner.scan: push frame: %w",
+						err,
+					)
 				}
 				s.finishItem()
 				if s.complete {
@@ -150,7 +159,10 @@ func (s *messageScanner) scan(
 
 		head, ok, err := cborwalk.ReadHead(data, s.offset)
 		if err != nil {
-			return s.result(maxBytes), err
+			return s.result(maxBytes), fmt.Errorf(
+				"messageScanner.scan: cborwalk read head: %w",
+				err,
+			)
 		}
 		if !ok {
 			return s.result(maxBytes), nil
@@ -194,7 +206,10 @@ func (s *messageScanner) scan(
 			}
 			if head.Indefinite {
 				if err := s.pushFrame(messageScanFrame{indefinite: true}); err != nil {
-					return s.result(maxBytes), err
+					return s.result(maxBytes), fmt.Errorf(
+						"messageScanner.scan: push frame: %w",
+						err,
+					)
 				}
 				break
 			}
@@ -210,7 +225,10 @@ func (s *messageScanner) scan(
 				remaining:  head.Argument,
 				indefinite: head.Indefinite,
 			}); err != nil {
-				return s.result(maxBytes), err
+				return s.result(maxBytes), fmt.Errorf(
+					"messageScanner.scan: push frame: %w",
+					err,
+				)
 			}
 			s.finishItem()
 		case 5:
@@ -226,7 +244,10 @@ func (s *messageScanner) scan(
 				remaining:  children,
 				indefinite: head.Indefinite,
 			}); err != nil {
-				return s.result(maxBytes), err
+				return s.result(maxBytes), fmt.Errorf(
+					"messageScanner.scan: push frame: %w",
+					err,
+				)
 			}
 			s.finishItem()
 		case 6:
@@ -234,7 +255,10 @@ func (s *messageScanner) scan(
 				return s.result(maxBytes), errors.New("invalid CBOR tag")
 			}
 			if err := s.pushFrame(messageScanFrame{remaining: 1}); err != nil {
-				return s.result(maxBytes), err
+				return s.result(maxBytes), fmt.Errorf(
+					"messageScanner.scan: push frame: %w",
+					err,
+				)
 			}
 		case 7:
 			if head.IsBreak {

@@ -305,7 +305,7 @@ func TestLeaderEligibilityDomain(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e, err := NewLeaderEligibility(tc.pool, tc.total, tc.f, tc.mode)
 			if tc.err != "" {
-				require.EqualError(t, err, tc.err)
+				require.ErrorContains(t, err, tc.err)
 				require.Nil(t, e)
 				return
 			}
@@ -352,14 +352,14 @@ func TestLeaderEligibilityInvalidMethods(t *testing.T) {
 	for _, e := range []*LeaderEligibility{nil, {}, {state: nil}} {
 		got, err := e.CheckCertifiedNatural(nil)
 		require.False(t, got)
-		require.EqualError(
+		require.ErrorContains(
 			t,
 			err,
 			"leader eligibility evaluator is uninitialized",
 		)
 		got, err = e.CheckVRFOutput(nil)
 		require.False(t, got)
-		require.EqualError(
+		require.ErrorContains(
 			t,
 			err,
 			"leader eligibility evaluator is uninitialized",
@@ -371,11 +371,11 @@ func TestLeaderEligibilityInvalidMethods(t *testing.T) {
 			require.NoError(t, err)
 			got, err := e.CheckCertifiedNatural(nil)
 			require.False(t, got)
-			require.EqualError(t, err, "certified natural is nil")
+			require.ErrorContains(t, err, "certified natural is nil")
 			for _, v := range []*big.Int{big.NewInt(-1), new(big.Int).Add(&e.state.maximum, big.NewInt(1))} {
 				got, err = e.CheckCertifiedNatural(v)
 				require.False(t, got)
-				require.EqualError(
+				require.ErrorContains(
 					t,
 					err,
 					"certified natural is outside [0, M]",
@@ -384,7 +384,7 @@ func TestLeaderEligibilityInvalidMethods(t *testing.T) {
 			for _, size := range []int{0, 1, 32, 63, 65, 128} {
 				got, err = e.CheckVRFOutput(make([]byte, size))
 				require.False(t, got)
-				require.EqualError(
+				require.ErrorContains(
 					t,
 					err,
 					fmt.Sprintf("VRF output: expected 64 bytes, got %d", size),

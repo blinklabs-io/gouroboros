@@ -39,22 +39,34 @@ type DijkstraProposalProcedure struct {
 func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProposalProcedure.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCBORArrayLength(
 		cborData,
 		4,
 		"Dijkstra proposal procedure",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProposalProcedure.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	type tDijkstraProposalProcedure DijkstraProposalProcedure
 	var tmp tDijkstraProposalProcedure
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProposalProcedure.UnmarshalCBOR: decode tDijkstraProposalProcedure: %w",
+			err,
+		)
 	}
 	if err := common.CheckAccountAddress(tmp.PPRewardAccount); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProposalProcedure.UnmarshalCBOR: common check account address: %w",
+			err,
+		)
 	}
 	*p = DijkstraProposalProcedure(tmp)
 	return nil
@@ -120,11 +132,17 @@ func (g DijkstraGovAction) ToPlutusData() (data.PlutusData, error) {
 func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGovAction.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	actionType, err := cbor.DecodeIdFromList(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGovAction.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if actionType < 0 {
 		return fmt.Errorf("invalid governance action type: %d", actionType)
@@ -161,10 +179,16 @@ func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
 		arrayLength,
 		"Dijkstra governance action",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGovAction.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	if _, err := cbor.Decode(cborData, tmpAction); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraGovAction.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if action, ok := tmpAction.(*common.HardForkInitiationGovAction); ok {
 		if action.ProtocolVersion.Major > common.ProtocolVersionDijkstra+1 {
@@ -206,18 +230,27 @@ func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 ) error {
 	cborData, err := definiteLengthForm(wireCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraParameterChangeGovAction.UnmarshalCBOR: definite length form: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCBORArrayLength(
 		cborData,
 		4,
 		"parameter change governance action",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraParameterChangeGovAction.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	fields := make([]cbor.RawMessage, 4)
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraParameterChangeGovAction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields[1]) == 1 && fields[1][0] == 0xf7 {
 		return errors.New(
@@ -231,12 +264,18 @@ func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 		common.Blake2b224Size,
 		"parameter change policy hash",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraParameterChangeGovAction.UnmarshalCBOR: common validate null or fixed length byte string cbor: %w",
+			err,
+		)
 	}
 	type tDijkstraParameterChangeGovAction DijkstraParameterChangeGovAction
 	var decoded tDijkstraParameterChangeGovAction
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraParameterChangeGovAction.UnmarshalCBOR: decode tDijkstraParameterChangeGovAction: %w",
+			err,
+		)
 	}
 	*a = DijkstraParameterChangeGovAction(decoded)
 	return nil

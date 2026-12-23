@@ -31,6 +31,10 @@ const (
 	CborTagSet      = 258
 	CborTagMap      = 259
 
+	// CborTagSelfDescribe is the self-describe wrapper, which carries no
+	// meaning of its own
+	CborTagSelfDescribe = 55799
+
 	// Tag ranges for "alternatives"
 	// https://www.ietf.org/archive/id/draft-bormann-cbor-notable-tags-07.html#name-enumerated-alternative-data
 	CborTagAlternative1Min = 121
@@ -121,7 +125,7 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	if indefinite {
 		var err error
 		if count, err = ListLength(content); err != nil {
-			return err
+			return fmt.Errorf("Rat.UnmarshalCBOR: list length: %w", err)
 		}
 	}
 	if count >= 0 && count != 2 {
@@ -134,32 +138,79 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	// an integer or a bignum and rejects anything else from its header.
 	// Decoding them as any would build an item that is an array before its
 	// type is checked.
-	tmpRat := []RawMessage{}
+	var tmpRat [2]RawMessage
 	if _, err := Decode(content, &tmpRat); err != nil {
-		return err
-	}
-	if len(tmpRat) != 2 {
-		return fmt.Errorf(
-			"invalid cbor.Rat: expected exactly 2 elements [numerator, denominator], got %d elements",
-			len(tmpRat),
-		)
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode CBOR array: %w", err)
 	}
 	tmpNum, err := decodeRatInt(tmpRat[0], "numerator")
 	if err != nil {
-		return err
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode rat int: %w", err)
 	}
 	tmpDenom, err := decodeRatInt(tmpRat[1], "denominator")
 	if err != nil {
-		return err
+		return fmt.Errorf("Rat.UnmarshalCBOR: decode rat int: %w", err)
 	}
 	// Check for zero denominator
 	if tmpDenom.Sign() == 0 {
 		return errors.New("invalid cbor.Rat: denominator cannot be zero")
 	}
-	// Create new big.Rat with num/denom set to big.Int values above
+	reducedNum, reducedDenom, err := reduceRatComponents(tmpNum, tmpDenom)
+	if err != nil {
+		return err
+	}
+	// The components are coprime, so SetFrac has no reduction left to do.
 	r.Rat = new(big.Rat)
-	r.SetFrac(tmpNum, tmpDenom)
+	r.SetFrac(reducedNum, reducedDenom)
 	return nil
+}
+
+// maxRatReducedBits is the widest numerator or denominator a rational may
+// have once reduced. It leaves wide room over the exact ratio of any float64,
+// whose denominator needs at most 1074 bits, and over the 64-bit quantities
+// Cardano rationals are built from.
+const maxRatReducedBits = 4096
+
+// maxRatEuclidSteps bounds the Euclidean algorithm run on untrusted
+// components. Euclid on (g*p, g*q) takes the steps it takes on (p, q), and k
+// steps imply min(p, q) >= F(k+1), so a reduced form of at most
+// maxRatReducedBits bits needs fewer than 5903 of them.
+const maxRatEuclidSteps = 5904
+
+// reduceRatComponents returns n/d in lowest terms. The components are
+// untrusted and unbounded, and big.Rat.SetFrac reduces them with a cost that
+// grows faster than their size. Here the Euclidean algorithm is step limited
+// and every division has a quotient of at most maxRatReducedBits bits, so the
+// cost stays linear in the operand length. A rational whose reduced form is
+// wider than maxRatReducedBits is rejected.
+func reduceRatComponents(n, d *big.Int) (*big.Int, *big.Int, error) {
+	errTooWide := fmt.Errorf(
+		"invalid cbor.Rat: reduced numerator or denominator exceeds %d bits",
+		maxRatReducedBits,
+	)
+	if n.Sign() == 0 {
+		return new(big.Int), big.NewInt(1), nil
+	}
+	a := new(big.Int).Abs(n)
+	b := new(big.Int).Abs(d)
+	rem := new(big.Int)
+	for steps := 0; b.Sign() != 0; steps++ {
+		// A quotient of maxRatReducedBits bits or more puts a reduced
+		// component past the limit, and a wide quotient makes the division
+		// superlinear.
+		if steps == maxRatEuclidSteps ||
+			a.BitLen() > b.BitLen()+maxRatReducedBits {
+			return nil, nil, errTooWide
+		}
+		rem.Rem(a, b)
+		a, b, rem = b, rem, a
+	}
+	// a is now the greatest common divisor.
+	num := new(big.Int).Quo(n, a)
+	den := new(big.Int).Quo(d, a)
+	if num.BitLen() > maxRatReducedBits || den.BitLen() > maxRatReducedBits {
+		return nil, nil, errTooWide
+	}
+	return num, den, nil
 }
 
 // decodeRatInt decodes one item of a rational, which must be an integer or
@@ -304,7 +355,7 @@ func (t *SetType[T]) UnmarshalCBOR(data []byte) error {
 	}
 	var tmpData []T
 	if _, err := Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("SetType.UnmarshalCBOR: decode CBOR array: %w", err)
 	}
 	t.items = tmpData
 	return nil
@@ -325,7 +376,10 @@ func (t *SetType[T]) MarshalCBOR() ([]byte, error) {
 	if len(tmpItems) > 23 {
 		encodedItems, err := Encode(IndefLengthList(tmpItems))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"SetType.MarshalCBOR: encode IndefLengthList: %w",
+				err,
+			)
 		}
 		if !t.useTag {
 			return encodedItems, nil
@@ -376,13 +430,32 @@ func CheckForDuplicateCBORMembers[T any](items []T) error {
 	for _, item := range items {
 		encoded, err := Encode(item)
 		if err != nil {
-			return err
+			return fmt.Errorf("CheckForDuplicateCBORMembers: encode: %w", err)
 		}
 		key := string(encoded)
 		if _, exists := seen[key]; exists {
 			return errors.New("duplicate member in set")
 		}
 		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+// CheckForDuplicateComparableSetMembers checks a decoded set whose members
+// have distinct canonical CBOR encodings exactly when their Go values differ.
+// It reads the set without copying its items or re-encoding each member.
+func CheckForDuplicateComparableSetMembers[T comparable](
+	set *SetType[T],
+) error {
+	if len(set.items) < 2 {
+		return nil
+	}
+	seen := make(map[T]struct{}, len(set.items))
+	for _, item := range set.items {
+		if _, exists := seen[item]; exists {
+			return errors.New("duplicate member in set")
+		}
+		seen[item] = struct{}{}
 	}
 	return nil
 }

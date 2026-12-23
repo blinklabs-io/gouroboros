@@ -125,7 +125,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		c.stopErr = stopping.SendDone(ctx, c.Protocol, NewMsgDone())
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return c.stopErr
 }
@@ -162,7 +162,7 @@ func (c *Client) RequestNext(count uint64) ([]Vote, error) {
 		return nil, errors.New("vote sync loop is already running")
 	}
 	if err := c.sendRequestNext(count); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.RequestNext: send request next: %w", err)
 	}
 	votes := make([]Vote, 0, count)
 	for range count {
@@ -196,7 +196,7 @@ func (c *Client) Sync() error {
 			NewMsgVotesRequestNext(c.config.RequestNextCount),
 		); err != nil {
 			c.sendMutex.Unlock()
-			return err
+			return fmt.Errorf("Client.Sync: send message: %w", err)
 		}
 	}
 	c.sendMutex.Unlock()

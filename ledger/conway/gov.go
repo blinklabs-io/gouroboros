@@ -36,11 +36,17 @@ func (vp *ConwayVotingProcedure) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"Conway voting procedure",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayVotingProcedure.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var decoded common.VotingProcedure
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayVotingProcedure.UnmarshalCBOR: decode common.VotingProcedure: %w",
+			err,
+		)
 	}
 	*vp = ConwayVotingProcedure(decoded)
 	return nil
@@ -65,15 +71,24 @@ func (p *ConwayProposalProcedure) UnmarshalCBOR(cborData []byte) error {
 		4,
 		"Conway proposal procedure",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProposalProcedure.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	type tConwayProposalProcedure ConwayProposalProcedure
 	var tmp tConwayProposalProcedure
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProposalProcedure.UnmarshalCBOR: decode tConwayProposalProcedure: %w",
+			err,
+		)
 	}
 	if err := common.CheckAccountAddress(tmp.PPRewardAccount); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProposalProcedure.UnmarshalCBOR: common check account address: %w",
+			err,
+		)
 	}
 	*p = ConwayProposalProcedure(tmp)
 	return nil
@@ -130,7 +145,10 @@ func (g *ConwayGovAction) UnmarshalCBOR(data []byte) error {
 	// Determine action type
 	actionType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayGovAction.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if actionType < 0 {
 		return fmt.Errorf("invalid governance action type: %d", actionType)
@@ -174,11 +192,17 @@ func (g *ConwayGovAction) UnmarshalCBOR(data []byte) error {
 		arrayLength,
 		"Conway governance action",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayGovAction.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	fields := make([]cbor.RawMessage, arrayLength)
 	if _, err := cbor.Decode(data, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayGovAction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	for _, fieldIndex := range optionalFieldIndexes {
 		if len(fields[fieldIndex]) == 1 && fields[fieldIndex][0] == 0xf7 {
@@ -190,7 +214,7 @@ func (g *ConwayGovAction) UnmarshalCBOR(data []byte) error {
 	}
 	// Decode action
 	if _, err := cbor.Decode(data, tmpAction); err != nil {
-		return err
+		return fmt.Errorf("ConwayGovAction.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	if hardFork, ok := tmpAction.(*common.HardForkInitiationGovAction); ok &&
 		hardFork.ProtocolVersion.Major > 12 {
@@ -211,11 +235,17 @@ func (a *ConwayParameterChangeGovAction) UnmarshalCBOR(cborData []byte) error {
 		4,
 		"parameter change governance action",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayParameterChangeGovAction.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	fields := make([]cbor.RawMessage, 4)
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayParameterChangeGovAction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields[1]) == 1 && fields[1][0] == 0xf7 {
 		return errors.New(
@@ -227,12 +257,18 @@ func (a *ConwayParameterChangeGovAction) UnmarshalCBOR(cborData []byte) error {
 		common.Blake2b224Size,
 		"parameter change policy hash",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayParameterChangeGovAction.UnmarshalCBOR: common validate null or fixed length byte string cbor: %w",
+			err,
+		)
 	}
 	type tConwayParameterChangeGovAction ConwayParameterChangeGovAction
 	var decoded tConwayParameterChangeGovAction
 	if _, err := cbor.Decode(cborData, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayParameterChangeGovAction.UnmarshalCBOR: decode tConwayParameterChangeGovAction: %w",
+			err,
+		)
 	}
 	*a = ConwayParameterChangeGovAction(decoded)
 	return nil
@@ -349,7 +385,10 @@ func NewConwayParameterChangeGovAction(
 func NewConwayGovAction(action common.GovAction) (ConwayGovAction, error) {
 	actionType, err := conwayGovActionType(action)
 	if err != nil {
-		return ConwayGovAction{}, err
+		return ConwayGovAction{}, fmt.Errorf(
+			"NewConwayGovAction: conway gov action type: %w",
+			err,
+		)
 	}
 	return ConwayGovAction{
 		Type:   actionType,
@@ -406,7 +445,10 @@ func NewConwayProposalProcedure(
 ) (*ConwayProposalProcedure, error) {
 	govAction, err := NewConwayGovAction(action)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewConwayProposalProcedure: new conway gov action: %w",
+			err,
+		)
 	}
 	return &ConwayProposalProcedure{
 		PPDeposit:       deposit,

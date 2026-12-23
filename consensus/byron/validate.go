@@ -221,7 +221,10 @@ func (v *HeaderValidator) validatePBFTActiveDelegate(
 	}
 	signatureType, err := extractUint64(input.BlockSig[0])
 	if err != nil {
-		return common.Blake2b224{}, err
+		return common.Blake2b224{}, fmt.Errorf(
+			"HeaderValidator.validatePBFTActiveDelegate: extract uint64: %w",
+			err,
+		)
 	}
 	if signatureType != byronSigTypeHeavy {
 		return common.Blake2b224{}, fmt.Errorf(
@@ -254,7 +257,10 @@ func (v *HeaderValidator) validatePBFTActiveDelegate(
 	}
 	delegateHash, err := PBFTVerificationKeyHash(delegateKey)
 	if err != nil {
-		return common.Blake2b224{}, err
+		return common.Blake2b224{}, fmt.Errorf(
+			"HeaderValidator.validatePBFTActiveDelegate: pbft verification key hash: %w",
+			err,
+		)
 	}
 	return resolveActivePBFTIssuer(v.config.GenesisDelegations, delegateHash)
 }
@@ -611,7 +617,10 @@ func (v *HeaderValidator) validateProxySignature(
 		indexCbor,
 		headerEpoch,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"HeaderValidator.validateProxySignature: validate proxy cert index: %w",
+			err,
+		)
 	}
 
 	issuerVK, ok := cert[1].([]byte)
@@ -1022,7 +1031,10 @@ func (v *HeaderValidator) buildToSignWithEpoch(
 func canonicalByronExtraHeader(raw cbor.RawMessage) ([]byte, error) {
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(raw, &fields); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"canonicalByronExtraHeader: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 4 {
 		return nil, fmt.Errorf(
@@ -1150,7 +1162,10 @@ func (v *HeaderValidator) validateGenesisDelegate(
 
 	keyBytes, err := genesisIssuerVerificationKey(input)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"HeaderValidator.validateGenesisDelegate: genesis issuer verification key: %w",
+			err,
+		)
 	}
 	keyHash, err := PBFTVerificationKeyHash(keyBytes)
 	if err != nil {
@@ -1416,7 +1431,7 @@ func ValidateBodyHash(block *byron.ByronMainBlock) error {
 
 	// Validate transaction proof
 	if err := validateTxProof(headerBodyProof.TxProof, block.Body.TxPayload); err != nil {
-		return err
+		return fmt.Errorf("ValidateBodyHash: validate tx proof: %w", err)
 	}
 
 	// Validate delegation proof (dlgProof is blake2b-256 hash of the dlgPayload CBOR)
@@ -1424,12 +1439,15 @@ func ValidateBodyHash(block *byron.ByronMainBlock) error {
 	dlgCbor := block.Body.DlgPayloadCbor()
 	if dlgCbor != nil {
 		if err := validateDlgProofRaw(headerBodyProof.DlgProof, dlgCbor); err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateBodyHash: validate dlg proof raw: %w",
+				err,
+			)
 		}
 	} else {
 		// Fallback to re-encoding if raw CBOR not available
 		if err := validateDlgProof(headerBodyProof.DlgProof, block.Body.DlgPayload); err != nil {
-			return err
+			return fmt.Errorf("ValidateBodyHash: validate dlg proof: %w", err)
 		}
 	}
 
@@ -1437,12 +1455,15 @@ func ValidateBodyHash(block *byron.ByronMainBlock) error {
 	updCbor := block.Body.UpdPayloadCbor()
 	if updCbor != nil {
 		if err := validateUpdProofRaw(headerBodyProof.UpdProof, updCbor); err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateBodyHash: validate upd proof raw: %w",
+				err,
+			)
 		}
 	} else {
 		// Fallback to re-encoding if raw CBOR not available
 		if err := validateUpdProof(headerBodyProof.UpdProof, &block.Body.UpdPayload); err != nil {
-			return err
+			return fmt.Errorf("ValidateBodyHash: validate upd proof: %w", err)
 		}
 	}
 
@@ -1713,7 +1734,10 @@ func validateTxProof(
 
 	// Validate witness hash (despite the field name, this is a hash not a merkle root)
 	if err := validateWitnessMerkleRoot(txProof.TxWitnessMerkleRoot, txPayload); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateTxProof: validate witness merkle root: %w",
+			err,
+		)
 	}
 
 	return nil

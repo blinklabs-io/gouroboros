@@ -2302,3 +2302,51 @@ func TestUtxoValidateBadInputsUtxoCollateral(t *testing.T) {
 	require.ErrorAs(t, err, &badErr)
 	require.Equal(t, []common.TransactionInput{missing}, badErr.Inputs)
 }
+
+func TestAlonzoScriptWitnessesDuplicateCertificates(t *testing.T) {
+	t.Parallel()
+
+	v1 := common.PlutusV1Script{0x01, 0x02, 0x03}
+	cert := common.CertificateWrapper{
+		Type: 2,
+		Certificate: &common.StakeDelegationCertificate{
+			StakeCredential: &common.Credential{
+				CredType:   common.CredentialTypeScriptHash,
+				Credential: common.Blake2b224(v1.Hash()),
+			},
+		},
+	}
+	ls := mockledger.NewLedgerStateBuilder().Build()
+	newTx := func(indexes ...uint32) *alonzo.AlonzoTransaction {
+		redeemers := make([]alonzo.AlonzoRedeemer, 0, len(indexes))
+		for _, index := range indexes {
+			redeemers = append(redeemers, alonzo.AlonzoRedeemer{
+				Tag:     common.RedeemerTagCert,
+				Index:   index,
+				ExUnits: common.ExUnits{Steps: 1, Memory: 1},
+			})
+		}
+		return &alonzo.AlonzoTransaction{
+			Body: alonzo.AlonzoTransactionBody{
+				TxCertificates: []common.CertificateWrapper{cert, cert},
+			},
+			WitnessSet: alonzo.AlonzoTransactionWitnessSet{
+				WsPlutusV1Scripts: []common.PlutusV1Script{v1},
+				WsRedeemers: alonzo.AlonzoRedeemers{
+					Redeemers: redeemers,
+				},
+			},
+			TxIsValid: true,
+		}
+	}
+
+	require.NoError(t, common.ValidateScriptWitnesses(newTx(0), ls))
+
+	var extraErr common.ExtraneousRedeemerError
+	require.ErrorAs(
+		t,
+		common.ValidateExactExtraneousRedeemers(newTx(0, 1), ls),
+		&extraErr,
+	)
+	require.Equal(t, uint32(1), extraErr.RedeemerKey.Index)
+}

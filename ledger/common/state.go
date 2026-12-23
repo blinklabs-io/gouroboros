@@ -22,6 +22,7 @@ package common
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"time"
 
@@ -71,7 +72,10 @@ func StakeCredentialDepositOrDefault(
 	}
 	deposit, err := depositState.StakeCredentialDeposit(cred)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"StakeCredentialDepositOrDefault: stake credential deposit: %w",
+			err,
+		)
 	}
 	if deposit == nil {
 		return fallback, nil
@@ -181,6 +185,15 @@ type RewardState interface {
 	// Callers needing to distinguish "unregistered" from "registered with zero balance"
 	// should check for nil before examining the value.
 	RewardAccountBalance(Credential) (*uint64, error)
+}
+
+// RewardParametersState is an optional capability of a LedgerState that
+// supplies the reward parameters in force for an epoch's reward calculation,
+// including the protocol version that selects the reward rules.
+// RewardService requires it: it refuses to calculate rewards with assumed
+// parameters.
+type RewardParametersState interface {
+	GetRewardParameters(epoch uint64) (RewardParameters, error)
 }
 
 // LedgerState defines the interface for querying the ledger

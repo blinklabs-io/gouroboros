@@ -909,9 +909,6 @@ func UtxoValidateValueNotConservedUtxo(
 			assetName []byte,
 			amount common.MultiAssetTypeMint,
 		) bool {
-			if policy == (common.Blake2b224{}) && len(assetName) == 0 {
-				return true
-			}
 			if amount == nil {
 				return true
 			}

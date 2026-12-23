@@ -140,7 +140,7 @@ func (s *Server) handleSubmitTx(msg protocol.Message) error {
 	if err == nil {
 		newMsg := NewMsgAcceptTx()
 		if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-			return err
+			return fmt.Errorf("Server.handleSubmitTx: send message: %w", err)
 		}
 	} else {
 		errCbor, encErr := encodeRejectReason(err)
@@ -149,7 +149,7 @@ func (s *Server) handleSubmitTx(msg protocol.Message) error {
 		}
 		newMsg := NewMsgRejectTx(errCbor)
 		if err := s.ProtocolInstance().SendMessage(newMsg); err != nil {
-			return err
+			return fmt.Errorf("Server.handleSubmitTx: send message: %w", err)
 		}
 	}
 	return nil

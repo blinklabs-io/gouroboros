@@ -209,7 +209,10 @@ func ConsumedReferenceScriptSizePerBlock(
 		}
 		txSize, err := sizeTx(tx, txState)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"ConsumedReferenceScriptSizePerBlock: size tx: %w",
+				err,
+			)
 		}
 		if total > math.MaxUint64-txSize {
 			return 0, errors.New(

@@ -1050,7 +1050,10 @@ func (p *Protocol) SendMessageContextAndWait(
 		deliveryChan,
 		nil,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"Protocol.SendMessageContextAndWait: enqueue message: %w",
+			err,
+		)
 	}
 	return p.waitForMessageDeliveryContext(ctx, deliveryChan)
 }
@@ -1128,7 +1131,7 @@ func (p *Protocol) enqueueMessage(
 		var err error
 		data, err = cbor.Encode(msg)
 		if err != nil {
-			return err
+			return fmt.Errorf("Protocol.enqueueMessage: cbor encode: %w", err)
 		}
 	}
 	msgLen := len(data)

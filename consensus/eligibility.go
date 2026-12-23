@@ -137,10 +137,16 @@ func newLeaderEligibility(
 	mode ConsensusMode,
 ) (*LeaderEligibility, error) {
 	if err := validateConsensusMode(mode); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newLeaderEligibility: validate consensus mode: %w",
+			err,
+		)
 	}
 	if err := validateActiveSlotCoefficient(activeSlotCoeff); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newLeaderEligibility: validate active slot coefficient: %w",
+			err,
+		)
 	}
 	if totalStake == 0 {
 		return nil, errors.New("total stake cannot be zero")
@@ -160,7 +166,10 @@ func newLeaderEligibility(
 	}
 	state, err := prepareLeaderEligibility(key)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"newLeaderEligibility: prepare leader eligibility: %w",
+			err,
+		)
 	}
 	cache.put(key, state)
 	return &LeaderEligibility{state: state}, nil
@@ -180,7 +189,10 @@ func prepareLeaderEligibility(
 	numerator.SetUint64(key.poolStake)
 	denominator.SetUint64(key.totalStake)
 	if err := e34FromRatio(&state.sigma, &numerator, &denominator); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"prepareLeaderEligibility: e34 from ratio: %w",
+			err,
+		)
 	}
 	if key.numerator == key.denominator {
 		state.unconditional = true
@@ -189,11 +201,14 @@ func prepareLeaderEligibility(
 	numerator.SetUint64(key.numerator)
 	denominator.SetUint64(key.denominator)
 	if err := e34FromRatio(&f, &numerator, &denominator); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"prepareLeaderEligibility: e34 from ratio: %w",
+			err,
+		)
 	}
 	oneMinusF.Sub(e34Scale, &f)
 	if err := e34Ln(&state.c, &oneMinusF); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("prepareLeaderEligibility: e34 ln: %w", err)
 	}
 	// Negating before the floor multiplication changes raw boundary decisions.
 	e34Mul(&state.x, &state.sigma, &state.c)
@@ -225,7 +240,10 @@ func (e *LeaderEligibility) initialized() error {
 // comparator's BELOW result elects; exhausting 1000 iterations returns false.
 func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 	if err := e.initialized(); err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"LeaderEligibility.CheckCertifiedNatural: initialized: %w",
+			err,
+		)
 	}
 	if v == nil {
 		return false, errors.New("certified natural is nil")
@@ -251,7 +269,10 @@ func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 	}
 	classification, _, _, err := e34Compare(&q, &e.state.x)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"LeaderEligibility.CheckCertifiedNatural: e34 compare: %w",
+			err,
+		)
 	}
 	return classification == e34Below, nil
 }
@@ -261,7 +282,10 @@ func (e *LeaderEligibility) CheckCertifiedNatural(v *big.Int) (bool, error) {
 // BLAKE2b-256("L" || output). This method does not verify a VRF proof.
 func (e *LeaderEligibility) CheckVRFOutput(output []byte) (bool, error) {
 	if err := e.initialized(); err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"LeaderEligibility.CheckVRFOutput: initialized: %w",
+			err,
+		)
 	}
 	if len(output) != 64 {
 		return false, fmt.Errorf(

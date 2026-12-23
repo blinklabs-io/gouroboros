@@ -16,6 +16,7 @@ package shelley
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 
@@ -188,12 +189,18 @@ func (u *ShelleyProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		common.ProtocolParameterUpdateEraShelley,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyProtocolParameterUpdate.UnmarshalCBOR: common validate protocol parameter update domains: %w",
+			err,
+		)
 	}
 	type tShelleyProtocolParameterUpdate ShelleyProtocolParameterUpdate
 	var tmp tShelleyProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyProtocolParameterUpdate.UnmarshalCBOR: decode tShelleyProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	*u = ShelleyProtocolParameterUpdate(tmp)
 	u.SetCbor(cborData)

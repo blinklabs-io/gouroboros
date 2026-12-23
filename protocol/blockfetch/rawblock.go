@@ -39,6 +39,10 @@ import (
 // for: the consumer that asked for raw blocks is the one equipped to decode
 // and validate that layout.
 //
+// A decode that fails only because a value exceeded a CDDL bound (a
+// transaction count, a signer bitfield) read the whole layout, so it counts
+// as representable and keeps its rejection.
+//
 // Asking the decoder beats matching on error types, which every era would
 // have to keep in sync: the body-hash checks return a typed
 // common.ValidationError but the nil-header checks beside them return a plain
@@ -56,7 +60,8 @@ func blockLayoutRepresentable(blockType uint, raw []byte) bool {
 			SkipHeaderValidation:   true,
 		},
 	)
-	return err == nil
+	// A bound violation was read in full: the verdict stands.
+	return err == nil || errors.Is(err, lcommon.ErrDecodeBoundExceeded)
 }
 
 // blockHeaderBodyMinFields is the number of leading block-header-body fields
@@ -124,18 +129,27 @@ func rawBlockHeaderInfoFromCbor(
 ) (rawBlockHeaderInfo, error) {
 	blockDecoder, blockFields, err := rawArrayDecoder(data, "raw block")
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: raw array decoder: %w",
+			err,
+		)
 	}
 	if blockFields == 0 {
 		return rawBlockHeaderInfo{}, errors.New("raw block has no header")
 	}
 	headerCbor, err := nextRawArrayItem(blockDecoder, "raw block header")
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+			err,
+		)
 	}
 	for i := 1; i < blockFields; i++ {
 		if _, err := nextRawArrayItem(blockDecoder, "raw block field"); err != nil {
-			return rawBlockHeaderInfo{}, err
+			return rawBlockHeaderInfo{}, fmt.Errorf(
+				"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+				err,
+			)
 		}
 	}
 	if !blockDecoder.EOF() {
@@ -146,7 +160,10 @@ func rawBlockHeaderInfoFromCbor(
 		"raw block header",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: raw array decoder: %w",
+			err,
+		)
 	}
 	if headerFields == 0 {
 		return rawBlockHeaderInfo{}, errors.New(
@@ -168,14 +185,20 @@ func rawBlockHeaderInfoFromCbor(
 	}
 	bodyCbor, err := nextRawArrayItem(headerDecoder, "raw block header body")
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+			err,
+		)
 	}
 	bodyDecoder, bodyFields, err := rawArrayDecoder(
 		bodyCbor,
 		"raw block header body",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: raw array decoder: %w",
+			err,
+		)
 	}
 	if bodyFields < blockHeaderBodyMinFields {
 		return rawBlockHeaderInfo{}, fmt.Errorf(
@@ -185,7 +208,10 @@ func rawBlockHeaderInfoFromCbor(
 		)
 	}
 	if _, err := nextRawArrayItem(bodyDecoder, "raw block number"); err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+			err,
+		)
 	}
 	var slot uint64
 	if _, _, err := bodyDecoder.Decode(&slot); err != nil {
@@ -199,11 +225,17 @@ func rawBlockHeaderInfoFromCbor(
 		"raw block previous hash",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+			err,
+		)
 	}
 	prevHash, err := decodeRawPrevHash(prevHashCbor)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawBlockHeaderInfoFromCbor: decode raw prev hash: %w",
+			err,
+		)
 	}
 	blockHash := lcommon.Blake2b256Hash(headerCbor)
 	if bodyFields == dijkstraBlockHeaderBodyFields {
@@ -212,7 +244,10 @@ func rawBlockHeaderInfoFromCbor(
 			"raw block header signature",
 		)
 		if err != nil {
-			return rawBlockHeaderInfo{}, err
+			return rawBlockHeaderInfo{}, fmt.Errorf(
+				"rawBlockHeaderInfoFromCbor: next raw array item: %w",
+				err,
+			)
 		}
 		var signature []byte
 		if _, err := cbor.Decode(signatureCbor, &signature); err != nil {
@@ -241,14 +276,20 @@ func rawByronBlockHeaderInfo(
 		slotsPerEpoch = ledgerbyron.ByronSlotsPerEpoch
 	}
 	if _, err := nextRawArrayItem(headerDecoder, "raw Byron protocol magic"); err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawByronBlockHeaderInfo: next raw array item: %w",
+			err,
+		)
 	}
 	prevHashCbor, err := nextRawArrayItem(
 		headerDecoder,
 		"raw Byron previous hash",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawByronBlockHeaderInfo: next raw array item: %w",
+			err,
+		)
 	}
 	var prevHash lcommon.Blake2b256
 	if _, err := cbor.Decode(prevHashCbor, &prevHash); err != nil {
@@ -258,21 +299,30 @@ func rawByronBlockHeaderInfo(
 		)
 	}
 	if _, err := nextRawArrayItem(headerDecoder, "raw Byron body proof"); err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawByronBlockHeaderInfo: next raw array item: %w",
+			err,
+		)
 	}
 	consensusCbor, err := nextRawArrayItem(
 		headerDecoder,
 		"raw Byron consensus data",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawByronBlockHeaderInfo: next raw array item: %w",
+			err,
+		)
 	}
 	consensusDecoder, consensusFields, err := rawArrayDecoder(
 		consensusCbor,
 		"raw Byron consensus data",
 	)
 	if err != nil {
-		return rawBlockHeaderInfo{}, err
+		return rawBlockHeaderInfo{}, fmt.Errorf(
+			"rawByronBlockHeaderInfo: raw array decoder: %w",
+			err,
+		)
 	}
 	var blockType uint
 	var epoch uint64
@@ -293,14 +343,20 @@ func rawByronBlockHeaderInfo(
 			"raw Byron slot ID",
 		)
 		if err != nil {
-			return rawBlockHeaderInfo{}, err
+			return rawBlockHeaderInfo{}, fmt.Errorf(
+				"rawByronBlockHeaderInfo: next raw array item: %w",
+				err,
+			)
 		}
 		slotIdDecoder, slotIdFields, err := rawArrayDecoder(
 			slotIdCbor,
 			"raw Byron slot ID",
 		)
 		if err != nil {
-			return rawBlockHeaderInfo{}, err
+			return rawBlockHeaderInfo{}, fmt.Errorf(
+				"rawByronBlockHeaderInfo: raw array decoder: %w",
+				err,
+			)
 		}
 		if slotIdFields != 2 {
 			return rawBlockHeaderInfo{}, fmt.Errorf(

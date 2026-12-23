@@ -458,18 +458,53 @@ func leiosEndorserBlockWire(count int) []byte {
 
 func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 	t.Parallel()
+	// Most 35-byte references that fit the 600000-byte ceiling.
+	const maxByBytes = 17142
 	block, err := NewLeiosEndorserBlockFromCbor(
-		leiosEndorserBlockWire(LeiosMaxTxsPerEndorserBlock),
+		leiosEndorserBlockWire(maxByBytes),
 	)
 	require.NoError(t, err)
-	require.Len(t, block.TransactionReferences, LeiosMaxTxsPerEndorserBlock)
+	require.Len(t, block.TransactionReferences, maxByBytes)
 
 	_, err = NewLeiosEndorserBlockFromCbor(
-		leiosEndorserBlockWire(LeiosMaxTxsPerEndorserBlock + 1),
+		leiosEndorserBlockWire(maxByBytes + 1),
 	)
 	require.ErrorContains(t, err, "exceeds 600000")
 
-	refs := make([]LeiosTransactionReference, LeiosMaxTxsPerEndorserBlock+1)
+	// A locally built block must obey the same byte ceiling the decoder
+	// enforces, so it never encodes to bytes the decoder refuses.
+	refs := leiosTestReferences(maxByBytes)
+	local := LeiosEndorserBlock{TransactionReferences: refs}
+	require.NoError(t, local.Validate())
+	encoded, err := local.MarshalCBOR()
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded), pcommon.MaxLeiosEndorserBlockSize)
+	decoded, err := NewLeiosEndorserBlockFromCbor(encoded)
+	require.NoError(t, err)
+	require.Equal(t, refs, decoded.TransactionReferences)
+	require.Equal(t, local.Hash(), decoded.Hash())
+
+	over := LeiosEndorserBlock{
+		TransactionReferences: leiosTestReferences(maxByBytes + 1),
+	}
+	require.ErrorContains(t, over.Validate(), "exceeds 600000")
+	_, err = over.MarshalCBOR()
+	require.ErrorContains(t, err, "exceeds 600000")
+	require.Equal(t, Blake2b256{}, over.Hash())
+
+	// The count bound applies on its own once the size check is passed over.
+	tooMany := LeiosEndorserBlock{
+		TransactionReferences: append(
+			leiosTestReferences(maxByBytes+1),
+			make([]LeiosTransactionReference, 65536-maxByBytes-1)...,
+		),
+	}
+	_, err = tooMany.MarshalCBOR()
+	require.ErrorContains(t, err, "not in [1, 65535]")
+}
+
+func leiosTestReferences(count int) []LeiosTransactionReference {
+	refs := make([]LeiosTransactionReference, count)
 	for i := range refs {
 		hash := make([]byte, Blake2b256Size)
 		binary.BigEndian.PutUint32(hash[len(hash)-4:], uint32(i)) // #nosec G115
@@ -478,6 +513,51 @@ func TestLeiosEndorserBlockReferenceCountBounds(t *testing.T) {
 			TransactionSize: 1,
 		}
 	}
-	_, err = LeiosEndorserBlock{TransactionReferences: refs}.MarshalCBOR()
-	require.ErrorContains(t, err, "not in [1, 17142]")
+	return refs
+}
+
+// leiosIndefiniteWireWithWideSizes builds an indefinite-length endorser block
+// of count 35-byte references whose first wide references carry a four-byte
+// size argument. The canonical encoding is a definite map head (three bytes
+// here) and wide sizes in their shortest form, so it differs in length from
+// the received bytes.
+func leiosIndefiniteWireWithWideSizes(count, wide int, pad bool) []byte {
+	wire := []byte{cborIndefiniteMapHead}
+	for i, ref := range leiosTestReferences(count) {
+		wire = append(wire, 0x58, 0x20)
+		wire = append(wire, ref.TransactionHash.Bytes()...)
+		switch {
+		case i < wide:
+			wire = append(wire, 0x1a, 0, 0x01, 0x11, 0x70) // 70000
+		case pad && i == count-1:
+			wire = append(wire, 0x18, 0x01) // non-shortest head
+		default:
+			wire = append(wire, 0x01)
+		}
+	}
+	return append(wire, cborBreakByte)
+}
+
+// The ceiling bounds the bytes received, not their canonical re-encoding: an
+// indefinite map head is shorter than the canonical one, so a received block
+// at exactly the ceiling must stay accepted by decode and Validate.
+func TestLeiosEndorserBlockBoundsReceivedBytesNotCanonical(t *testing.T) {
+	t.Parallel()
+	const count = 17142
+	wire := leiosIndefiniteWireWithWideSizes(count, 7, false)
+	require.Len(t, wire, pcommon.MaxLeiosEndorserBlockSize)
+
+	block, err := NewLeiosEndorserBlockFromCbor(wire)
+	require.NoError(t, err)
+	require.Len(t, block.TransactionReferences, count)
+	require.NoError(t, block.Validate())
+	// Without received bytes the same references encode canonically to one
+	// byte over the ceiling.
+	local := LeiosEndorserBlock{TransactionReferences: block.TransactionReferences}
+	require.ErrorContains(t, local.Validate(), "exceeds 600000")
+
+	over := leiosIndefiniteWireWithWideSizes(count, 7, true)
+	require.Len(t, over, pcommon.MaxLeiosEndorserBlockSize+1)
+	_, err = NewLeiosEndorserBlockFromCbor(over)
+	require.ErrorContains(t, err, "exceeds 600000")
 }

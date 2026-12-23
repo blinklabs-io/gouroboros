@@ -390,6 +390,12 @@ time. PPUP validation needs both this capability and
 `common.ClassicProtocolParameterUpdateWindowState`; MIR validation needs only
 `GenesisDelegationState`.
 
+Adapters used with `common.RewardService` implement
+`common.RewardParametersState`, which returns the reward parameters,
+including the protocol version, in force for an epoch's reward calculation.
+`CalculateEpochRewards` returns an error without updating the ADA pots when
+the adapter does not provide it.
+
 **Transaction** (`ledger/common/tx.go`):
 ```go
 type Transaction interface {

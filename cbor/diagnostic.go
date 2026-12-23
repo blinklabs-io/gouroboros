@@ -113,6 +113,12 @@ func ParseDiagnosticWithLimits(
 	limits DiagnosticParseLimits,
 ) (*DiagnosticNode, error) {
 	node, _, err := parseDiagnosticWithBudget(data, limits, nil)
+	if err != nil {
+		err = fmt.Errorf(
+			"ParseDiagnosticWithLimits: parse diagnostic with budget: %w",
+			err,
+		)
+	}
 	return node, err
 }
 
@@ -123,22 +129,34 @@ func parseDiagnosticWithBudget(
 ) (*DiagnosticNode, *diagnosticBudget, error) {
 	dec, err := NewStreamDecoder(data)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"parseDiagnosticWithBudget: new stream decoder: %w",
+			err,
+		)
 	}
 	if budget == nil {
 		if err := dec.startDiagnostic(limits); err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"parseDiagnosticWithBudget: start diagnostic: %w",
+				err,
+			)
 		}
 	} else {
 		// A tag-24 payload is already owned and charged by the outer tree.
 		if err := budget.process(len(data)); err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"parseDiagnosticWithBudget: process diagnostic budget: %w",
+				err,
+			)
 		}
 		dec.diagnostic = budget
 	}
 	node, err := parseDiagnosticNode(dec, 0)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"parseDiagnosticWithBudget: parse diagnostic node: %w",
+			err,
+		)
 	}
 	if !dec.EOF() {
 		return nil, nil, errors.New("trailing CBOR data after first item")
@@ -196,7 +214,10 @@ func parsePrimitiveDiagnosticNode(
 	var val any
 	_, raw, err := dec.DecodeRaw(&val)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"parsePrimitiveDiagnosticNode: decode raw: %w",
+			err,
+		)
 	}
 	nodeType := DiagTypeSimple
 	switch majorType {
@@ -493,7 +514,10 @@ func parseSpecialDiagnosticNode(
 	var val any
 	_, raw, err := dec.DecodeRaw(&val)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"parseSpecialDiagnosticNode: decode raw: %w",
+			err,
+		)
 	}
 	nodeType := DiagTypeSimple
 	if additional == 25 || additional == 26 || additional == 27 {

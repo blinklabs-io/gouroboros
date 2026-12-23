@@ -39,3 +39,35 @@ func TestDijkstraNetworkLookup(t *testing.T) {
 	_, ok = ouroboros.NetworkByName("unknown-network")
 	require.False(t, ok)
 }
+
+// TestVectorNetworkLookup covers networks that share their Id and magic with
+// Cardano mainnet: the name finds them, and the Id and the magic still find
+// Cardano mainnet.
+func TestVectorNetworkLookup(t *testing.T) {
+	t.Parallel()
+
+	for name, peers := range map[string][]ouroboros.NetworkBootstrapPeer{
+		"vector-mainnet": {
+			{Address: "relay-0.vector.mainnet.apexfusion.org", Port: 5521},
+			{Address: "relay-1.vector.mainnet.apexfusion.org", Port: 5521},
+		},
+		"vector-testnet": {
+			{Address: "relay-0.vector.testnet.apexfusion.org", Port: 5520},
+			{Address: "relay-1.vector.testnet.apexfusion.org", Port: 5520},
+		},
+	} {
+		byName, ok := ouroboros.NetworkByName(name)
+		require.True(t, ok, name)
+		require.Equal(t, uint8(1), byName.Id)
+		require.Equal(t, uint32(764824073), byName.NetworkMagic)
+		require.Equal(t, peers, byName.BootstrapPeers)
+	}
+
+	byMagic, ok := ouroboros.NetworkByNetworkMagic(764824073)
+	require.True(t, ok)
+	require.Equal(t, ouroboros.NetworkCardanoMainnet, byMagic)
+
+	byId, ok := ouroboros.NetworkById(1)
+	require.True(t, ok)
+	require.Equal(t, ouroboros.NetworkCardanoMainnet, byId)
+}

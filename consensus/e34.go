@@ -16,6 +16,7 @@ package consensus
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 )
 
@@ -154,10 +155,10 @@ func e34Ln(dst, v *big.Int) error {
 	}
 	var e, lowerValue, upperValue big.Int
 	if err := e34Exp(&e, e34Scale); err != nil {
-		return err
+		return fmt.Errorf("e34Ln: e34 exp: %w", err)
 	}
 	if err := e34Div(&lowerValue, e34Scale, &e); err != nil {
-		return err
+		return fmt.Errorf("e34Ln: e34 div: %w", err)
 	}
 	upperValue.Set(&e)
 	lower, upper := big.NewInt(-1), big.NewInt(1)
@@ -176,7 +177,7 @@ func e34Ln(dst, v *big.Int) error {
 		mid.Rsh(&distance, 1)
 		mid.Add(lower, &mid)
 		if err := e34Power(&power, &e, &mid); err != nil {
-			return err
+			return fmt.Errorf("e34Ln: e34 power: %w", err)
 		}
 		if v.Cmp(&power) < 0 {
 			upper.Set(&mid)
@@ -185,15 +186,15 @@ func e34Ln(dst, v *big.Int) error {
 		}
 	}
 	if err := e34Power(&power, &e, lower); err != nil {
-		return err
+		return fmt.Errorf("e34Ln: e34 power: %w", err)
 	}
 	var r, fraction big.Int
 	if err := e34Div(&r, v, &power); err != nil {
-		return err
+		return fmt.Errorf("e34Ln: e34 div: %w", err)
 	}
 	r.Sub(&r, e34Scale)
 	if err := e34LnCF(&fraction, &r, 1000); err != nil {
-		return err
+		return fmt.Errorf("e34Ln: e34 ln cf: %w", err)
 	}
 	power.Mul(lower, e34Scale)
 	dst.Add(&power, &fraction)
@@ -226,7 +227,7 @@ func e34LnCF(dst, r *big.Int, budget int) error {
 		e34Mul(&right, &coefficient, &bOlder)
 		b.Add(&left, &right)
 		if err := e34Div(&convergent, &a, &b); err != nil {
-			return err
+			return fmt.Errorf("e34LnCF: e34 div: %w", err)
 		}
 		difference.Sub(&previous, &convergent)
 		difference.Abs(&difference)
@@ -261,13 +262,19 @@ func e34Compare(q, x *big.Int) (e34Comparison, big.Int, int, error) {
 		divisor.Add(&divisor, e34Scale)
 		product.Mul(&errTerm, x)
 		if err := e34FloorQuotient(&nextErr, &product, e34Scale); err != nil {
-			return e34MaxReached, acc, iteration, err
+			return e34MaxReached, acc, iteration, fmt.Errorf(
+				"e34Compare: e34 floor quotient: %w",
+				err,
+			)
 		}
 		product.Mul(&nextErr, e34Scale)
 		if err := e34FloorQuotient(
 			&nextErr, &product, &divisor,
 		); err != nil {
-			return e34MaxReached, acc, iteration, err
+			return e34MaxReached, acc, iteration, fmt.Errorf(
+				"e34Compare: e34 floor quotient: %w",
+				err,
+			)
 		}
 		acc.Add(&acc, &errTerm)
 		errorBound.Mul(&nextErr, big.NewInt(3))
