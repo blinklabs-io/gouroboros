@@ -1367,9 +1367,12 @@ func (c *Client) sendRequestRange(
 		c.shutdownResolvedDone()
 		return req, nil
 	}
-	// A refusal means the protocol is done and Stop is past waiting for it;
-	// the shutdown watcher retires the request.
-	group.Go(func() { c.watchRangeDeadline(req) })
+	// A loop of the protocol instance, so that Stop and Connection.Close
+	// join the deadline callbacks it runs. A refusal means the protocol is
+	// stopping and the shutdown watcher retires the request.
+	req.protocol.RunLoop("range deadline watcher", func() {
+		c.watchRangeDeadline(req)
+	})
 	return req, nil
 }
 
