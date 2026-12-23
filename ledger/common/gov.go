@@ -1440,7 +1440,10 @@ func NewUpdateCommitteeGovAction(
 		Quorum:      quorum,
 	}
 	if err := action.Validate(); err != nil {
-		return nil, fmt.Errorf("NewUpdateCommitteeGovAction: validate: %w", err)
+		return nil, fmt.Errorf(
+			"NewUpdateCommitteeGovAction: validate update committee gov action: %w",
+			err,
+		)
 	}
 	return action, nil
 }

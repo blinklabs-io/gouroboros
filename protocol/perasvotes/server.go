@@ -130,7 +130,7 @@ func (s *Server) handleRequestObjectIDs(msg *MsgRequestObjectIDs) error {
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"Server.handleRequestObjectIDs: object ids func: %w",
+			"Server.handleRequestObjectIDs: run object ids callback: %w",
 			err,
 		)
 	}
@@ -226,7 +226,10 @@ func (s *Server) handleRequestObjects(msg *MsgRequestObjects) error {
 	}
 	objects, err := s.config.ObjectsFunc(s.callbackContext.withOwner(s.ProtocolInstance()), msg.ObjectIDs)
 	if err != nil {
-		return fmt.Errorf("Server.handleRequestObjects: objects func: %w", err)
+		return fmt.Errorf(
+			"Server.handleRequestObjects: run objects callback: %w",
+			err,
+		)
 	}
 	if len(objects) > len(msg.ObjectIDs) {
 		return fmt.Errorf(

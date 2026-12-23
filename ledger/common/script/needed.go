@@ -147,6 +147,8 @@ func NewTxScriptView(
 			func() (any, error) { return newTxScriptView(tx, ls) },
 		)
 		view, _ := value.(TxScriptView)
+		// Return err as is: the scoped and unscoped views must report the
+		// same error.
 		return view, err
 	}
 	return newTxScriptView(tx, ls)

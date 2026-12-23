@@ -625,7 +625,10 @@ func DecodeAuxiliaryDataToMetadata(raw []byte) (TransactionMetadatum, error) {
 		}
 		auxMap, _, err := cbor.DecodeRawMap[uint](taggedContent)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DecodeAuxiliaryDataToMetadata: cbor decode raw map: %w",
+				err,
+			)
 		}
 		if metadataRaw := auxMap[0]; len(metadataRaw) > 0 {
 			return decodeTransactionMetadataRaw(metadataRaw)
@@ -693,7 +696,10 @@ func (a *babbageAuxiliaryData) UnmarshalCBOR(data []byte) error {
 		)
 	}
 	if err := a.raw.UnmarshalCBOR(data); err != nil {
-		return fmt.Errorf("babbageAuxiliaryData.UnmarshalCBOR: %w", err)
+		return fmt.Errorf(
+			"babbageAuxiliaryData.UnmarshalCBOR: decode raw auxiliary data: %w",
+			err,
+		)
 	}
 	a.metadata = metadata
 	return nil

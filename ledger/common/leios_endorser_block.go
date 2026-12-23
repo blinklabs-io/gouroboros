@@ -201,7 +201,7 @@ func decodeLeiosTransactionReferences(
 	if indefinite {
 		if err := dec.Advance(1); err != nil {
 			return nil, fmt.Errorf(
-				"decodeLeiosTransactionReferences: advance: %w",
+				"decodeLeiosTransactionReferences: advance stream decoder: %w",
 				err,
 			)
 		}
@@ -241,7 +241,7 @@ func decodeLeiosTransactionReferences(
 			if raw[pos] == cborBreakByte {
 				if err := dec.Advance(1); err != nil {
 					return nil, fmt.Errorf(
-						"decodeLeiosTransactionReferences: advance: %w",
+						"decodeLeiosTransactionReferences: advance stream decoder: %w",
 						err,
 					)
 				}

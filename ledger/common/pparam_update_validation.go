@@ -141,7 +141,10 @@ func ValidateProtocolParameterUpdateDomains(
 		checkProtocolParameterUpdateKey,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ValidateProtocolParameterUpdateDomains: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	for _, width := range protocolParameterUpdateWidths {
 		key, maximum := width.key, width.maximum

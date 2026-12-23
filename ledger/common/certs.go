@@ -453,7 +453,10 @@ func (c *StakeRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 func (c StakeRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("StakeRegistrationCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"StakeRegistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_StakeRegistration{
@@ -502,7 +505,7 @@ func (c StakeDeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 	stakeDeReg, err := c.StakeCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"StakeDeregistrationCertificate.Utxorpc: %w",
+			"StakeDeregistrationCertificate.Utxorpc: stake credential: %w",
 			err,
 		)
 	}
@@ -558,7 +561,10 @@ func (c *StakeDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 func (c StakeDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("StakeDelegationCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"StakeDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 			Certificate: &utxorpc.Certificate_StakeDelegation{
@@ -2640,7 +2646,7 @@ func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, er
 		stakeCr, err := stakeCred.Utxorpc()
 		if err != nil {
 			return nil, fmt.Errorf(
-				"MoveInstantaneousRewardsCertificate.Utxorpc: %w",
+				"MoveInstantaneousRewardsCertificate.Utxorpc: stake credential: %w",
 				err,
 			)
 		}
@@ -2732,7 +2738,10 @@ func (c *RegistrationCertificate) UnmarshalCBOR(
 func (c RegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("RegistrationCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"RegistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_RegCert{
@@ -2791,7 +2800,10 @@ func (c *DeregistrationCertificate) UnmarshalCBOR(
 func (c DeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("DeregistrationCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"DeregistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UnregCert{
@@ -2854,7 +2866,10 @@ func (c VoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("VoteDelegationCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"VoteDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_VoteDelegCert{
@@ -2915,7 +2930,7 @@ func (c StakeVoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"StakeVoteDelegationCertificate.Utxorpc: %w",
+			"StakeVoteDelegationCertificate.Utxorpc: stake credential: %w",
 			err,
 		)
 	}
@@ -2974,7 +2989,7 @@ func (c StakeRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate,
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"StakeRegistrationDelegationCertificate.Utxorpc: %w",
+			"StakeRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
 			err,
 		)
 	}
@@ -3043,7 +3058,7 @@ func (c VoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, 
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"VoteRegistrationDelegationCertificate.Utxorpc: %w",
+			"VoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
 			err,
 		)
 	}
@@ -3114,7 +3129,7 @@ func (c StakeVoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certific
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"StakeVoteRegistrationDelegationCertificate.Utxorpc: %w",
+			"StakeVoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
 			err,
 		)
 	}
@@ -3177,11 +3192,17 @@ func (c *AuthCommitteeHotCertificate) UnmarshalCBOR(
 func (c AuthCommitteeHotCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	coldCred, err := c.ColdCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("AuthCommitteeHotCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"AuthCommitteeHotCertificate.Utxorpc: cold credential: %w",
+			err,
+		)
 	}
 	hotCred, err := c.HotCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("AuthCommitteeHotCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"AuthCommitteeHotCertificate.Utxorpc: hot credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_AuthCommitteeHotCert{
@@ -3243,7 +3264,7 @@ func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 	coldCred, err := c.ColdCredential.Utxorpc()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"ResignCommitteeColdCertificate.Utxorpc: %w",
+			"ResignCommitteeColdCertificate.Utxorpc: cold credential: %w",
 			err,
 		)
 	}
@@ -3308,7 +3329,10 @@ func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("RegistrationDrepCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"RegistrationDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_RegDrepCert{
@@ -3393,7 +3417,10 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 func (c DeregistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("DeregistrationDrepCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"DeregistrationDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UnregDrepCert{
@@ -3482,7 +3509,10 @@ func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, fmt.Errorf("UpdateDrepCertificate.Utxorpc: %w", err)
+		return nil, fmt.Errorf(
+			"UpdateDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UpdateDrepCert{

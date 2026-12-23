@@ -80,6 +80,9 @@ type DiagnosticStats struct {
 // ParseLimits bounds construction. The other options control rendering only.
 func Diagnose(data []byte, opts DiagnosticOptions) (*DiagnosticResult, error) {
 	result, _, err := diagnoseWithBudget(data, opts)
+	if err != nil {
+		err = fmt.Errorf("Diagnose: diagnose with budget: %w", err)
+	}
 	return result, err
 }
 

@@ -177,7 +177,10 @@ func (b *DijkstraBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("DijkstraBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf(
+				"DijkstraBlock.Utxorpc: transaction: %w",
+				err,
+			)
 		}
 		txs = append(txs, tx)
 	}
@@ -1507,7 +1510,10 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	rawFields, _, err := cbor.DecodeRawMap[uint64](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraTransactionBody.UnmarshalCBOR: cbor decode raw map: %w",
+			err,
+		)
 	}
 	if _, ok := rawFields[23]; ok {
 		subTransactions := tmp.TxSubTransactions.Items()

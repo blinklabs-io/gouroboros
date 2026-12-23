@@ -102,7 +102,10 @@ func (c *Credential) unmarshalCBOR(
 			)
 		}
 	} else if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"Credential.unmarshalCBOR: decode tCredential: %w",
+			err,
+		)
 	}
 	if tmp.CredType > CredentialTypeScriptHash {
 		return fmt.Errorf("invalid credential type: %d", tmp.CredType)

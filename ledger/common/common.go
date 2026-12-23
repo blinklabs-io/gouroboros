@@ -408,7 +408,7 @@ func (m *MultiAsset[T]) UnmarshalCBOR(data []byte) error {
 	duplicateMapKeys := false
 	if _, err := cbor.Decode(data, &decoded); err != nil {
 		if !cbor.IsDuplicateMapKeyError(err) {
-			return err
+			return fmt.Errorf("MultiAsset.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		// Pre-Conway (protocol version < 9) cardano-ledger decodes value/mint
 		// maps with Map.fromList, accepting duplicate PolicyID / AssetName keys
@@ -506,7 +506,10 @@ func forEachRawMapValue(data []byte, fn func([]byte) error) error {
 			return nil
 		}
 		if err := fn(value); err != nil {
-			return fmt.Errorf("forEachRawMapValue: fn: %w", err)
+			return fmt.Errorf(
+				"forEachRawMapValue: run visitor callback: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -618,6 +621,9 @@ func (m *MultiAsset[T]) MarshalCBOR() ([]byte, error) {
 func (m *MultiAsset[T]) EncodedSize() (int, error) {
 	if m.data == nil {
 		encoded, err := m.MarshalCBOR()
+		if err != nil {
+			err = fmt.Errorf("MultiAsset.EncodedSize: marshal cbor: %w", err)
+		}
 		return len(encoded), err
 	}
 	size := ledgerMapHeaderSize(len(m.data))
@@ -850,7 +856,7 @@ func (m *MultiAsset[T]) UnmarshalJSON(data []byte) error {
 		}
 		amount, err := parseAmount[T](tmp.Amount)
 		if err != nil {
-			return err
+			return fmt.Errorf("MultiAsset.UnmarshalJSON: parse amount: %w", err)
 		}
 		if _, ok := m.data[policy]; !ok {
 			m.data[policy] = make(map[cbor.ByteString]T)
@@ -1250,6 +1256,9 @@ func NewPoolIdFromBech32(poolId string) (PoolId, error) {
 		return p, fmt.Errorf("invalid pool ID length: %d", len(decoded))
 	}
 	p = PoolId(decoded)
+	if err != nil {
+		err = fmt.Errorf("NewPoolIdFromBech32: bech32 convert bits: %w", err)
+	}
 	return p, err
 }
 
@@ -1507,7 +1516,10 @@ func setArrayItemCbor(
 		}
 		itemOffset, itemLen, err := dec.Skip()
 		if err != nil {
-			return fmt.Errorf("setArrayItemCbor: skip: %w", err)
+			return fmt.Errorf(
+				"setArrayItemCbor: skip immutable cursor: %w",
+				err,
+			)
 		}
 		if itemIndex >= expectedCount {
 			return fmt.Errorf(
@@ -3342,7 +3354,10 @@ func extractMetadataOffsets(
 		// Get position and skip the value to get its byte range
 		valueOffset, valueLen, err := dec.Skip()
 		if err != nil {
-			return fmt.Errorf("extractMetadataOffsets: skip: %w", err)
+			return fmt.Errorf(
+				"extractMetadataOffsets: skip immutable cursor: %w",
+				err,
+			)
 		}
 
 		// #nosec G115 -- transaction index bounded by block size, Cardano block segments are <<4GiB

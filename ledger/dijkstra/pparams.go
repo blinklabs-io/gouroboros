@@ -833,7 +833,10 @@ func (u *DijkstraProtocolParameterUpdate) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	fields, _, err := cbor.DecodeRawMap[int](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraProtocolParameterUpdate.UnmarshalCBOR: cbor decode raw map: %w",
+			err,
+		)
 	}
 	if raw, ok := fields[38]; ok {
 		tmp.MaxPledgeLeverageSet = true

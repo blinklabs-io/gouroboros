@@ -243,7 +243,10 @@ func countIndefiniteItems(data []byte, limit int) (int, error) {
 			break
 		}
 		if _, _, err := dec.Skip(); err != nil {
-			return 0, fmt.Errorf("countIndefiniteItems: skip: %w", err)
+			return 0, fmt.Errorf(
+				"countIndefiniteItems: skip stream decoder: %w",
+				err,
+			)
 		}
 		count++
 	}

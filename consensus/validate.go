@@ -541,6 +541,12 @@ func (v *HeaderValidator) validateNonceVRFProof(
 		true,
 		"nonce ",
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"HeaderValidator.validateNonceVRFProof: verify certified vrf: %w",
+			err,
+		)
+	}
 	return err
 }
 

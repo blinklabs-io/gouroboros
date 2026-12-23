@@ -470,7 +470,10 @@ func (m *MsgVotesOffer) UnmarshalCBOR(data []byte) error {
 			)
 		}
 		if err := dec.Advance(1); err != nil {
-			return fmt.Errorf("MsgVotesOffer.UnmarshalCBOR: advance: %w", err)
+			return fmt.Errorf(
+				"MsgVotesOffer.UnmarshalCBOR: advance stream decoder: %w",
+				err,
+			)
 		}
 	}
 	if !dec.EOF() {
@@ -582,7 +585,10 @@ func decodeArrayHeader(dec *cbor.StreamDecoder) (int, bool, error) {
 		return 0, false, errors.New("expected array")
 	}
 	if err := dec.Advance(int(headerSize)); err != nil {
-		return 0, false, fmt.Errorf("decodeArrayHeader: advance: %w", err)
+		return 0, false, fmt.Errorf(
+			"decodeArrayHeader: advance stream decoder: %w",
+			err,
+		)
 	}
 	return count, indefinite, nil
 }
@@ -614,7 +620,10 @@ func decodeArrayItems(
 	for idx := 0; indefinite || idx < count; idx++ {
 		if indefinite && arrayEnded(dec) {
 			if err := dec.Advance(1); err != nil {
-				return nil, fmt.Errorf("decodeArrayItems: advance: %w", err)
+				return nil, fmt.Errorf(
+					"decodeArrayItems: advance stream decoder: %w",
+					err,
+				)
 			}
 			break
 		}
@@ -626,7 +635,10 @@ func decodeArrayItems(
 		}
 		start, length, err := dec.Skip()
 		if err != nil {
-			return nil, fmt.Errorf("decodeArrayItems: skip: %w", err)
+			return nil, fmt.Errorf(
+				"decodeArrayItems: skip stream decoder: %w",
+				err,
+			)
 		}
 		items = append(items, cbor.RawMessage(dec.RawBytes(start, length)))
 	}

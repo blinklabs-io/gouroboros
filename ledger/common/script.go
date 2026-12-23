@@ -332,6 +332,12 @@ func (s PlutusV1Script) EvaluateContext(
 		budget,
 		evalContext,
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"PlutusV1Script.EvaluateContext: evaluate context with logs: %w",
+			err,
+		)
+	}
 	return usedExUnits, err
 }
 
@@ -454,6 +460,12 @@ func (s PlutusV2Script) EvaluateContext(
 		budget,
 		evalContext,
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"PlutusV2Script.EvaluateContext: evaluate context with logs: %w",
+			err,
+		)
+	}
 	return usedExUnits, err
 }
 
@@ -567,6 +579,12 @@ func (s PlutusV3Script) EvaluateContext(
 		budget,
 		evalContext,
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"PlutusV3Script.EvaluateContext: evaluate context with logs: %w",
+			err,
+		)
+	}
 	return usedExUnits, err
 }
 
@@ -664,6 +682,12 @@ func (s PlutusV4Script) EvaluateContext(
 		budget,
 		evalContext,
 	)
+	if err != nil {
+		err = fmt.Errorf(
+			"PlutusV4Script.EvaluateContext: evaluate context with logs: %w",
+			err,
+		)
+	}
 	return usedExUnits, err
 }
 
@@ -1551,7 +1575,10 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 		Blake2b224Size,
 		"native script key hash",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptPubkey.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	type nativeScriptPubkeyAlias NativeScriptPubkey
 	var decoded nativeScriptPubkeyAlias
@@ -1687,7 +1714,10 @@ func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 		)
 	}
 	if err := decoded.Credential.unmarshalCBOR(fields[1], true); err != nil {
-		return fmt.Errorf("NativeScriptRequireGuard.UnmarshalCBOR: %w", err)
+		return fmt.Errorf(
+			"NativeScriptRequireGuard.UnmarshalCBOR: decode credential: %w",
+			err,
+		)
 	}
 	*s = decoded
 	return nil

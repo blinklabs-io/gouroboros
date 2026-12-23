@@ -289,7 +289,7 @@ func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("ConwayBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf("ConwayBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -372,7 +372,10 @@ func (r *ConwayRedeemers) UnmarshalCBOR(cborData []byte) error {
 		r.legacyRedeemers = alonzo.AlonzoRedeemers{}
 		if _, err := cbor.Decode(cborData, &r.Redeemers); err != nil {
 			if !cbor.IsDuplicateMapKeyError(err) {
-				return err
+				return fmt.Errorf(
+					"ConwayRedeemers.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			// A Redeemers map with a duplicate (tag, index) key. cardano-ledger
 			// decodes this map last-wins and cardano-node accepts such blocks,
@@ -740,7 +743,10 @@ func (u *ConwayTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch
@@ -788,7 +794,10 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	fields, _, err := cbor.DecodeRawMapView[uint64](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: cbor decode raw map view: %w",
+			err,
+		)
 	}
 	if err := validateConwayTransactionBodyFields(fields); err != nil {
 		return fmt.Errorf(
@@ -928,7 +937,7 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 	}
 	if err := decoder.Advance(int(headerSize)); err != nil {
 		return false, fmt.Errorf(
-			"conwayTransactionBodyHasField: advance: %w",
+			"conwayTransactionBodyHasField: advance immutable cursor: %w",
 			err,
 		)
 	}
@@ -960,7 +969,7 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 		pos := decoder.Position()
 		if _, _, err := decoder.Skip(); err != nil {
 			return false, fmt.Errorf(
-				"conwayTransactionBodyHasField: skip: %w",
+				"conwayTransactionBodyHasField: skip immutable cursor: %w",
 				err,
 			)
 		}
@@ -1058,7 +1067,10 @@ func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
 	}
 	bodyFields, _, err := cbor.DecodeRawMap[uint](encoded)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: cbor decode raw map: %w",
+			err,
+		)
 	}
 	if bodyFields == nil {
 		return nil, errors.New("encoded Conway transaction body has no fields")

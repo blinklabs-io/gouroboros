@@ -103,7 +103,10 @@ func evaluateDijkstraPlutusLevels(
 		)
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
-				return nil, err
+				return nil, fmt.Errorf(
+					"evaluateDijkstraPlutusLevels: evaluate dijkstra plutus level: %w",
+					err,
+				)
 			}
 			err = PlutusScriptLevelFailedError{
 				SubTransactionIndex: level.subTxIndex,
@@ -125,7 +128,10 @@ func evaluateDijkstraPlutusLevels(
 			}
 		}
 		if err != nil {
-			return ret, err
+			return ret, fmt.Errorf(
+				"evaluateDijkstraPlutusLevels: evaluate dijkstra plutus level: %w",
+				err,
+			)
 		}
 	}
 	return ret, nil
@@ -180,7 +186,10 @@ func evaluateDijkstraPlutusLevel(
 		)
 		maps.Copy(used, guards)
 		if err != nil {
-			return used, err
+			return used, fmt.Errorf(
+				"evaluateDijkstraPlutusLevel: validate guarding plutus scripts: %w",
+				err,
+			)
 		}
 	}
 	v4, err := validateDijkstraPlutusV4Scripts(

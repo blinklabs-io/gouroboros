@@ -1281,6 +1281,9 @@ func (p *BlockPipeline) WaitForDrain(ctx context.Context) error {
 	if p.ctx.Err() != nil {
 		return p.stoppedError()
 	}
+	if err != nil {
+		err = fmt.Errorf("BlockPipeline.WaitForDrain: fence: %w", err)
+	}
 	return err
 }
 

@@ -198,6 +198,9 @@ func (m *DmqMessage) UnmarshalCBOR(data []byte) error {
 	}
 	_, err := cbor.Decode(data, &current)
 	if errors.Is(err, ErrMessageBodySize) {
+		if err != nil {
+			err = fmt.Errorf("DmqMessage.UnmarshalCBOR: cbor decode: %w", err)
+		}
 		return err
 	}
 	if err == nil {

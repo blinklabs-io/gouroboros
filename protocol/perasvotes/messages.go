@@ -427,7 +427,7 @@ func decodeArray(
 		return nil, errors.New("expected definite-length array")
 	}
 	if err := dec.Advance(int(headerSize)); err != nil {
-		return nil, fmt.Errorf("decodeArray: advance: %w", err)
+		return nil, fmt.Errorf("decodeArray: advance stream decoder: %w", err)
 	}
 	maxCount := int(MaxObjectsUnacknowledged) + 2
 	if expectedLen >= 0 {
@@ -445,7 +445,10 @@ func decodeArray(
 		position := dec.Position()
 		if indefinite && position < len(data) && data[position] == 0xff {
 			if err := dec.Advance(1); err != nil {
-				return nil, fmt.Errorf("decodeArray: advance: %w", err)
+				return nil, fmt.Errorf(
+					"decodeArray: advance stream decoder: %w",
+					err,
+				)
 			}
 			break
 		}
@@ -457,7 +460,7 @@ func decodeArray(
 		}
 		start, length, err := dec.Skip()
 		if err != nil {
-			return nil, fmt.Errorf("decodeArray: skip: %w", err)
+			return nil, fmt.Errorf("decodeArray: skip stream decoder: %w", err)
 		}
 		items = append(items, cbor.RawMessage(dec.RawBytes(start, length)))
 	}

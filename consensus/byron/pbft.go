@@ -276,6 +276,12 @@ func PBFTIssuerFromHeader(
 	header *ledgerbyron.ByronMainBlockHeader,
 ) (PBFTIssuer, error) {
 	issuer, err := parsePBFTIssuerFromHeader(header)
+	if err != nil {
+		err = fmt.Errorf(
+			"PBFTIssuerFromHeader: parse pbft issuer from header: %w",
+			err,
+		)
+	}
 	return issuer, err
 }
 

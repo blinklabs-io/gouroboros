@@ -204,7 +204,7 @@ func (b *MaryBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("MaryBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf("MaryBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -248,7 +248,10 @@ func (u *MaryTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch

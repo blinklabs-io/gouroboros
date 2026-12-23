@@ -252,7 +252,10 @@ func nextCredentialSet(dec *cbor.StreamDecoder) ([]lcommon.Credential, error) {
 		)
 	}
 	if err := dec.Advance(length); err != nil {
-		return nil, fmt.Errorf("nextCredentialSet: advance: %w", err)
+		return nil, fmt.Errorf(
+			"nextCredentialSet: advance stream decoder: %w",
+			err,
+		)
 	}
 	return decodeCredentialSet(dec.Data()[start : start+length])
 }

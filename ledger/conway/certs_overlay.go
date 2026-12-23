@@ -284,7 +284,7 @@ func (o *conwayCertsOverlay) CommitteeHotCredentialMembers(
 		lsMembers, err := plural.CommitteeHotCredentialMembers(hot)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"conwayCertsOverlay.CommitteeHotCredentialMembers: %w",
+				"conwayCertsOverlay.CommitteeHotCredentialMembers: state committee hot credential members: %w",
 				err,
 			)
 		}

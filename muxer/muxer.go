@@ -1533,7 +1533,7 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 	em, _ := m.getMetrics().(EgressMetrics)
 	if err != nil {
 		msg.failWrite(WriteFailureAbandoned)
-		return err
+		return fmt.Errorf("Muxer.Send: acquire: %w", err)
 	}
 	waitDuration := time.Since(waitStart)
 	defer func() {
@@ -1572,7 +1572,7 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 		completedAt = time.Now()
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("Muxer.Send: write conn: %w", err)
 	}
 	if n != buf.Len() {
 		return io.ErrShortWrite

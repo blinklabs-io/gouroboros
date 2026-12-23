@@ -262,11 +262,17 @@ func (u *AlonzoGenesisExUnits) UnmarshalJSON(data []byte) error {
 	// wins even when it is zero.
 	mem, err := decodeAlias[uint64](obj, "memory", "exUnitsMem")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExUnits.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	steps, err := decodeAlias[uint64](obj, "steps", "exUnitsSteps")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExUnits.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	if mem != nil {
 		u.Mem = *mem
@@ -293,11 +299,17 @@ func (p *AlonzoGenesisExecutionPrices) UnmarshalJSON(data []byte) error {
 	}
 	steps, err := decodeAlias[common.GenesisRat](obj, "priceSteps", "prSteps")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExecutionPrices.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	mem, err := decodeAlias[common.GenesisRat](obj, "priceMemory", "prMem")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExecutionPrices.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	if steps != nil {
 		p.Steps = steps

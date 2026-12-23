@@ -156,7 +156,7 @@ func (s *Server) handleShareRequest(
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"Server.handleShareRequest: share request func: %w",
+			"Server.handleShareRequest: run share request callback: %w",
 			err,
 		)
 	}

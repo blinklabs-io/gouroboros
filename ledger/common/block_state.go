@@ -776,6 +776,12 @@ func (b *BlockLedgerState) RewardAccountBalance(
 		// A withdrawal reduced an account registered in the wrapped state.
 		base, err := b.base.RewardAccountBalance(cred)
 		if err != nil || base == nil {
+			if err != nil {
+				err = fmt.Errorf(
+					"BlockLedgerState.RewardAccountBalance: base reward account balance: %w",
+					err,
+				)
+			}
 			return base, err
 		}
 	}
@@ -798,7 +804,7 @@ func (b *BlockLedgerState) PoolCurrentState(
 		baseReg, baseRetirement, err := b.base.PoolCurrentState(pool)
 		if err != nil {
 			return nil, nil, fmt.Errorf(
-				"BlockLedgerState.PoolCurrentState: %w",
+				"BlockLedgerState.PoolCurrentState: base pool current state: %w",
 				err,
 			)
 		}
@@ -886,6 +892,12 @@ func (b *BlockLedgerState) isFutureVrfKeyInUse(
 	}
 	inUse, pool, err := futureState.IsFutureVrfKeyInUse(vrfKeyHash)
 	if err != nil || !inUse {
+		if err != nil {
+			err = fmt.Errorf(
+				"BlockLedgerState.isFutureVrfKeyInUse: future state vrf key in use: %w",
+				err,
+			)
+		}
 		return inUse, pool, err
 	}
 	// A re-registration in this block replaces any deferred parameters the
@@ -950,7 +962,10 @@ func (b *BlockLedgerState) DRepRegistration(
 func (b *BlockLedgerState) DRepRegistrations() ([]DRepRegistration, error) {
 	base, err := b.base.DRepRegistrations()
 	if err != nil {
-		return nil, fmt.Errorf("BlockLedgerState.DRepRegistrations: %w", err)
+		return nil, fmt.Errorf(
+			"BlockLedgerState.DRepRegistrations: base drep registrations: %w",
+			err,
+		)
 	}
 	ret := make([]DRepRegistration, 0, len(base)+len(b.dreps))
 	for _, reg := range base {
@@ -996,7 +1011,10 @@ func (b *BlockLedgerState) CommitteeMember(
 ) (*CommitteeMember, error) {
 	member, err := b.base.CommitteeMember(coldKey)
 	if err != nil {
-		return nil, fmt.Errorf("BlockLedgerState.CommitteeMember: %w", err)
+		return nil, fmt.Errorf(
+			"BlockLedgerState.CommitteeMember: base committee member: %w",
+			err,
+		)
 	}
 	if member == nil {
 		member = b.proposedCommitteeMember(func(cred Credential) bool {
@@ -1437,7 +1455,7 @@ func (s blockDRepDelegations) DRepDelegation(cred Credential) (*Drep, error) {
 		drep, err = s.base.DRepDelegation(cred)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"blockDRepDelegations.DRepDelegation: %w",
+				"blockDRepDelegations.DRepDelegation: base drep delegation: %w",
 				err,
 			)
 		}
@@ -1488,7 +1506,7 @@ func (s blockCommitteeCredentials) CommitteeCredentialMember(
 	member, err := s.base.CommitteeCredentialMember(cold)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"blockCommitteeCredentials.CommitteeCredentialMember: %w",
+			"blockCommitteeCredentials.CommitteeCredentialMember: base committee credential member: %w",
 			err,
 		)
 	}
@@ -1520,6 +1538,12 @@ func (s blockCommitteeCredentials) CommitteeHotCredentialMember(
 	}
 	member, err := s.base.CommitteeHotCredentialMember(hot)
 	if err != nil || member == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"blockCommitteeCredentials.CommitteeHotCredentialMember: base committee hot credential member: %w",
+				err,
+			)
+		}
 		return member, err
 	}
 	// The wrapped state resolved hot through a cold credential an earlier
@@ -1566,7 +1590,7 @@ func (s blockCommitteeHotMembers) CommitteeHotCredentialMembers(
 	baseMembers, err := s.base.CommitteeHotCredentialMembers(hot)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"blockCommitteeHotMembers.CommitteeHotCredentialMembers: %w",
+			"blockCommitteeHotMembers.CommitteeHotCredentialMembers: base committee hot credential members: %w",
 			err,
 		)
 	}

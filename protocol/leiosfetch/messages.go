@@ -516,7 +516,10 @@ func NewMsgVotesFromVotes(votes []lcommon.LeiosVote) (*MsgVotes, error) {
 	votesRaw := make([]cbor.RawMessage, 0, len(votes))
 	for _, vote := range votes {
 		if err := vote.Validate(); err != nil {
-			return nil, fmt.Errorf("NewMsgVotesFromVotes: validate: %w", err)
+			return nil, fmt.Errorf(
+				"NewMsgVotesFromVotes: validate leios vote: %w",
+				err,
+			)
 		}
 		voteCbor, err := cbor.Encode(vote)
 		if err != nil {

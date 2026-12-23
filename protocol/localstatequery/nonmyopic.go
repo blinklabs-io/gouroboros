@@ -174,6 +174,9 @@ func decodeNonMyopicUint(data []byte, dst *uint64) error {
 		return errors.New("expected an unsigned integer")
 	}
 	_, err := cbor.Decode(data, dst)
+	if err != nil {
+		err = fmt.Errorf("decodeNonMyopicUint: cbor decode: %w", err)
+	}
 	return err
 }
 

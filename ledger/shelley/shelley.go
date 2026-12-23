@@ -217,7 +217,7 @@ func (b *ShelleyBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("ShelleyBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf("ShelleyBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -416,7 +416,10 @@ func (u *ShelleyTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch

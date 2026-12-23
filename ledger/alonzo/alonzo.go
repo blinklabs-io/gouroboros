@@ -289,7 +289,7 @@ func (b *AlonzoBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("AlonzoBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf("AlonzoBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -333,7 +333,10 @@ func (u *AlonzoTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch
@@ -894,6 +897,9 @@ func (r *AlonzoRedeemers) UnmarshalJSON(raw []byte) error {
 func (r *AlonzoRedeemers) UnmarshalCBOR(cborData []byte) error {
 	r.SetCbor(cborData)
 	_, err := cbor.Decode(cborData, &r.Redeemers)
+	if err != nil {
+		err = fmt.Errorf("AlonzoRedeemers.UnmarshalCBOR: cbor decode: %w", err)
+	}
 	return err
 }
 
@@ -969,6 +975,9 @@ type PlutusDataList struct {
 func (p *PlutusDataList) UnmarshalCBOR(cborData []byte) error {
 	p.SetCbor(cborData)
 	_, err := cbor.Decode(cborData, &p.Items)
+	if err != nil {
+		err = fmt.Errorf("PlutusDataList.UnmarshalCBOR: cbor decode: %w", err)
+	}
 	return err
 }
 

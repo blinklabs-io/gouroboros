@@ -262,7 +262,7 @@ func (b *BabbageBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, fmt.Errorf("BabbageBlock.Utxorpc: %w", err)
+			return nil, fmt.Errorf("BabbageBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -631,7 +631,10 @@ func (u *BabbageTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch
@@ -1062,7 +1065,10 @@ func (d *BabbageTransactionOutputDatumOption) MarshalCBOR() ([]byte, error) {
 	} else if d.data != nil {
 		tmpContent, err := cbor.Encode(d.data)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.MarshalCBOR: encode common.Datum: %w",
+				err,
+			)
 		}
 		tmpObj = []any{DatumOptionTypeData, cbor.Tag{Number: 24, Content: tmpContent}}
 	} else {

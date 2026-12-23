@@ -332,6 +332,9 @@ func (cd ConstructorDecoder) Fields() RawMessage {
 // (e.g., a slice for an array, a struct with StructAsArray for a fixed-length array).
 func (cd ConstructorDecoder) DecodeFields(dest any) error {
 	_, err := Decode(cd.fields, dest)
+	if err != nil {
+		err = fmt.Errorf("ConstructorDecoder.DecodeFields: decode: %w", err)
+	}
 	return err
 }
 
@@ -378,7 +381,10 @@ func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
 			buf = append(buf, ',')
 		}
 		if buf, err = appendAstJson(buf, val); err != nil {
-			return nil, fmt.Errorf("ConstructorDecoder.appendAstJson: %w", err)
+			return nil, fmt.Errorf(
+				"ConstructorDecoder.appendAstJson: append ast json field: %w",
+				err,
+			)
 		}
 	}
 	return append(buf, `]}`...), nil

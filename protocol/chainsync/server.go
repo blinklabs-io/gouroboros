@@ -329,7 +329,7 @@ func (s *Server) handleFindIntersect(msg protocol.Message) error {
 			return nil
 		}
 		return fmt.Errorf(
-			"Server.handleFindIntersect: find intersect func: %w",
+			"Server.handleFindIntersect: run find intersect callback: %w",
 			err,
 		)
 	}

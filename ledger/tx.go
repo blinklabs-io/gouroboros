@@ -253,7 +253,10 @@ func decodeTxComponents(
 		)
 	}
 	if err := decoder.Advance(int(headerSize)); err != nil {
-		return nil, nil, fmt.Errorf("decodeTxComponents: advance: %w", err)
+		return nil, nil, fmt.Errorf(
+			"decodeTxComponents: advance stream decoder: %w",
+			err,
+		)
 	}
 	capacity := componentCount
 	if indefinite {
@@ -268,7 +271,7 @@ func decodeTxComponents(
 		if indefinite && data[position] == 0xff {
 			if err := decoder.Advance(1); err != nil {
 				return nil, nil, fmt.Errorf(
-					"decodeTxComponents: advance: %w",
+					"decodeTxComponents: advance stream decoder: %w",
 					err,
 				)
 			}
@@ -281,7 +284,10 @@ func decodeTxComponents(
 		}
 		offset, length, err := decoder.Skip()
 		if err != nil {
-			return nil, nil, fmt.Errorf("decodeTxComponents: skip: %w", err)
+			return nil, nil, fmt.Errorf(
+				"decodeTxComponents: skip stream decoder: %w",
+				err,
+			)
 		}
 		txArray = append(
 			txArray,

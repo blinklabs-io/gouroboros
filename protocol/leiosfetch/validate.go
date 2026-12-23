@@ -107,7 +107,10 @@ func decodeEndorserBlock(raw []byte) (*lcommon.LeiosEndorserBlock, error) {
 		)
 	}
 	if err := eb.Validate(); err != nil {
-		return nil, fmt.Errorf("decodeEndorserBlock: validate: %w", err)
+		return nil, fmt.Errorf(
+			"decodeEndorserBlock: validate leios endorser block: %w",
+			err,
+		)
 	}
 	return eb, nil
 }

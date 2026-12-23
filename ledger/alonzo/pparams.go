@@ -443,6 +443,12 @@ func (u AlonzoProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	type tAlonzoProtocolParameterUpdate AlonzoProtocolParameterUpdate
 	encoded, err := cbor.Encode(tAlonzoProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"AlonzoProtocolParameterUpdate.MarshalCBOR: encode tAlonzoProtocolParameterUpdate: %w",
+				err,
+			)
+		}
 		return encoded, err
 	}
 	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)

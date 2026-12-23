@@ -663,7 +663,7 @@ func (c *Client) joinProtocol(
 	group *goroutineGroup,
 ) error {
 	if err := proto.Stop(ctx); err != nil {
-		return fmt.Errorf("Client.joinProtocol: stop: %w", err)
+		return fmt.Errorf("Client.joinProtocol: stop protocol: %w", err)
 	}
 	return group.closeAndWait(ctx)
 }
@@ -709,7 +709,7 @@ func (c *Client) stop(ctx context.Context) error {
 				return fmt.Errorf("client.stop: join protocol: %w", err)
 			}
 		} else if err := group.closeAndWait(ctx); err != nil {
-			return err
+			return fmt.Errorf("client.stop: close and wait: %w", err)
 		}
 		c.failOutstandingAfterDelivery(proto, protocol.ErrProtocolShuttingDown)
 		return nil
@@ -2292,7 +2292,7 @@ func (c *Client) handleBatchDone() error {
 				return errors.Join(err, resolveErr)
 			}
 			return fmt.Errorf(
-				"Client.handleBatchDone: batch done func: %w",
+				"Client.handleBatchDone: run batch done callback: %w",
 				err,
 			)
 		}

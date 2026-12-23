@@ -134,7 +134,7 @@ func NewNetworkConfigFromReader(r io.Reader) (NetworkConfig, error) {
 	}
 	if err := ret.validate(); err != nil {
 		return NetworkConfig{}, fmt.Errorf(
-			"NewNetworkConfigFromReader: validate: %w",
+			"NewNetworkConfigFromReader: validate network config: %w",
 			err,
 		)
 	}

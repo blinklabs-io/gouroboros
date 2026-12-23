@@ -126,6 +126,9 @@ func (s *ApplyStage) Name() string {
 // The actual apply error is stored in the item and sent to the error channel.
 func (s *ApplyStage) Process(ctx context.Context, item *BlockItem) error {
 	_, err := s.ProcessWithStatus(ctx, item)
+	if err != nil {
+		err = fmt.Errorf("ApplyStage.Process: process with status: %w", err)
+	}
 	return err
 }
 
@@ -141,6 +144,9 @@ func (s *ApplyStage) ProcessWithStatus(
 	item *BlockItem,
 ) ([]*BlockItem, error) {
 	processed, _, err := s.processWithStatus(ctx, item)
+	if err != nil {
+		err = fmt.Errorf("ApplyStage.ProcessWithStatus: process item: %w", err)
+	}
 	return processed, err
 }
 
@@ -172,7 +178,10 @@ func (s *ApplyStage) processWithStatus(
 		processed = append(processed, item)
 		processed = append(processed, buffered...)
 		if err != nil {
-			return processed, rejected, err
+			return processed, rejected, fmt.Errorf(
+				"ApplyStage.processWithStatus: apply pending: %w",
+				err,
+			)
 		}
 		// Return the input item plus any buffered items
 		return processed, nil, nil

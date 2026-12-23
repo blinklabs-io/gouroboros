@@ -368,7 +368,7 @@ func (s *Server) handleQuery(msg protocol.Message) error {
 	// Call the user callback function
 	result, err := s.config.QueryFunc(s.callbackContext.withOwner(s.ProtocolInstance()), msgQuery.Query)
 	if err != nil {
-		return fmt.Errorf("Server.handleQuery: query func: %w", err)
+		return fmt.Errorf("Server.handleQuery: run query callback: %w", err)
 	}
 	if q := ledgerPeerSnapshotQuery(msgQuery.Query); q != nil {
 		if err := checkLedgerPeerSnapshotResult(q, result); err != nil {

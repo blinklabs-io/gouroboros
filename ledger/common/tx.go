@@ -381,7 +381,10 @@ func ValidateMapFields(
 ) error {
 	fields, _, err := cbor.DecodeRawMapView[uint](cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateMapFields: cbor decode raw map view: %w",
+			err,
+		)
 	}
 	return ValidateDecodedMapFields(
 		fields,

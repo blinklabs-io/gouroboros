@@ -660,7 +660,7 @@ func (c *Client) finishStop(
 	}
 	if protocol.CallbackOwner(ctx) != proto {
 		if err := proto.Stop(ctx); err != nil {
-			return fmt.Errorf("Client.finishStop: stop: %w", err)
+			return fmt.Errorf("Client.finishStop: stop protocol: %w", err)
 		}
 	}
 	return sendErr
@@ -805,6 +805,9 @@ func (c *Client) GetCurrentTip() (*Tip, error) {
 			)
 		return &tip, nil
 	case err := <-requestErrorChan:
+		if err != nil {
+			err = fmt.Errorf("Client.GetCurrentTip: begin operation: %w", err)
+		}
 		return nil, err
 	}
 }
@@ -1301,7 +1304,10 @@ func (c *Client) Jump(
 		return pcommon.Point{}, result.tip, false, nil
 	}
 	if err != nil {
-		return pcommon.Point{}, Tip{}, false, err
+		return pcommon.Point{}, Tip{}, false, fmt.Errorf(
+			"Client.Jump: find intersect: %w",
+			err,
+		)
 	}
 	return result.point, result.tip, true, nil
 }
@@ -2234,7 +2240,7 @@ func (c *Client) handleIntersectFound(msg protocol.Message) error {
 			msgIntersectFound.Tip,
 		); err != nil {
 			return fmt.Errorf(
-				"Client.handleIntersectFound: intersect found func: %w",
+				"Client.handleIntersectFound: run intersect found callback: %w",
 				err,
 			)
 		}

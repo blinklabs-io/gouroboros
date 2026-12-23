@@ -145,7 +145,7 @@ func (s *Server) handleRequestNext(msg protocol.Message) error {
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"Server.handleRequestNext: request next func: %w",
+			"Server.handleRequestNext: run request next callback: %w",
 			err,
 		)
 	}

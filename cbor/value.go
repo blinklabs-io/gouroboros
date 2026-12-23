@@ -98,6 +98,9 @@ func (v *Value) UnmarshalCBOR(data []byte) error {
 		rejectDuplicateMapKeys,
 		decMode,
 	)
+	if err != nil {
+		err = fmt.Errorf("Value.UnmarshalCBOR: decode value: %w", err)
+	}
 	return err
 }
 
@@ -157,7 +160,7 @@ func (v *Value) unmarshalCBORWithBudget(
 			dec := decMode.NewDecoder(bytes.NewReader(data))
 			if err := dec.Skip(); err != nil {
 				return 0, fmt.Errorf(
-					"Value.unmarshalCBORWithBudget: skip: %w",
+					"Value.unmarshalCBORWithBudget: skip decoder: %w",
 					err,
 				)
 			}
@@ -1177,6 +1180,9 @@ func (l *LazyValue) Decode() (any, error) {
 		l.value = &Value{}
 	}
 	err := l.value.UnmarshalCBOR([]byte(l.value.cborData))
+	if err != nil {
+		err = fmt.Errorf("LazyValue.Decode: unmarshal cbor: %w", err)
+	}
 	return l.Value(), err
 }
 

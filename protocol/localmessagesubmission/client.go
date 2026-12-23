@@ -162,7 +162,7 @@ func (c *Client) SubmitMessage(msg *pcommon.DmqMessage) error {
 	c.stopMutex.Unlock()
 	if err != nil {
 		c.busyMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.SubmitMessage: send message: %w", err)
 	}
 	err, ok := <-c.submitResultChan
 	c.busyMutex.Unlock()

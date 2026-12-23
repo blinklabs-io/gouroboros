@@ -2709,7 +2709,10 @@ func (h *HotCredAuthStatusValue) UnmarshalCBOR(data []byte) error {
 			"resigned committee member anchor",
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"HotCredAuthStatusValue.UnmarshalCBOR: decode strict maybe: %w",
+				err,
+			)
 		}
 		*h = HotCredAuthStatusValue{Status: HotCredResigned, Anchor: anchor}
 	default:
@@ -2912,7 +2915,10 @@ func (s *CommitteeMemberState) UnmarshalCBOR(data []byte) error {
 		"committee member expiry",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMemberState.UnmarshalCBOR: decode strict maybe: %w",
+			err,
+		)
 	}
 	*s = CommitteeMemberState{
 		HotCredStatus:   tmp.HotCredStatus,
@@ -2972,7 +2978,10 @@ func (r *CommitteeMembersStateResult) UnmarshalCBOR(data []byte) error {
 		"committee threshold",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"CommitteeMembersStateResult.UnmarshalCBOR: decode strict maybe: %w",
+			err,
+		)
 	}
 	*r = CommitteeMembersStateResult{
 		Members:   tmp.Members,

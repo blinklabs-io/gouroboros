@@ -233,6 +233,12 @@ func (u BabbageProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	type tBabbageProtocolParameterUpdate BabbageProtocolParameterUpdate
 	encoded, err := cbor.Encode(tBabbageProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"BabbageProtocolParameterUpdate.MarshalCBOR: encode tBabbageProtocolParameterUpdate: %w",
+				err,
+			)
+		}
 		return encoded, err
 	}
 	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)

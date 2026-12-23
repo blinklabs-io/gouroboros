@@ -247,6 +247,9 @@ func (c *Client) Stop(ctx context.Context) error {
 	c.lifecycleMutex.Unlock()
 	err := proto.Stop(ctx)
 	c.lifecycleMutex.Lock()
+	if err != nil {
+		err = fmt.Errorf("Client.Stop: stop protocol: %w", err)
+	}
 	return err
 }
 
@@ -501,7 +504,10 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 		append([]TxId(nil), requestedTxIds...),
 	)
 	if err != nil {
-		return fmt.Errorf("Client.handleRequestTxs: request txs func: %w", err)
+		return fmt.Errorf(
+			"Client.handleRequestTxs: run request txs callback: %w",
+			err,
+		)
 	}
 	if len(txs) > len(msgRequestTxs.TxIds) {
 		c.Protocol.Logger().

@@ -887,6 +887,12 @@ func (u ConwayProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	type tConwayProtocolParameterUpdate ConwayProtocolParameterUpdate
 	encoded, err := cbor.Encode(tConwayProtocolParameterUpdate(u))
 	if err != nil || u.CostModels == nil {
+		if err != nil {
+			err = fmt.Errorf(
+				"ConwayProtocolParameterUpdate.MarshalCBOR: encode tConwayProtocolParameterUpdate: %w",
+				err,
+			)
+		}
 		return encoded, err
 	}
 	return common.ReplaceCostModelsMapItem(encoded, 18, u.CostModels)
@@ -912,7 +918,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayProtocolParameterUpdate.UnmarshalCBOR: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	if raw, ok := fields[19]; ok {
 		if err := common.ValidateDefiniteCBORArrayLength(

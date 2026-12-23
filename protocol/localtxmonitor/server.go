@@ -252,7 +252,10 @@ func (s *Server) acquireMempool() (uint64, error) {
 		s.callbackContext.withOwner(s.ProtocolInstance()),
 	)
 	if err != nil {
-		return 0, fmt.Errorf("Server.acquireMempool: get mempool func: %w", err)
+		return 0, fmt.Errorf(
+			"Server.acquireMempool: run get mempool callback: %w",
+			err,
+		)
 	}
 	var measuresCapacity MempoolCapacity
 	if s.config.GetMempoolCapacityFunc != nil {

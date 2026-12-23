@@ -38,7 +38,10 @@ func DecodeProtocolParameterUpdateProposals[U any](
 		nil,
 	)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf(
+			"DecodeProtocolParameterUpdateProposals: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	var epoch uint64
 	epochSize, err := cbor.Decode(data[int(headerSize)+mapSize:], &epoch)
@@ -78,7 +81,10 @@ func decodeProposalsGeneric[U any](
 		nil,
 	)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf(
+			"decodeProposalsGeneric: cbor decode map incremental: %w",
+			err,
+		)
 	}
 	return updates, tmp.Epoch, nil
 }

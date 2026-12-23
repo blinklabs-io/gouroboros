@@ -119,11 +119,17 @@ func NewAddress(addr string) (Address, error) {
 		// A string with a known Shelley HRP was intended to be bech32. Do not
 		// reinterpret a checksum or mixed-case failure as a Byron address.
 		if hasShelleyAddressHRP(addr) {
+			if err != nil {
+				err = fmt.Errorf("NewAddress: bech32 decode no limit: %w", err)
+			}
 			return Address{}, err
 		}
 		// bech32 failed — try base58 (Byron addresses)
 		decoded = base58.Decode(addr)
 		if len(decoded) == 0 {
+			if err != nil {
+				err = fmt.Errorf("NewAddress: bech32 decode no limit: %w", err)
+			}
 			return Address{}, err
 		}
 	}

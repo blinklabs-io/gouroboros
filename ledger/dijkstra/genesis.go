@@ -178,7 +178,7 @@ func (p *DijkstraProtocolParameters) UpdateFromGenesis(
 		&genesis.ConwayGenesis,
 	); err != nil {
 		return fmt.Errorf(
-			"DijkstraProtocolParameters.UpdateFromGenesis: %w",
+			"DijkstraProtocolParameters.UpdateFromGenesis: update conway parameters from genesis: %w",
 			err,
 		)
 	}

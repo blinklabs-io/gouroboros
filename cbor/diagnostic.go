@@ -113,6 +113,12 @@ func ParseDiagnosticWithLimits(
 	limits DiagnosticParseLimits,
 ) (*DiagnosticNode, error) {
 	node, _, err := parseDiagnosticWithBudget(data, limits, nil)
+	if err != nil {
+		err = fmt.Errorf(
+			"ParseDiagnosticWithLimits: parse diagnostic with budget: %w",
+			err,
+		)
+	}
 	return node, err
 }
 
@@ -139,7 +145,7 @@ func parseDiagnosticWithBudget(
 		// A tag-24 payload is already owned and charged by the outer tree.
 		if err := budget.process(len(data)); err != nil {
 			return nil, nil, fmt.Errorf(
-				"parseDiagnosticWithBudget: process: %w",
+				"parseDiagnosticWithBudget: process diagnostic budget: %w",
 				err,
 			)
 		}

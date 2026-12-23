@@ -62,7 +62,10 @@ func (d *StreamDecoder) startDiagnostic(limits DiagnosticParseLimits) error {
 		return fmt.Errorf("StreamDecoder.startDiagnostic: retain: %w", err)
 	}
 	if err := budget.process(len(d.data)); err != nil {
-		return fmt.Errorf("StreamDecoder.startDiagnostic: process: %w", err)
+		return fmt.Errorf(
+			"StreamDecoder.startDiagnostic: process diagnostic budget: %w",
+			err,
+		)
 	}
 	position := d.Position()
 	d.data = bytes.Clone(d.data)

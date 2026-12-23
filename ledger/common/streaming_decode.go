@@ -80,7 +80,10 @@ func decodeBlockArray(
 		)
 	}
 	if err := stream.Advance(int(headerSize)); err != nil {
-		return nil, 0, fmt.Errorf("decodeBlockArray: advance: %w", err)
+		return nil, 0, fmt.Errorf(
+			"decodeBlockArray: advance immutable cursor: %w",
+			err,
+		)
 	}
 
 	capacity := componentCount
@@ -95,7 +98,10 @@ func decodeBlockArray(
 		}
 		if indefinite && data[position] == 0xff {
 			if err := stream.Advance(1); err != nil {
-				return nil, 0, fmt.Errorf("decodeBlockArray: advance: %w", err)
+				return nil, 0, fmt.Errorf(
+					"decodeBlockArray: advance immutable cursor: %w",
+					err,
+				)
 			}
 			break
 		}
@@ -107,7 +113,10 @@ func decodeBlockArray(
 		}
 		offset, length, err := stream.Skip()
 		if err != nil {
-			return nil, 0, fmt.Errorf("decodeBlockArray: skip: %w", err)
+			return nil, 0, fmt.Errorf(
+				"decodeBlockArray: skip immutable cursor: %w",
+				err,
+			)
 		}
 		components = append(
 			components,

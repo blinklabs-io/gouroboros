@@ -172,7 +172,7 @@ func (s *Server) handleBlockRequest(msg protocol.Message) error {
 				)
 		}
 		return fmt.Errorf(
-			"Server.handleBlockRequest: block request func: %w",
+			"Server.handleBlockRequest: run block request callback: %w",
 			err,
 		)
 	}
@@ -223,7 +223,7 @@ func (s *Server) handleBlockTxsRequest(msg protocol.Message) error {
 				)
 		}
 		return fmt.Errorf(
-			"Server.handleBlockTxsRequest: block txs request func: %w",
+			"Server.handleBlockTxsRequest: run block txs request callback: %w",
 			err,
 		)
 	}
@@ -256,7 +256,7 @@ func (s *Server) handleVotesRequest(msg protocol.Message) error {
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"Server.handleVotesRequest: votes request func: %w",
+			"Server.handleVotesRequest: run votes request callback: %w",
 			err,
 		)
 	}
@@ -299,7 +299,7 @@ func (s *Server) handleBlockRangeRequest(msg protocol.Message) error {
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"Server.handleBlockRangeRequest: block range request func: %w",
+			"Server.handleBlockRangeRequest: run block range request callback: %w",
 			err,
 		)
 	}

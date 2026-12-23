@@ -178,6 +178,9 @@ func CalculateRollingNonce(
 	copy(a.Value[:], prevBlockNonce)
 	copy(b.Value[:], blockNonce)
 	nonce, err := CombineNonces(a, b)
+	if err != nil {
+		err = fmt.Errorf("CalculateRollingNonce: combine nonces: %w", err)
+	}
 	return Blake2b256(nonce.Value), err
 }
 
