@@ -993,16 +993,6 @@ type BabbageTransactionOutput struct {
 	legacyOutput   bool
 }
 
-// babbageTransactionOutputKeys holds the raw values of a map-form output so
-// that the presence of the required keys can be checked without decoding them
-// a second time.
-type babbageTransactionOutputKeys struct {
-	Address cbor.RawMessage `cbor:"0,keyasint"`
-	Value   cbor.RawMessage `cbor:"1,keyasint"`
-	Datum   cbor.RawMessage `cbor:"2,keyasint"`
-	Script  cbor.RawMessage `cbor:"3,keyasint"`
-}
-
 func (o *BabbageTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 	return decodeBabbageTransactionOutput(o, cborData, false)
 }
@@ -1021,20 +1011,19 @@ func decodeBabbageTransactionOutput(
 		if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
 			return err
 		}
-		// NOTE: Cardano.Ledger.Babbage.TxOut declares the address (key 0) and
-		// value (key 1) as required fields on every keyed decoding path. The
-		// struct tags are omitempty, so a missing key cannot be told from a
-		// zero value after decoding and presence is checked on the raw map.
-		var present babbageTransactionOutputKeys
-		if _, err := cbor.DecodeLedgerMap(cborData, &present); err != nil {
+		// NOTE: Cardano.Ledger.Babbage.TxOut requires address (key 0) and
+		// value (key 1). The struct tags are omitempty, so a missing key
+		// cannot be told from a zero value after typed decoding.
+		presentAddress, presentValue, err := babbageOutputRequiredKeys(cborData)
+		if err != nil {
 			return err
 		}
-		if len(present.Address) == 0 {
+		if !presentAddress {
 			return errors.New(
 				"babbage transaction output map is missing the address (key 0)",
 			)
 		}
-		if len(present.Value) == 0 {
+		if !presentValue {
 			return errors.New(
 				"babbage transaction output map is missing the value (key 1)",
 			)
@@ -1074,6 +1063,50 @@ func decodeBabbageTransactionOutput(
 	// Save original CBOR
 	o.SetCborReference(cborData)
 	return nil
+}
+
+func babbageOutputRequiredKeys(data []byte) (bool, bool, error) {
+	count, headerSize, indefinite := cbor.MapInfo(data)
+	if count < 0 {
+		return false, false, errors.New("invalid babbage output map")
+	}
+	cursor, err := cbor.NewImmutableCursor(data)
+	if err != nil {
+		return false, false, err
+	}
+	if err := cursor.Advance(int(headerSize)); err != nil {
+		return false, false, err
+	}
+	var address, value bool
+	for i := 0; indefinite || i < count; i++ {
+		if indefinite && cursor.Position() < len(data) &&
+			data[cursor.Position()] == 0xff {
+			break
+		}
+		start, size, err := cursor.Skip()
+		if err != nil {
+			return false, false, err
+		}
+		keyBytes := data[start : start+size]
+		if len(keyBytes) == 1 {
+			address = address || keyBytes[0] == 0
+			value = value || keyBytes[0] == 1
+		} else if keyBytes[0]&0xe0 == 0 ||
+			keyBytes[0]&0xe0 == cbor.CborTypeTag {
+			var key uint64
+			if _, err := cbor.Decode(keyBytes, &key); err == nil {
+				address = address || key == 0
+				value = value || key == 1
+			}
+		}
+		if address && value {
+			break
+		}
+		if _, _, err := cursor.Skip(); err != nil {
+			return false, false, err
+		}
+	}
+	return address, value, nil
 }
 
 func (o *BabbageTransactionOutput) MarshalCBOR() ([]byte, error) {

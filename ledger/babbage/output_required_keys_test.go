@@ -27,6 +27,24 @@ func babbageOutputRequiredKeysFixtures() (addr, value []byte) {
 	return addr, value
 }
 
+var benchmarkBabbageOutput *BabbageTransactionOutput
+
+func BenchmarkBabbageTransactionOutputMapDecode(b *testing.B) {
+	addr, value := babbageOutputRequiredKeysFixtures()
+	encoded := append([]byte{0xa2, 0x00}, addr...)
+	encoded = append(encoded, 0x01)
+	encoded = append(encoded, value...)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var err error
+		benchmarkBabbageOutput, err = NewBabbageTransactionOutputFromCbor(encoded)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestBabbageTransactionOutputMapRequiresAddressAndValue(t *testing.T) {
 	t.Parallel()
 	addr, value := babbageOutputRequiredKeysFixtures()
