@@ -258,25 +258,25 @@ func IsSlotLeaderFromComponentsWithMode(
 // SimpleVRFSigner is a simple implementation of VRFSigner using the vrf package.
 // This can be used for testing or when keys are available in memory.
 type SimpleVRFSigner struct {
-	secretKey []byte
+	prover    *vrf.PreparedProver
 	publicKey []byte
 }
 
 // NewSimpleVRFSigner creates a new SimpleVRFSigner from a 32-byte seed.
 func NewSimpleVRFSigner(seed []byte) (*SimpleVRFSigner, error) {
-	pk, sk, err := vrf.KeyGen(seed)
+	prover, err := vrf.NewPreparedProver(seed)
 	if err != nil {
 		return nil, err
 	}
 	return &SimpleVRFSigner{
-		secretKey: sk,
-		publicKey: pk,
+		prover:    prover,
+		publicKey: prover.PublicKey(),
 	}, nil
 }
 
 // Prove generates a VRF proof for the given input.
 func (s *SimpleVRFSigner) Prove(input []byte) ([]byte, []byte, error) {
-	return vrf.Prove(s.secretKey, input)
+	return s.prover.Prove(input)
 }
 
 // PublicKey returns the VRF verification key.
@@ -286,9 +286,7 @@ func (s *SimpleVRFSigner) PublicKey() []byte {
 
 // Destroy zeroes the secret key material. Call when the signer is no longer needed.
 func (s *SimpleVRFSigner) Destroy() {
-	for i := range s.secretKey {
-		s.secretKey[i] = 0
-	}
+	s.prover.Destroy()
 }
 
 // FindNextSlotLeadership finds the next slot where the pool is eligible to be leader.

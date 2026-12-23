@@ -383,12 +383,19 @@ func byronStateWithInput(
 	}}).Build()
 }
 
+var byronStateSizeLimits = common.ByronSizeLimits{
+	MaxTxSize:     1 << 30,
+	MaxBlockSize:  1 << 30,
+	MaxHeaderSize: 1 << 30,
+}
+
 func byronStateConfig(state common.LedgerState) common.VerifyConfig {
 	return common.VerifyConfig{
 		LedgerState: state,
 		ByronTxFeePolicy: &common.ByronTxFeePolicy{
 			Summand: 1_000_000_000,
 		},
+		ByronSizeLimits:           &byronStateSizeLimits,
 		SkipStakePoolValidation:   true,
 		SkipBlockLimitsValidation: true,
 	}

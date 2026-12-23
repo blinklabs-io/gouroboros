@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -25,6 +26,25 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/stretchr/testify/require"
 )
+
+func BenchmarkDijkstraLeiosTransactionDecode(b *testing.B) {
+	hexData, err := os.ReadFile(
+		"testdata/cardano_ledger_dijkstra_w30_tx.hex",
+	)
+	require.NoError(b, err)
+	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(b, err)
+	placeholder := []byte{0x42, 0x7b, 0x7d}
+	validHash := append([]byte{0x58, 0x20}, make([]byte, 32)...)
+	txCbor = bytes.ReplaceAll(txCbor, placeholder, validHash)
+	txCbor = stripLegacyAccountBalanceIntervals(b, txCbor)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, err := NewDijkstraTransactionFromCbor(txCbor)
+		require.NoError(b, err)
+	}
+}
 
 // The decoders scan their input for indefinite-length containers before
 // decoding, so these inputs have none and measure the cost of that scan.

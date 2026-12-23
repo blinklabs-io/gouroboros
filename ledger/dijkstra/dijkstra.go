@@ -310,6 +310,10 @@ type DijkstraBlockBody struct {
 	PerasCertificate []byte
 }
 
+// maxDijkstraBlockTransactions is the CDDL bound on block_body transactions
+// (`[0*65535 block_transaction]`).
+const maxDijkstraBlockTransactions = 65535
+
 // decodeDijkstraBlockTransactions decodes a definite- or indefinite-length
 // transaction array one entry at a time. Each entry can be a single byte, so
 // the declared count must not size any per-entry allocation before the
@@ -320,6 +324,9 @@ func decodeDijkstraBlockTransactions(
 	count, headerSize, indefinite := cbor.ArrayInfo(raw)
 	if count < 0 {
 		return nil, errors.New("decode Dijkstra transactions: not an array")
+	}
+	if !indefinite && count > maxDijkstraBlockTransactions {
+		return nil, dijkstraBlockTransactionCountError(count)
 	}
 	entries := raw[headerSize:]
 	dec, err := cbor.NewStreamDecoder(entries)
@@ -337,6 +344,9 @@ func decodeDijkstraBlockTransactions(
 			}
 			if entries[pos] == 0xff {
 				break
+			}
+			if idx >= maxDijkstraBlockTransactions {
+				return nil, dijkstraBlockTransactionCountError(idx + 1)
 			}
 		}
 		start, length, err := dec.Skip()
@@ -366,6 +376,15 @@ func decodeDijkstraBlockTransactions(
 		txs = append(txs, *tx)
 	}
 	return txs, nil
+}
+
+func dijkstraBlockTransactionCountError(count int) error {
+	return fmt.Errorf(
+		"decode Dijkstra transactions: count %d exceeds %d: %w",
+		count,
+		maxDijkstraBlockTransactions,
+		common.ErrDecodeBoundExceeded,
+	)
 }
 
 func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
@@ -417,6 +436,13 @@ func (b DijkstraBlockBody) MarshalCBOR() ([]byte, error) {
 	var perasField any
 	if b.PerasCertificate != nil {
 		perasField = b.PerasCertificate
+	}
+	if len(txs) > maxDijkstraBlockTransactions {
+		return nil, fmt.Errorf(
+			"encode Dijkstra transactions: count %d exceeds %d",
+			len(txs),
+			maxDijkstraBlockTransactions,
+		)
 	}
 	rawTxs := make([]cbor.RawMessage, len(txs))
 	invalid := make(map[uint]struct{}, len(b.InvalidTransactions))

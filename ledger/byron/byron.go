@@ -776,17 +776,30 @@ func (t *ByronTransaction) ValidateVKeyWitnesses(protocolMagic uint32) error {
 // ValidateAgainstUtxo verifies a Byron transaction using the UTxO set it
 // consumes. Byron fees are implicit: the fee is the resolved input value minus
 // the output value and must be at least the minimum from feePolicy, which is
-// required.
+// required. The serialized transaction, witnesses included, must not exceed
+// limits.MaxTxSize, which is also required.
 func (t *ByronTransaction) ValidateAgainstUtxo(
 	protocolMagic uint32,
 	state common.UtxoState,
 	feePolicy *common.ByronTxFeePolicy,
+	limits *common.ByronSizeLimits,
 ) error {
 	if state == nil {
 		return errors.New("byron transaction validation requires UTxO state")
 	}
 	if feePolicy == nil {
 		return errors.New("byron transaction validation requires a fee policy")
+	}
+	if limits == nil {
+		return errors.New("byron transaction validation requires size limits")
+	}
+	// validateTxAux checks the size, witnesses included, before anything else.
+	if txSize := uint64(len(t.Cbor())); txSize > limits.MaxTxSize {
+		return fmt.Errorf(
+			"byron transaction size %d exceeds maximum %d",
+			txSize,
+			limits.MaxTxSize,
+		)
 	}
 	// The reference decodes both lists as NonEmpty. Without this, a
 	// transaction with no inputs is vacuously redeem-only and pays no fee.
@@ -863,12 +876,14 @@ func (t *ByronTransaction) ValidateAgainstUtxo(
 	if err := t.ValidateVKeyWitnesses(protocolMagic); err != nil {
 		return err
 	}
+	// The reference balances every output in the body, not only the prefix
+	// that Produced turns into UTxOs.
 	outputValue := new(big.Int)
-	for idx, utxo := range t.Produced() {
-		if utxo.Output == nil {
+	for idx, output := range t.Outputs() {
+		if output == nil {
 			return fmt.Errorf("byron transaction output %d is nil", idx)
 		}
-		amount := utxo.Output.Amount()
+		amount := output.Amount()
 		if amount == nil || amount.Sign() < 0 {
 			return fmt.Errorf(
 				"byron transaction output %d has invalid value",

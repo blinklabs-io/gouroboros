@@ -74,7 +74,11 @@ func (a *DijkstraEbAnnouncement) UnmarshalCBOR(data []byte) error {
 		return fmt.Errorf("invalid eb_size: %w", err)
 	}
 	if size > maxLeiosAnnouncedEbSize {
-		return fmt.Errorf("invalid eb_size: %d exceeds uint32", size)
+		return fmt.Errorf(
+			"invalid eb_size: %d exceeds uint32: %w",
+			size,
+			common.ErrDecodeBoundExceeded,
+		)
 	}
 	a.EbHash = common.NewBlake2b256(hashBytes)
 	a.EbSize = uint32(size) // #nosec G115 -- bounded above
