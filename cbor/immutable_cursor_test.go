@@ -108,7 +108,7 @@ func TestImmutableCursorDecodeRawView(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, start)
 	require.Equal(t, wire[:3], raw)
-	require.Equal(t, &wire[0], &raw[0])
+	require.Same(t, &wire[0], &raw[0])
 	require.Equal(t, 3, cur.Position())
 	var next uint64
 	_, _, err = cur.Decode(&next)
