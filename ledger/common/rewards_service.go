@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/big"
 )
 
 // RewardService provides reward calculation services for the ledger
@@ -50,13 +49,20 @@ func (rs *RewardService) CalculateEpochRewards(
 		)
 	}
 
-	// Get protocol parameters (this would need to be implemented in the ledger state)
-	// For now, use default parameters
-	params := RewardParameters{
-		DesiredPools:      500,              // nOpt
-		MonetaryExpansion: 3000,             // 0.3%
-		TreasuryGrowth:    2000,             // 20%
-		PoolInfluence:     big.NewRat(1, 1), // a0 = 1
+	paramsState, ok := rs.ledgerState.(RewardParametersState)
+	if !ok {
+		return nil, fmt.Errorf(
+			"ledger state %T does not provide reward parameters",
+			rs.ledgerState,
+		)
+	}
+	params, err := paramsState.GetRewardParameters(epoch)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"failed to get reward parameters for epoch %d: %w",
+			epoch,
+			err,
+		)
 	}
 
 	// Calculate rewards
