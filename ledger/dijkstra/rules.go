@@ -3540,6 +3540,10 @@ func validateDijkstraPlutusV4Scripts(
 	if err != nil {
 		return nil, fmt.Errorf("build Plutus V4 evaluation context: %w", err)
 	}
+	// A script failure is held while the remaining contexts are built: a
+	// top-level guard's context translates every sub-transaction, so a later
+	// redeemer can still raise a context error, which takes precedence.
+	var failure *conway.PlutusScriptFailedError
 	for key, value := range redeemers.Iter() {
 		if _, ok := keys[key]; !ok {
 			continue
@@ -3563,6 +3567,9 @@ func validateDijkstraPlutusV4Scripts(
 		if err != nil {
 			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
+		if failure != nil {
+			continue
+		}
 		units := value.ExUnits
 		if budget != nil {
 			units = *budget
@@ -3574,18 +3581,22 @@ func validateDijkstraPlutusV4Scripts(
 			evalContext,
 		)
 		if err != nil {
-			return used, conway.PlutusScriptFailedError{
+			failure = &conway.PlutusScriptFailedError{
 				ScriptHash: purpose.ScriptHash(),
 				Tag:        key.Tag,
 				Index:      key.Index,
 				Err:        err,
 				Logs:       logs,
 			}
+			continue
 		}
 		used[key] = common.PlutusScriptEvaluation{
 			ExUnits: usedUnits,
 			Logs:    logs,
 		}
+	}
+	if failure != nil {
+		return used, *failure
 	}
 	return used, nil
 }
