@@ -49,7 +49,7 @@ func (rs *RewardService) CalculateEpochRewards(
 		)
 	}
 
-	paramsState, ok := rs.ledgerState.(RewardParametersState)
+	paramsState, ok := UnwrapLedgerState(rs.ledgerState).(RewardParametersState)
 	if !ok {
 		return nil, fmt.Errorf(
 			"ledger state %T does not provide reward parameters",
