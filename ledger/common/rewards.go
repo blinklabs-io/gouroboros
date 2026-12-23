@@ -105,6 +105,11 @@ type RewardSnapshot struct {
 	// Delegator stake by pool
 	DelegatorStake map[PoolKeyHash]map[AddrKeyHash]uint64
 
+	// ScriptStakeCredentials marks the stake credentials in DelegatorStake
+	// that are script hashes rather than key hashes. A member reward to a
+	// marked credential is paid to a script RewardCredential.
+	ScriptStakeCredentials map[AddrKeyHash]bool
+
 	// Pool parameters
 	PoolParams map[PoolKeyHash]*PoolRegistrationCertificate
 
@@ -760,10 +765,11 @@ func CalculateRewards(
 					sigma,
 				)
 				if credit(member, reward) {
-					pr.DelegatorRewards[keyRewardCredential(member)] = reward
+					recipient := memberRewardCredential(snapshot, member)
+					pr.DelegatorRewards[recipient] = reward
 					if !aggregated {
-						owed[keyRewardCredential(member)] = append(
-							owed[keyRewardCredential(member)],
+						owed[recipient] = append(
+							owed[recipient],
 							owedReward{pool: poolID, amount: reward},
 						)
 					}
@@ -854,9 +860,16 @@ func rewardCredential(credential Credential) RewardCredential {
 	}
 }
 
-func keyRewardCredential(hash AddrKeyHash) RewardCredential {
+func memberRewardCredential(
+	snapshot RewardSnapshot,
+	hash AddrKeyHash,
+) RewardCredential {
+	credType := CredentialTypeAddrKeyHash
+	if snapshot.ScriptStakeCredentials[hash] {
+		credType = CredentialTypeScriptHash
+	}
 	return RewardCredential{
-		CredType:   CredentialTypeAddrKeyHash,
+		CredType:   uint(credType),
 		Credential: CredentialHash(hash),
 	}
 }
