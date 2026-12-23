@@ -73,24 +73,33 @@ func (c *Credential) unmarshalCBOR(
 			2,
 			"credential",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"Credential.unmarshalCBOR: validate cbor array length: %w",
+				err,
+			)
 		}
 		var fields []cbor.RawMessage
 		if _, err := cbor.Decode(cborData, &fields); err != nil {
-			return err
+			return fmt.Errorf(
+				"Credential.unmarshalCBOR: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(fields) != 2 {
 			return errors.New("credential must be a two-element CBOR array")
 		}
 		if _, err := cbor.Decode(fields[0], &tmp.CredType); err != nil {
-			return err
+			return fmt.Errorf("Credential.unmarshalCBOR: cbor decode: %w", err)
 		}
 		if err := unmarshalByteStringDefOrIndef(
 			fields[1],
 			tmp.Credential[:],
 			"blake2b-224 hash",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"Credential.unmarshalCBOR: unmarshal byte string def or indef: %w",
+				err,
+			)
 		}
 	} else if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return err

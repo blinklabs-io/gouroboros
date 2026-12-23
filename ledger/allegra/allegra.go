@@ -65,21 +65,33 @@ func (b *AllegraBlock) UnmarshalCBOR(cborData []byte) error {
 	type tAllegraBlock AllegraBlock
 	var tmp tAllegraBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraBlock.UnmarshalCBOR: decode tAllegraBlock: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
 		len(tmp.TransactionBodies),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraBlock.UnmarshalCBOR: validate indices: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraAllegra,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraBlock.UnmarshalCBOR: validate auxiliary data for era: %w",
+			err,
+		)
 	}
 	for _, witnessSet := range tmp.TransactionWitnessSets {
 		if err := common.ValidateNativeScriptConstructors(witnessSet.WsNativeScripts, 5); err != nil {
-			return err
+			return fmt.Errorf(
+				"AllegraBlock.UnmarshalCBOR: common validate native script constructors: %w",
+				err,
+			)
 		}
 	}
 	*b = AllegraBlock(tmp)
@@ -96,7 +108,10 @@ func (b *AllegraBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -191,7 +206,7 @@ func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("AllegraBlock.Utxorpc: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -262,18 +277,30 @@ func (b *AllegraTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		Withdrawals common.PreConwayWithdrawals `cbor:"5,keyasint,omitempty"`
 	}
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransactionBody.UnmarshalCBOR: cbor decode ledger map: %w",
+			err,
+		)
 	}
 	tmp.TxWithdrawals = tmp.Withdrawals
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransactionBody.UnmarshalCBOR: common validate pre conway certificate types: %w",
+			err,
+		)
 	}
 	*b = AllegraTransactionBody(tmp.tAllegraTransactionBody)
 	if err := b.DecodeValidityIntervalUpperBoundPresence(cborData, b.Ttl); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransactionBody.UnmarshalCBOR: decode AllegraTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCbor(cborData)
 	return nil
@@ -415,11 +442,17 @@ func (t *AllegraTransaction) UnmarshalCBOR(cborData []byte) error {
 	}
 	dec, err := cbor.NewStreamDecoder(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransaction.UnmarshalCBOR: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	var txArray []cbor.RawMessage
 	if _, _, err := dec.Decode(&txArray); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransaction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	// Ensure we have 3 components (body, witness, metadata)
 	if len(txArray) != 3 {
@@ -436,7 +469,10 @@ func (t *AllegraTransaction) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("failed to decode transaction witness set: %w", err)
 	}
 	if err := common.ValidateNativeScriptConstructors(t.WitnessSet.WsNativeScripts, 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"AllegraTransaction.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 	// Handle metadata (component 3, index 2) - always present, but may be CBOR nil
 	// Store raw auxiliary data bytes (including any scripts)
@@ -687,7 +723,10 @@ func NewAllegraBlockFromCbor(
 			EraNameAllegra,
 			4, // Allegra has 4 elements: header, txs, witnesses, aux
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewAllegraBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

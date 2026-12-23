@@ -25,15 +25,24 @@ import (
 // UnmarshalCBOR admits every vote-ID shape before typed slice allocation.
 func (m *MsgVotesRequest) UnmarshalCBOR(data []byte) error {
 	if err := cborpreflight.ValidateItemDepth(data, 4, "vote request"); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotesRequest.UnmarshalCBOR: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	if err := validateVoteRequest(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotesRequest.UnmarshalCBOR: validate vote request: %w",
+			err,
+		)
 	}
 	type request MsgVotesRequest
 	var tmp request
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotesRequest.UnmarshalCBOR: decode request: %w",
+			err,
+		)
 	}
 	*m = MsgVotesRequest(tmp)
 	return nil
@@ -87,7 +96,7 @@ func (c *cborCursor) skipTags() error {
 			return errors.New("CBOR tag nesting limit")
 		}
 		if _, _, err := c.header(0xc0); err != nil {
-			return err
+			return fmt.Errorf("cborCursor.skipTags: header: %w", err)
 		}
 	}
 	return nil
@@ -96,7 +105,7 @@ func (c *cborCursor) skipTags() error {
 func (c *cborCursor) unsigned() (uint64, error) {
 	start := c.pos
 	if err := c.skipTags(); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("cborCursor.unsigned: skip tags: %w", err)
 	}
 	tagged := c.pos != start
 	if c.pos >= len(c.data) {
@@ -108,13 +117,13 @@ func (c *cborCursor) unsigned() (uint64, error) {
 		var err error
 		value, _, err = c.header(0)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("cborCursor.unsigned: header: %w", err)
 		}
 	case 0x40:
 		// Positive bignum tags can still encode a uint64, including leading zeros.
 		length, _, err := c.header(0x40)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("cborCursor.unsigned: header: %w", err)
 		}
 		// #nosec G115 -- pos is within data, so the remainder is non-negative.
 		if length > uint64(len(c.data)-c.pos) {
@@ -134,7 +143,7 @@ func (c *cborCursor) unsigned() (uint64, error) {
 func decodeTaggedUnsigned(data []byte) (uint64, error) {
 	var value uint64
 	if _, err := cbor.Decode(data, &value); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("decodeTaggedUnsigned: cbor decode: %w", err)
 	}
 	return value, nil
 }
@@ -142,18 +151,18 @@ func decodeTaggedUnsigned(data []byte) (uint64, error) {
 func validateVoteRequest(data []byte) error {
 	c := cborCursor{data: data}
 	if err := c.skipTags(); err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: skip tags: %w", err)
 	}
 	count, indefinite, err := c.header(0x80)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: header: %w", err)
 	}
 	if !indefinite && count != 2 {
 		return errors.New("vote request must have two fields")
 	}
 	messageType, err := c.unsigned()
 	if err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: unsigned: %w", err)
 	}
 	if messageType != MessageTypeVotesRequest {
 		return fmt.Errorf(
@@ -162,13 +171,13 @@ func validateVoteRequest(data []byte) error {
 		)
 	}
 	if err := c.skipTags(); err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: skip tags: %w", err)
 	}
 	// A nil VoteIds slice is encoded as null by NewMsgVotesRequest.
 	if c.pos < len(data) && (data[c.pos] == 0xf6 || data[c.pos] == 0xf7) {
 		c.pos++
 		if err := c.end(indefinite); err != nil {
-			return err
+			return fmt.Errorf("validateVoteRequest: end: %w", err)
 		}
 		if c.pos != len(data) {
 			return errors.New("trailing vote request data")
@@ -177,7 +186,7 @@ func validateVoteRequest(data []byte) error {
 	}
 	count, listIndefinite, err := c.header(0x80)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: header: %w", err)
 	}
 	// Every two-scalar ID needs an array header and at least two scalar bytes.
 	// #nosec G115 -- pos is within data, so the remainder is non-negative.
@@ -219,11 +228,11 @@ func validateVoteRequest(data []byte) error {
 			}
 		}
 		if err := c.end(itemIndefinite); err != nil {
-			return err
+			return fmt.Errorf("validateVoteRequest: end: %w", err)
 		}
 	}
 	if err := c.end(indefinite); err != nil {
-		return err
+		return fmt.Errorf("validateVoteRequest: end: %w", err)
 	}
 	if c.pos != len(data) {
 		return errors.New("trailing vote request data")

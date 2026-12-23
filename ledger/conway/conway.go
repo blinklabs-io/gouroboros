@@ -82,7 +82,10 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 
 	var tmp tmpConwayBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: decode tmpConwayBlock: %w",
+			err,
+		)
 	}
 	if len(tmp.InvalidTransactions) == 0 ||
 		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
@@ -90,12 +93,18 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	var invalidTransactions []uint64
 	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraConway,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: validate auxiliary data for era: %w",
+			err,
+		)
 	}
 
 	// Convert the wire indices to the platform type without discarding values.
@@ -125,7 +134,10 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
 		len(tmp.TransactionBodies),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: validate indices: %w",
+			err,
+		)
 	}
 
 	// Assign the other fields
@@ -145,7 +157,10 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -274,7 +289,7 @@ func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ConwayBlock.Utxorpc: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -304,7 +319,10 @@ type ConwayBlockHeader struct {
 func (h *ConwayBlockHeader) UnmarshalCBOR(data []byte) error {
 	var decoded babbage.BabbageBlockHeader
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayBlockHeader.UnmarshalCBOR: decode babbage.BabbageBlockHeader: %w",
+			err,
+		)
 	}
 	if decoded.Body.ProtoVersion.Major > 12 {
 		return fmt.Errorf(
@@ -367,7 +385,10 @@ func (r *ConwayRedeemers) UnmarshalCBOR(cborData []byte) error {
 			// never changes them.
 			r.Redeemers = nil
 			if _, err := cbor.DecodeLenient(cborData, &r.Redeemers); err != nil {
-				return err
+				return fmt.Errorf(
+					"ConwayRedeemers.UnmarshalCBOR: decode CBOR map: %w",
+					err,
+				)
 			}
 		}
 		if len(r.Redeemers) == 0 {
@@ -379,7 +400,10 @@ func (r *ConwayRedeemers) UnmarshalCBOR(cborData []byte) error {
 	r.Redeemers = nil
 	_, err := cbor.Decode(cborData, &r.legacyRedeemers)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayRedeemers.UnmarshalCBOR: decode alonzo.AlonzoRedeemers: %w",
+			err,
+		)
 	}
 	if len(r.legacyRedeemers.Redeemers) == 0 {
 		return errors.New("conway redeemer list must not be empty")
@@ -422,7 +446,10 @@ func (r *ConwayRedeemers) UnmarshalJSON(data []byte) error {
 	r.legacyRedeemers = alonzo.AlonzoRedeemers{}
 	var entries []conwayRedeemerJSON
 	if err := json.Unmarshal(data, &entries); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayRedeemers.UnmarshalJSON: decode CBOR array: %w",
+			err,
+		)
 	}
 	r.Redeemers = make(
 		map[common.RedeemerKey]common.RedeemerValue,
@@ -535,10 +562,16 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	type tConwayTransactionWitnessSet ConwayTransactionWitnessSet
 	var tmp tConwayTransactionWitnessSet
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionWitnessSet.UnmarshalCBOR: decode tConwayTransactionWitnessSet: %w",
+			err,
+		)
 	}
 	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts.Items(), 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionWitnessSet.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 	if err := tmp.WsRedeemers.validateTagLimit(common.RedeemerTagProposing); err != nil {
 		return fmt.Errorf("invalid Conway redeemers: %w", err)
@@ -563,7 +596,10 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 		&tmp.WsPlutusV3Scripts,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return err
+			return fmt.Errorf(
+				"ConwayTransactionWitnessSet.UnmarshalCBOR: check for duplicates always: %w",
+				err,
+			)
 		}
 	}
 	*w = ConwayTransactionWitnessSet(tmp)
@@ -633,7 +669,10 @@ func (s *ConwayTransactionInputSet) UnmarshalCBOR(data []byte) error {
 	}
 	var tmpData []shelley.ShelleyTransactionInput
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionInputSet.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	s.items = tmpData
 	return nil
@@ -739,7 +778,10 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	// fields elsewhere in the package.
 	hasRemovedField, err := conwayTransactionBodyHasField(cborData, 6)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: conway transaction body has field: %w",
+			err,
+		)
 	}
 	if hasRemovedField {
 		return ConwayTransactionBodyFieldError{FieldKey: 6}
@@ -749,12 +791,18 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		return err
 	}
 	if err := validateConwayTransactionBodyFields(fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: validate conway transaction body fields: %w",
+			err,
+		)
 	}
 	type tConwayTransactionBody ConwayTransactionBody
 	var tmp tConwayTransactionBody
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: decode tConwayTransactionBody: %w",
+			err,
+		)
 	}
 	if err := common.ValidateDecodedMapFields(
 		fields,
@@ -763,7 +811,10 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		nil,
 		22,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: common validate decoded map fields: %w",
+			err,
+		)
 	}
 	for idx := range tmp.TxOutputs {
 		if err := common.ValidateNativeScriptOutputConstructor(&tmp.TxOutputs[idx], 5); err != nil {
@@ -776,16 +827,28 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		}
 	}
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := validateConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: validate conway certificate types: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCertificateSet(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: common validate certificate set: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePoolRegistrationOwners(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
 	}
 	// Reject duplicate members in every Conway set encoding, including
 	// untagged arrays.
@@ -799,14 +862,23 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		&tmp.TxReferenceInputs,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return err
+			return fmt.Errorf(
+				"ConwayTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
+				err,
+			)
 		}
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
 	}
 	if err := checkMultiAssetEncoding(tmp.TxMint); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: check multi asset encoding: %w",
+			err,
+		)
 	}
 	if err := tmp.TxMint.ValidateMintQuantities(); err != nil {
 		return fmt.Errorf("mint: %w", err)
@@ -849,10 +921,16 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 	}
 	decoder, err := cbor.NewImmutableCursor(cborData)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"conwayTransactionBodyHasField: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	if err := decoder.Advance(int(headerSize)); err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"conwayTransactionBodyHasField: advance: %w",
+			err,
+		)
 	}
 	for i := 0; indefinite || i < fieldCount; i++ {
 		if indefinite {
@@ -868,7 +946,10 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 		}
 		var field int
 		if _, _, err := decoder.Decode(&field); err != nil {
-			return false, err
+			return false, fmt.Errorf(
+				"conwayTransactionBodyHasField: decode: %w",
+				err,
+			)
 		}
 		if field == wanted {
 			return true, nil
@@ -878,7 +959,10 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 		// remember the original value head before advancing past it.
 		pos := decoder.Position()
 		if _, _, err := decoder.Skip(); err != nil {
-			return false, err
+			return false, fmt.Errorf(
+				"conwayTransactionBodyHasField: skip: %w",
+				err,
+			)
 		}
 		if pos < len(cborData) && cborData[pos]>>5 == 6 {
 			switch field {
@@ -948,7 +1032,10 @@ func validateConwayTransactionBodyFields(
 	}
 	var votingProcedures map[*common.Voter]map[*common.GovActionId]ConwayVotingProcedure
 	if _, err := cbor.Decode(votingProceduresCBOR, &votingProcedures); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateConwayTransactionBodyFields: cbor decode: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -964,7 +1051,10 @@ func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
 		2,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: encode ConwayTransactionBody: %w",
+			err,
+		)
 	}
 	bodyFields, _, err := cbor.DecodeRawMap[uint](encoded)
 	if err != nil {
@@ -1017,7 +1107,10 @@ func checkMultiAssetEncoding[T int64 | uint64 | *big.Int](
 		return nil
 	}
 	if err := assets.CheckForDuplicateKeys(); err != nil {
-		return err
+		return fmt.Errorf(
+			"checkMultiAssetEncoding: check for duplicate keys: %w",
+			err,
+		)
 	}
 	return assets.CheckForZeroAssets()
 }
@@ -1207,7 +1300,10 @@ func (t *ConwayTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	envelope, err := transactionwire.DecodeAlonzoFamilyEnvelope(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransaction.UnmarshalCBOR: transactionwire decode alonzo family envelope: %w",
+			err,
+		)
 	}
 
 	// Decode body
@@ -1222,7 +1318,10 @@ func (t *ConwayTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	isValid, metadataRaw, err := envelope.DecodeValidityAndAuxiliaryData()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayTransaction.UnmarshalCBOR: decode transactionwire.AlonzoFamilyEnvelope: %w",
+			err,
+		)
 	}
 	t.TxIsValid = isValid
 	if len(metadataRaw) > 0 && metadataRaw[0] != 0xF6 &&
@@ -1521,7 +1620,10 @@ func NewConwayBlockFromCbor(
 			EraNameConway,
 			5, // Conway has 5 elements: header, txs, witnesses, aux, invalid
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewConwayBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

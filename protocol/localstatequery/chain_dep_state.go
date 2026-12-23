@@ -157,7 +157,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 		Inner   cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &outer); err != nil {
-		return err
+		return fmt.Errorf(
+			"DebugChainDepStateResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	switch outer.Version {
 	case chainDepStateVersionPraos:
@@ -168,7 +171,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 			"praos chain dependent state",
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"DebugChainDepStateResult.UnmarshalCBOR: tpraos items: %w",
+				err,
+			)
 		}
 		if err := cborpreflight.ValidateMap(
 			fields[1],
@@ -176,7 +182,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 			"praos operational certificate counters",
 			nil,
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"DebugChainDepStateResult.UnmarshalCBOR: cborpreflight validate map: %w",
+				err,
+			)
 		}
 		var p struct {
 			cbor.StructAsArray
@@ -190,7 +199,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 			LastEpochBlockNonce lcommon.Nonce
 		}
 		if _, err := cbor.Decode(outer.Inner, &p); err != nil {
-			return err
+			return fmt.Errorf(
+				"DebugChainDepStateResult.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		r.Protocol = ChainDepStateProtocolPraos
 		r.LastSlot = p.LastSlot
@@ -215,7 +227,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 		// number of fields in the state.
 		listLen, err := cbor.ListLength(outer.Inner)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"DebugChainDepStateResult.UnmarshalCBOR: cbor list length: %w",
+				err,
+			)
 		}
 		switch listLen {
 		case chainDepStateFieldsTPraos:
@@ -224,7 +239,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 			// [[opCertCounters, evolvingNonce, candidateNonce],
 			//  [epochNonce, previousEpochNonce], labNonce].
 			if err := validateTPraosState(outer.Inner); err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: validate t praos state: %w",
+					err,
+				)
 			}
 			var t struct {
 				cbor.StructAsArray
@@ -246,11 +264,17 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 				}
 			}
 			if _, err := cbor.Decode(outer.Inner, &t); err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			lastSlot, err := decodeStrictMaybeSlot(t.LastSlot)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: decode strict maybe slot: %w",
+					err,
+				)
 			}
 			ledgerState := &t.LedgerState
 			r.Protocol = ChainDepStateProtocolTPraos
@@ -278,7 +302,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 				"praos2 chain dependent state",
 			)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: cborpreflight array items: %w",
+					err,
+				)
 			}
 			if err := cborpreflight.ValidateMap(
 				fields[1],
@@ -286,14 +313,20 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 				"praos2 operational certificate counters",
 				nil,
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: cborpreflight validate map: %w",
+					err,
+				)
 			}
 			if _, err := cborpreflight.ArrayItems(
 				fields[8],
 				1,
 				"praos2 announcement",
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: cborpreflight array items: %w",
+					err,
+				)
 			}
 			var p struct {
 				cbor.StructAsArray
@@ -308,7 +341,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 				Announcement        []ChainDepStateAnnouncement
 			}
 			if _, err := cbor.Decode(outer.Inner, &p); err != nil {
-				return err
+				return fmt.Errorf(
+					"DebugChainDepStateResult.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			r.Protocol = ChainDepStateProtocolPraos2
 			r.LastSlot = p.LastSlot
@@ -364,7 +400,10 @@ func (r *DebugChainDepStateResult) UnmarshalCBOR(data []byte) error {
 func tpraosItems(data []byte, want int, label string) ([][]byte, error) {
 	items, err := cborpreflight.ArrayItems(data, want, label)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"tpraosItems: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(items) != want {
 		return nil, fmt.Errorf(
@@ -382,25 +421,28 @@ func tpraosItems(data []byte, want int, label string) ([][]byte, error) {
 func validateTPraosState(data []byte) error {
 	fields, err := tpraosItems(data, chainDepStateFieldsTPraos, "tpraos state")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateTPraosState: tpraos items: %w", err)
 	}
 	if _, err := decodeStrictMaybeSlot(fields[0]); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateTPraosState: decode strict maybe slot: %w",
+			err,
+		)
 	}
 	ledgerState, err := tpraosItems(fields[1], 3, "tpraos ledger state")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateTPraosState: tpraos items: %w", err)
 	}
 	prtclState, err := tpraosItems(ledgerState[0], 3, "tpraos protocol state")
 	if err != nil {
-		return err
+		return fmt.Errorf("validateTPraosState: tpraos items: %w", err)
 	}
 	if err := requireMajorType(
 		prtclState[0],
 		cbor.CborTypeMap,
 		"tpraos operational certificate counters",
 	); err != nil {
-		return err
+		return fmt.Errorf("validateTPraosState: require major type: %w", err)
 	}
 	if err := cborpreflight.ValidateMap(
 		prtclState[0],
@@ -408,7 +450,10 @@ func validateTPraosState(data []byte) error {
 		"tpraos operational certificate counters",
 		nil,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateTPraosState: cborpreflight validate map: %w",
+			err,
+		)
 	}
 	ticknState, err := tpraosItems(
 		ledgerState[1],
@@ -416,7 +461,7 @@ func validateTPraosState(data []byte) error {
 		"tpraos ticked nonce state",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateTPraosState: tpraos items: %w", err)
 	}
 	nonces := [][]byte{
 		prtclState[1], prtclState[2], ticknState[0], ticknState[1],
@@ -424,7 +469,10 @@ func validateTPraosState(data []byte) error {
 	}
 	for _, nonce := range nonces {
 		if _, err := cborpreflight.ArrayItems(nonce, 2, "tpraos nonce"); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateTPraosState: cborpreflight array items: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -445,17 +493,26 @@ func requireMajorType(data []byte, want uint8, label string) error {
 func decodeStrictMaybeSlot(data []byte) (WithOriginSlot, error) {
 	items, err := cborpreflight.ArrayItems(data, 1, "tpraos last slot")
 	if err != nil {
-		return WithOriginSlot{}, err
+		return WithOriginSlot{}, fmt.Errorf(
+			"decodeStrictMaybeSlot: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(items) == 0 {
 		return WithOriginSlot{}, nil
 	}
 	if err := requireMajorType(items[0], 0, "tpraos last slot"); err != nil {
-		return WithOriginSlot{}, err
+		return WithOriginSlot{}, fmt.Errorf(
+			"decodeStrictMaybeSlot: require major type: %w",
+			err,
+		)
 	}
 	var slot uint64
 	if _, err := cbor.Decode(items[0], &slot); err != nil {
-		return WithOriginSlot{}, err
+		return WithOriginSlot{}, fmt.Errorf(
+			"decodeStrictMaybeSlot: cbor decode: %w",
+			err,
+		)
 	}
 	return WithOriginSlot{HasSlot: true, Slot: slot}, nil
 }

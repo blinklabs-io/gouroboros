@@ -16,6 +16,7 @@ package mary
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 
@@ -158,12 +159,18 @@ func (u *MaryProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		common.ProtocolParameterUpdateEraMary,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryProtocolParameterUpdate.UnmarshalCBOR: common validate protocol parameter update domains: %w",
+			err,
+		)
 	}
 	type tMaryProtocolParameterUpdate MaryProtocolParameterUpdate
 	var tmp tMaryProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryProtocolParameterUpdate.UnmarshalCBOR: decode tMaryProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	*u = MaryProtocolParameterUpdate(tmp)
 	u.SetCbor(cborData)

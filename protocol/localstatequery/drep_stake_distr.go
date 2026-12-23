@@ -89,7 +89,10 @@ func (r *DRepStakeDistrResult) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DRepStakeDistrResult.UnmarshalCBOR: decode d rep keyed result: %w",
+			err,
+		)
 	}
 	if entries == nil {
 		entries = DRepStakeDistrResult{}
@@ -127,7 +130,10 @@ func decodeDRepKeyedResult(
 	// A two-element array is the era-mismatch reply, reported below.
 	wrapper, err := decodeBoundedArray(data, 2, what)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"decodeDRepKeyedResult: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(wrapper) != 1 {
 		return fmt.Errorf(
@@ -139,7 +145,10 @@ func decodeDRepKeyedResult(
 	distr := []byte(wrapper[0])
 	dec, err := cbor.NewStreamDecoder(distr)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"decodeDRepKeyedResult: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	var entryCount int
 	indefinite := len(distr) > 0 && distr[0] == cborIndefiniteMapHeader
@@ -210,7 +219,10 @@ func decodeDRepKeyedResult(
 		}
 		seenDrep[decoded] = struct{}{}
 		if err := decodeValue(dec, drep); err != nil {
-			return err
+			return fmt.Errorf(
+				"decodeDRepKeyedResult: decode cbor.StreamDecoder: %w",
+				err,
+			)
 		}
 	}
 	return nil

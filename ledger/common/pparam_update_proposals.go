@@ -16,6 +16,7 @@ package common
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 )
@@ -42,7 +43,10 @@ func DecodeProtocolParameterUpdateProposals[U any](
 	var epoch uint64
 	epochSize, err := cbor.Decode(data[int(headerSize)+mapSize:], &epoch)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf(
+			"DecodeProtocolParameterUpdateProposals: cbor decode: %w",
+			err,
+		)
 	}
 	if int(headerSize)+mapSize+epochSize != len(data) {
 		return nil, 0, errors.New(
@@ -64,7 +68,10 @@ func decodeProposalsGeneric[U any](
 		Epoch   uint64
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf(
+			"decodeProposalsGeneric: cbor decode: %w",
+			err,
+		)
 	}
 	updates, _, err := cbor.DecodeMapIncremental[Blake2b224, U](
 		tmp.Updates,

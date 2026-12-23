@@ -111,7 +111,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		err = stopping.SendDone(ctx, c.Protocol, NewMsgQuit())
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return err
 }
@@ -135,7 +135,7 @@ func (c *Client) Sync() error {
 		return errors.New("notification loop is already running")
 	}
 	if err := c.sendRequests(1); err != nil {
-		return err
+		return fmt.Errorf("Client.Sync: send requests: %w", err)
 	}
 	// Reset pipelined message counter
 	c.pipelinedRequestNext = 0
@@ -211,7 +211,7 @@ func (c *Client) sendRequests(count int) error {
 	}
 	for range count {
 		if err := c.SendMessage(NewMsgNotificationRequestNext()); err != nil {
-			return err
+			return fmt.Errorf("Client.sendRequests: send message: %w", err)
 		}
 	}
 	return nil

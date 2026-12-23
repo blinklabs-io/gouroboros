@@ -84,7 +84,7 @@ func (v *Value) UnmarshalCBOR(data []byte) error {
 	}
 	decMode, err := getDecMode()
 	if err != nil {
-		return err
+		return fmt.Errorf("Value.UnmarshalCBOR: get dec mode: %w", err)
 	}
 	if decMode == nil {
 		return errors.New("CBOR decoder mode not initialized")
@@ -156,7 +156,10 @@ func (v *Value) unmarshalCBORWithBudget(
 			}
 			dec := decMode.NewDecoder(bytes.NewReader(data))
 			if err := dec.Skip(); err != nil {
-				return 0, err
+				return 0, fmt.Errorf(
+					"Value.unmarshalCBORWithBudget: skip: %w",
+					err,
+				)
 			}
 			data = data[:dec.NumBytesRead()]
 		}
@@ -196,7 +199,10 @@ func (v *Value) unmarshalCBORWithBudget(
 			duplicateKeyPolicy,
 		)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.unmarshalCBORWithBudget: decode with mode: %w",
+				err,
+			)
 		}
 		v.value = tmpValue
 		setMapKeyDigest(mapKeyDigestOut, v.value)
@@ -211,7 +217,10 @@ func (v *Value) unmarshalCBORWithBudget(
 			duplicateKeyPolicy,
 		)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.unmarshalCBORWithBudget: decode ByteString: %w",
+				err,
+			)
 		}
 		v.value = tmpValue
 		setMapKeyDigest(mapKeyDigestOut, v.value)
@@ -230,7 +239,10 @@ func (v *Value) unmarshalCBORWithBudget(
 						MaxMapKeyItems,
 					)
 				}
-				return 0, err
+				return 0, fmt.Errorf(
+					"Value.unmarshalCBORWithBudget: count items: %w",
+					err,
+				)
 			}
 			*keyItems -= items - 1
 		}
@@ -243,7 +255,10 @@ func (v *Value) unmarshalCBORWithBudget(
 			duplicateKeyPolicy,
 		)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.unmarshalCBORWithBudget: decode RawTag: %w",
+				err,
+			)
 		}
 		if IsAlternativeTag(tmpTag.Number) {
 			// Constructors/alternatives
@@ -254,7 +269,10 @@ func (v *Value) unmarshalCBORWithBudget(
 				decMode,
 				duplicateKeyPolicy,
 			); err != nil {
-				return 0, err
+				return 0, fmt.Errorf(
+					"Value.unmarshalCBORWithBudget: decode ConstructorDecoder: %w",
+					err,
+				)
 			}
 			v.value = tmpConstr
 		} else if tmpTag.Number == CborTagSet {
@@ -311,7 +329,10 @@ func (v *Value) unmarshalCBORWithBudget(
 			duplicateKeyPolicy,
 		)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.unmarshalCBORWithBudget: decode with mode: %w",
+				err,
+			)
 		}
 		v.value = tmpValue
 		setMapKeyDigest(mapKeyDigestOut, v.value)
@@ -397,11 +418,17 @@ func (b *valueBudget) spendCollections(data []byte) error {
 		switch {
 		case top.major == 4:
 			if err := b.spendArrayElement(); err != nil {
-				return err
+				return fmt.Errorf(
+					"valueBudget.spendCollections: spend array element: %w",
+					err,
+				)
 			}
 		case top.major == 5 && top.read%2 == 0:
 			if err := b.spendMapPair(); err != nil {
-				return err
+				return fmt.Errorf(
+					"valueBudget.spendCollections: spend map pair: %w",
+					err,
+				)
 			}
 		}
 		top.read++
@@ -496,7 +523,10 @@ func (v Value) MarshalJSON() ([]byte, error) {
 		buf = append(buf, `,"json":`...)
 		var err error
 		if buf, err = appendAstJson(buf, v.value); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Value.MarshalJSON: append ast json: %w",
+				err,
+			)
 		}
 	}
 	return append(buf, '}'), nil
@@ -550,10 +580,13 @@ func (v *Value) processMap(
 		}
 
 		if err := spendMapKeyItem(keyItems); err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.processMap: spend map key item: %w",
+				err,
+			)
 		}
 		if err := budget.spendMapPair(); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("Value.processMap: spend map pair: %w", err)
 		}
 		var (
 			key       Value
@@ -602,7 +635,10 @@ func (v *Value) processMap(
 			valueDigestOut = &valueDigest
 		}
 		if err := spendMapKeyItem(keyItems); err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.processMap: spend map key item: %w",
+				err,
+			)
 		}
 		valueLength, valueErr := value.unmarshalCBORWithBudget(
 			data[position:],
@@ -685,10 +721,16 @@ func (v *Value) processArray(
 			valueDigestOut = &valueDigest
 		}
 		if err := spendMapKeyItem(keyItems); err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.processArray: spend map key item: %w",
+				err,
+			)
 		}
 		if err := budget.spendArrayElement(); err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.processArray: spend array element: %w",
+				err,
+			)
 		}
 		valueLength, err := value.unmarshalCBORWithBudget(
 			data[position:],
@@ -701,7 +743,10 @@ func (v *Value) processArray(
 			budget,
 		)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf(
+				"Value.processArray: decode valueBudget: %w",
+				err,
+			)
 		}
 		position += valueLength
 		newValue = append(newValue, value.Value())

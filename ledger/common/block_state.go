@@ -219,12 +219,18 @@ func (b *BlockLedgerState) ApplyTransaction(
 		var err error
 		levels, err = leveled.LedgerEffectLevels()
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.ApplyTransaction: ledger effect levels: %w",
+				err,
+			)
 		}
 	}
 	for _, level := range levels {
 		if err := b.applyLevel(level, pp); err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.ApplyTransaction: apply level: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -238,15 +244,24 @@ func (b *BlockLedgerState) applyLevel(
 	pp ProtocolParameters,
 ) error {
 	if err := b.applyWithdrawals(level.Body.Withdrawals()); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockLedgerState.applyLevel: apply withdrawals: %w",
+			err,
+		)
 	}
 	for _, cert := range level.Body.Certificates() {
 		if err := b.applyCertificate(cert, pp); err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyLevel: apply certificate: %w",
+				err,
+			)
 		}
 	}
 	if err := b.applyDirectDeposits(level.DirectDeposits); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockLedgerState.applyLevel: apply direct deposits: %w",
+			err,
+		)
 	}
 	for idx, proposal := range level.Body.ProposalProcedures() {
 		if idx > int(MaxGovActionIdx) {
@@ -284,7 +299,10 @@ func (b *BlockLedgerState) applyWithdrawals(
 		}
 		balance, err := b.RewardAccountBalance(cred)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyWithdrawals: reward account balance: %w",
+				err,
+			)
 		}
 		// A withdrawal need not drain the account from Dijkstra on, so the
 		// remainder stays available to later transactions.
@@ -306,7 +324,10 @@ func (b *BlockLedgerState) applyDirectDeposits(
 	for _, deposit := range deposits {
 		balance, err := b.RewardAccountBalance(deposit.Credential)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyDirectDeposits: reward account balance: %w",
+				err,
+			)
 		}
 		if balance == nil {
 			continue
@@ -325,7 +346,10 @@ func (b *BlockLedgerState) ApplyCertificateDepositLevel(
 	pp ProtocolParameters,
 ) error {
 	if err := b.applyWithdrawals(level.Body.Withdrawals()); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockLedgerState.ApplyCertificateDepositLevel: apply withdrawals: %w",
+			err,
+		)
 	}
 	for _, certificate := range level.Body.Certificates() {
 		switch certificate.(type) {
@@ -340,7 +364,10 @@ func (b *BlockLedgerState) ApplyCertificateDepositLevel(
 			*UpdateDrepCertificate,
 			*DeregistrationDrepCertificate:
 			if err := b.applyCertificate(certificate, pp); err != nil {
-				return err
+				return fmt.Errorf(
+					"BlockLedgerState.ApplyCertificateDepositLevel: apply certificate: %w",
+					err,
+				)
 			}
 		}
 	}
@@ -431,7 +458,10 @@ func (b *BlockLedgerState) applyMoveInstantaneousRewards(
 		if !adds {
 			pending, _, err := PendingInstantaneousRewardsFor(b, source, *cred)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"BlockLedgerState.applyMoveInstantaneousRewards: pending instantaneous rewards for: %w",
+					err,
+				)
 			}
 			change.Sub(change, pending)
 		}
@@ -467,7 +497,10 @@ func (b *BlockLedgerState) applyCertificate(
 	case *StakeRegistrationCertificate:
 		deposit, err := blockKeyDeposit(pp)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyCertificate: block key deposit: %w",
+				err,
+			)
 		}
 		b.registerAccount(c.StakeCredential, deposit)
 	case *RegistrationCertificate:
@@ -490,7 +523,10 @@ func (b *BlockLedgerState) applyCertificate(
 		b.delegateVote(c.StakeCredential, c.Drep)
 	case *MoveInstantaneousRewardsCertificate:
 		if err := b.applyMoveInstantaneousRewards(c, pp); err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyCertificate: apply move instantaneous rewards: %w",
+				err,
+			)
 		}
 	case *GenesisKeyDelegationCertificate:
 		if delegation, err := GenesisDelegationFromCertificate(c); err == nil {
@@ -509,7 +545,10 @@ func (b *BlockLedgerState) applyCertificate(
 	case *UpdateDrepCertificate:
 		reg, err := b.DRepRegistration(c.DrepCredential)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyCertificate: d rep registration: %w",
+				err,
+			)
 		}
 		if reg == nil {
 			break
@@ -557,7 +596,10 @@ func (b *BlockLedgerState) ApplyPoolCertificates(
 ) error {
 	for _, certificate := range certificates {
 		if _, err := b.applyPoolCertificate(certificate); err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.ApplyPoolCertificates: apply pool certificate: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -589,13 +631,19 @@ func (b *BlockLedgerState) applyPoolRegistration(
 ) error {
 	current, _, err := b.PoolCurrentState(cert.Operator)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockLedgerState.applyPoolRegistration: pool current state: %w",
+			err,
+		)
 	}
 	registered := false
 	if current != nil {
 		registered, err = b.poolRegistered(cert.Operator)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BlockLedgerState.applyPoolRegistration: pool registered: %w",
+				err,
+			)
 		}
 	}
 	pool := b.pool(cert.Operator)
@@ -749,7 +797,10 @@ func (b *BlockLedgerState) PoolCurrentState(
 	if !state.registrationKnown || !state.retirementKnown {
 		baseReg, baseRetirement, err := b.base.PoolCurrentState(pool)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"BlockLedgerState.PoolCurrentState: %w",
+				err,
+			)
 		}
 		if !state.registrationKnown {
 			reg = baseReg
@@ -899,7 +950,7 @@ func (b *BlockLedgerState) DRepRegistration(
 func (b *BlockLedgerState) DRepRegistrations() ([]DRepRegistration, error) {
 	base, err := b.base.DRepRegistrations()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("BlockLedgerState.DRepRegistrations: %w", err)
 	}
 	ret := make([]DRepRegistration, 0, len(base)+len(b.dreps))
 	for _, reg := range base {
@@ -945,7 +996,7 @@ func (b *BlockLedgerState) CommitteeMember(
 ) (*CommitteeMember, error) {
 	member, err := b.base.CommitteeMember(coldKey)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("BlockLedgerState.CommitteeMember: %w", err)
 	}
 	if member == nil {
 		member = b.proposedCommitteeMember(func(cred Credential) bool {
@@ -1155,7 +1206,10 @@ func PendingInstantaneousRewardsFor(
 	if known {
 		pending, err := base.PendingInstantaneousRewards(source, cred)
 		if err != nil {
-			return nil, false, err
+			return nil, false, fmt.Errorf(
+				"PendingInstantaneousRewardsFor: pending instantaneous rewards: %w",
+				err,
+			)
 		}
 		if pending != nil {
 			total.Set(pending)
@@ -1167,7 +1221,10 @@ func PendingInstantaneousRewardsFor(
 		if ok {
 			accumulated, err := totals.InstantaneousRewardsTotal(source)
 			if err != nil {
-				return nil, false, err
+				return nil, false, fmt.Errorf(
+					"PendingInstantaneousRewardsFor: instantaneous rewards total: %w",
+					err,
+				)
 			}
 			known = accumulated == nil || accumulated.Sign() == 0
 		}
@@ -1201,11 +1258,17 @@ func InstantaneousRewardsTotalsFor(
 	}
 	total, err = base.InstantaneousRewardsTotal(source)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, fmt.Errorf(
+			"InstantaneousRewardsTotalsFor: instantaneous rewards total: %w",
+			err,
+		)
 	}
 	transfer, err = base.InstantaneousPotTransfer(source)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, fmt.Errorf(
+			"InstantaneousRewardsTotalsFor: instantaneous pot transfer: %w",
+			err,
+		)
 	}
 	// Copy so the provider's values are never mutated through the result.
 	total = new(big.Int).Set(orZero(total))
@@ -1272,11 +1335,17 @@ func GenesisDelegationsFor(
 	}
 	current, err = base.CurrentGenesisDelegations(slot)
 	if err != nil {
-		return nil, nil, nil, false, err
+		return nil, nil, nil, false, fmt.Errorf(
+			"GenesisDelegationsFor: current genesis delegations: %w",
+			err,
+		)
 	}
 	future, err = base.FutureGenesisDelegations(slot)
 	if err != nil {
-		return nil, nil, nil, false, err
+		return nil, nil, nil, false, fmt.Errorf(
+			"GenesisDelegationsFor: future genesis delegations: %w",
+			err,
+		)
 	}
 	if b := findBlockLedgerState(ls); b != nil {
 		scheduled = slices.Clone(b.genesisFuture)
@@ -1367,7 +1436,10 @@ func (s blockDRepDelegations) DRepDelegation(cred Credential) (*Drep, error) {
 		var err error
 		drep, err = s.base.DRepDelegation(cred)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"blockDRepDelegations.DRepDelegation: %w",
+				err,
+			)
 		}
 	}
 	if drep == nil ||
@@ -1415,7 +1487,10 @@ func (s blockCommitteeCredentials) CommitteeCredentialMember(
 ) (*CommitteeMember, error) {
 	member, err := s.base.CommitteeCredentialMember(cold)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"blockCommitteeCredentials.CommitteeCredentialMember: %w",
+			err,
+		)
 	}
 	if member == nil {
 		member = s.block.proposedCommitteeMember(func(cred Credential) bool {
@@ -1434,7 +1509,10 @@ func (s blockCommitteeCredentials) CommitteeHotCredentialMember(
 	for _, cold := range s.block.coldCredentialsFor(hot) {
 		member, err := s.CommitteeCredentialMember(cold)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"blockCommitteeCredentials.CommitteeHotCredentialMember: committee credential member: %w",
+				err,
+			)
 		}
 		if member != nil {
 			return member, nil
@@ -1487,7 +1565,10 @@ func (s blockCommitteeHotMembers) CommitteeHotCredentialMembers(
 	}
 	baseMembers, err := s.base.CommitteeHotCredentialMembers(hot)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"blockCommitteeHotMembers.CommitteeHotCredentialMembers: %w",
+			err,
+		)
 	}
 	for _, member := range baseMembers {
 		if member == nil || s.block.coldCredentialTouched(member.ColdKey) {
@@ -1523,7 +1604,10 @@ func (s blockCommitteeVoting) CommitteeHotCredentialColdCredentials(
 	ret := s.block.coldCredentialsFor(hot)
 	baseColds, err := s.base.CommitteeHotCredentialColdCredentials(hot)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"committee hot credential cold credentials: %w",
+			err,
+		)
 	}
 	for _, cold := range baseColds {
 		if _, touched := s.block.committeeColdHot[blockCredKey(cold)]; touched {

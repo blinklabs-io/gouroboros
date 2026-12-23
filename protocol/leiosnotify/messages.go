@@ -219,10 +219,16 @@ func (m *MsgBlockAnnouncement) UnmarshalCBOR(data []byte) error {
 		}
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockAnnouncement.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if err := validateAnnouncementEra(tmp.Header.Era); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockAnnouncement.UnmarshalCBOR: validate announcement era: %w",
+			err,
+		)
 	}
 	var tag cbor.Tag
 	if _, err := cbor.Decode(tmp.Header.Wrapped, &tag); err != nil {
@@ -387,7 +393,7 @@ func (m *MsgVotesOffer) MarshalCBOR() ([]byte, error) {
 func encodeVotesOffer(messageType uint8, votes any) ([]byte, error) {
 	encoded, err := cbor.Encode([]any{messageType, votes})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encodeVotesOffer: encode CBOR array: %w", err)
 	}
 	if len(encoded) > MaxVotesOfferBytes {
 		return nil, fmt.Errorf(
@@ -415,7 +421,10 @@ func (m *MsgVotesOffer) UnmarshalCBOR(data []byte) error {
 	}
 	dec, err := cbor.NewUntrustedStreamDecoder(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotesOffer.UnmarshalCBOR: cbor new untrusted stream decoder: %w",
+			err,
+		)
 	}
 	envelopeCount, envelopeIndefinite, err := decodeArrayHeader(dec)
 	if err != nil {
@@ -461,7 +470,7 @@ func (m *MsgVotesOffer) UnmarshalCBOR(data []byte) error {
 			)
 		}
 		if err := dec.Advance(1); err != nil {
-			return err
+			return fmt.Errorf("MsgVotesOffer.UnmarshalCBOR: advance: %w", err)
 		}
 	}
 	if !dec.EOF() {
@@ -573,7 +582,7 @@ func decodeArrayHeader(dec *cbor.StreamDecoder) (int, bool, error) {
 		return 0, false, errors.New("expected array")
 	}
 	if err := dec.Advance(int(headerSize)); err != nil {
-		return 0, false, err
+		return 0, false, fmt.Errorf("decodeArrayHeader: advance: %w", err)
 	}
 	return count, indefinite, nil
 }
@@ -589,7 +598,10 @@ func decodeArrayItems(
 ) ([]cbor.RawMessage, error) {
 	count, indefinite, err := decodeArrayHeader(dec)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeArrayItems: decode cbor.StreamDecoder: %w",
+			err,
+		)
 	}
 	if !indefinite && count > maxCount {
 		return nil, fmt.Errorf(
@@ -602,7 +614,7 @@ func decodeArrayItems(
 	for idx := 0; indefinite || idx < count; idx++ {
 		if indefinite && arrayEnded(dec) {
 			if err := dec.Advance(1); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("decodeArrayItems: advance: %w", err)
 			}
 			break
 		}
@@ -614,7 +626,7 @@ func decodeArrayItems(
 		}
 		start, length, err := dec.Skip()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decodeArrayItems: skip: %w", err)
 		}
 		items = append(items, cbor.RawMessage(dec.RawBytes(start, length)))
 	}
@@ -624,11 +636,17 @@ func decodeArrayItems(
 func decodeBoundedArray(data []byte, maxCount int) ([]cbor.RawMessage, error) {
 	dec, err := cbor.NewStreamDecoder(data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeBoundedArray: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	items, err := decodeArrayItems(dec, maxCount)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeBoundedArray: decode cbor.StreamDecoder: %w",
+			err,
+		)
 	}
 	if !dec.EOF() {
 		return nil, errors.New("trailing CBOR data")

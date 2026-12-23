@@ -162,7 +162,10 @@ func decodeBlockBodyTxs(data []byte) ([][]string, error) {
 	}
 	dec, err := cbor.NewStreamDecoder(body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeBlockBodyTxs: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	var txs [][]string
 	for index := 0; indefinite || index < count; index++ {
@@ -225,7 +228,10 @@ func decodeBlockBodyTxs(data []byte) ([][]string, error) {
 func countIndefiniteItems(data []byte, limit int) (int, error) {
 	dec, err := cbor.NewStreamDecoder(data)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"countIndefiniteItems: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	count := 0
 	for count < limit {
@@ -237,7 +243,7 @@ func countIndefiniteItems(data []byte, limit int) (int, error) {
 			break
 		}
 		if _, _, err := dec.Skip(); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("countIndefiniteItems: skip: %w", err)
 		}
 		count++
 	}

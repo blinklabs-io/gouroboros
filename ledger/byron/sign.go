@@ -82,7 +82,7 @@ func signedBytes(
 ) ([]byte, error) {
 	prefix, err := signTag(tag, protocolMagic)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("signedBytes: sign tag: %w", err)
 	}
 	signed := make([]byte, 0, len(prefix)+len(payload))
 	signed = append(signed, prefix...)
@@ -184,7 +184,10 @@ func VerifyDelegationCertificateSignature(
 	}
 	signed, err := signedBytes(SignTagCertificate, protocolMagic, innerCbor)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VerifyDelegationCertificateSignature: signed bytes: %w",
+			err,
+		)
 	}
 	if !verifyEd25519(issuerVK, signed, certSig) {
 		return fmt.Errorf(

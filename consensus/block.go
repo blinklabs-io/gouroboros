@@ -391,13 +391,19 @@ func (b *BlockBuilder) BuildHeader(
 	// Step 3: Serialize header body for signing
 	bodyBytes, err := b.serializeHeaderBody(&headerBody)
 	if err != nil {
-		return nil, leaderResult, err
+		return nil, leaderResult, fmt.Errorf(
+			"BlockBuilder.BuildHeader: serialize header body: %w",
+			err,
+		)
 	}
 
 	// Step 4: Sign with KES
 	signature, err := b.kesSigner.Sign(bodyBytes)
 	if err != nil {
-		return nil, leaderResult, err
+		return nil, leaderResult, fmt.Errorf(
+			"BlockBuilder.BuildHeader: sign: %w",
+			err,
+		)
 	}
 
 	header := &Header{

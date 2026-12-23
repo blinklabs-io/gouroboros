@@ -49,11 +49,17 @@ func NewScriptHashFromBech32(scriptHash string) (ScriptHash, error) {
 	var s ScriptHash
 	_, data, err := bech32.DecodeNoLimit(scriptHash)
 	if err != nil {
-		return s, err
+		return s, fmt.Errorf(
+			"NewScriptHashFromBech32: bech32 decode no limit: %w",
+			err,
+		)
 	}
 	decoded, err := bech32.ConvertBits(data, 5, 8, false)
 	if err != nil {
-		return s, err
+		return s, fmt.Errorf(
+			"NewScriptHashFromBech32: bech32 convert bits: %w",
+			err,
+		)
 	}
 	if len(decoded) != 28 {
 		return s, fmt.Errorf("invalid script hash length: %d", len(decoded))
@@ -76,7 +82,7 @@ func decodePlutusScript(script []byte, rejectTrailing bool) ([]byte, error) {
 	var innerScript []byte
 	bytesRead, err := cbor.Decode(script, &innerScript)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodePlutusScript: cbor decode: %w", err)
 	}
 	if rejectTrailing && bytesRead != len(script) {
 		return nil, fmt.Errorf(
@@ -127,7 +133,10 @@ func preparePlutusProgramUncached(
 	}
 	prepared, err := cek.PrepareProgram(innerScript, programContext)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"preparePlutusProgramUncached: cek prepare program: %w",
+			err,
+		)
 	}
 	// The UPLC term-version-vs-ledger-language legality gate (the "van
 	// Rossem" gate: UPLC 1.1.0 requires protocol major >= 11 for
@@ -142,7 +151,10 @@ func preparePlutusProgramUncached(
 		prepared.Version(),
 		programContext,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"preparePlutusProgramUncached: syn validate term version for execution: %w",
+			err,
+		)
 	}
 	return prepared, nil
 }
@@ -151,7 +163,7 @@ func (s *ScriptRef) UnmarshalCBOR(data []byte) error {
 	// Unwrap outer CBOR tag
 	var tmpTag cbor.Tag
 	if _, err := cbor.Decode(data, &tmpTag); err != nil {
-		return err
+		return fmt.Errorf("ScriptRef.UnmarshalCBOR: decode cbor.Tag: %w", err)
 	}
 	if tmpTag.Number != cbor.CborTagCbor {
 		return fmt.Errorf("unexpected script reference tag %d", tmpTag.Number)
@@ -162,17 +174,26 @@ func (s *ScriptRef) UnmarshalCBOR(data []byte) error {
 	}
 	tagHeaderLength, err := cborTagHeaderLength(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ScriptRef.UnmarshalCBOR: cbor tag header length: %w",
+			err,
+		)
 	}
 	if err := validateDefiniteByteString(
 		data[tagHeaderLength:],
 		"script reference CBOR",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ScriptRef.UnmarshalCBOR: validate definite byte string: %w",
+			err,
+		)
 	}
 	// Determine script type
 	if err := ValidateCBORArrayLength(innerCbor, 2, "script reference"); err != nil {
-		return err
+		return fmt.Errorf(
+			"ScriptRef.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	var rawScript struct {
 		cbor.StructAsArray
@@ -180,38 +201,53 @@ func (s *ScriptRef) UnmarshalCBOR(data []byte) error {
 		Raw  cbor.RawMessage
 	}
 	if _, err := cbor.Decode(innerCbor, &rawScript); err != nil {
-		return err
+		return fmt.Errorf("ScriptRef.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	var script Script
 	switch rawScript.Type {
 	case ScriptRefTypeNativeScript:
 		tmpScript := &NativeScript{}
 		if _, err := cbor.Decode(rawScript.Raw, tmpScript); err != nil {
-			return err
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: decode NativeScript: %w",
+				err,
+			)
 		}
 		script = *tmpScript
 	case ScriptRefTypePlutusV1:
 		tmpScript := &PlutusV1Script{}
 		if _, err := cbor.Decode(rawScript.Raw, tmpScript); err != nil {
-			return err
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: decode PlutusV1Script: %w",
+				err,
+			)
 		}
 		script = *tmpScript
 	case ScriptRefTypePlutusV2:
 		tmpScript := &PlutusV2Script{}
 		if _, err := cbor.Decode(rawScript.Raw, tmpScript); err != nil {
-			return err
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: decode PlutusV2Script: %w",
+				err,
+			)
 		}
 		script = *tmpScript
 	case ScriptRefTypePlutusV3:
 		tmpScript := &PlutusV3Script{}
 		if _, err := cbor.Decode(rawScript.Raw, tmpScript); err != nil {
-			return err
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: decode PlutusV3Script: %w",
+				err,
+			)
 		}
 		script = *tmpScript
 	case ScriptRefTypePlutusV4:
 		tmpScript := &PlutusV4Script{}
 		if _, err := cbor.Decode(rawScript.Raw, tmpScript); err != nil {
-			return err
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: decode PlutusV4Script: %w",
+				err,
+			)
 		}
 		script = *tmpScript
 	default:
@@ -229,7 +265,10 @@ func (s *ScriptRef) MarshalCBOR() ([]byte, error) {
 	}
 	tmpDataCbor, err := cbor.Encode(tmpData)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ScriptRef.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	tmpTag := cbor.Tag{
 		Number:  24,
@@ -746,7 +785,10 @@ func validatePlutusScriptWellFormed(
 ) (ScriptHash, error) {
 	ledgerLanguage, rejectTrailing, ok, err := plutusScriptLanguage(script)
 	if err != nil {
-		return ScriptHash{}, err
+		return ScriptHash{}, fmt.Errorf(
+			"validatePlutusScriptWellFormed: plutus script language: %w",
+			err,
+		)
 	}
 	if !ok {
 		return ScriptHash{}, nil
@@ -854,21 +896,30 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 		return fmt.Errorf("read auxiliary-data Plutus V1 scripts: %w", err)
 	}
 	if err := validateAuxiliaryPlutusScripts(plutusScripts(v1), 1, protocolMajor); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
+			err,
+		)
 	}
 	v2, err := auxiliaryData.PlutusV2Scripts()
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V2 scripts: %w", err)
 	}
 	if err := validateAuxiliaryPlutusScripts(plutusScripts(v2), 2, protocolMajor); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
+			err,
+		)
 	}
 	v3, err := auxiliaryData.PlutusV3Scripts()
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V3 scripts: %w", err)
 	}
 	if err := validateAuxiliaryPlutusScripts(plutusScripts(v3), 3, protocolMajor); err != nil {
-		return err
+		return fmt.Errorf(
+			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
+			err,
+		)
 	}
 	v4, err := auxiliaryData.PlutusV4Scripts()
 	if err != nil {
@@ -1037,7 +1088,10 @@ func (n *NativeScript) UnmarshalCBOR(data []byte) error {
 	raw := n.Cbor()
 	decoded, _, err := parseNativeScriptReference(raw, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScript.UnmarshalCBOR: parse native script reference: %w",
+			err,
+		)
 	}
 	*n = decoded.nativeScript()
 	n.SetCborReference(raw)
@@ -1255,7 +1309,10 @@ func ValidateNativeScriptConstructors(
 ) error {
 	for _, script := range scripts {
 		if err := validateNativeScriptConstructor(script, maxConstructor); err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateNativeScriptConstructors: validate native script constructor: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -1455,11 +1512,17 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 		2,
 		"native script pubkey",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptPubkey.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(data, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptPubkey.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -1478,7 +1541,10 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 			hash[:],
 			"native script key hash",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"NativeScriptPubkey.UnmarshalCBOR: unmarshal byte string def or indef: %w",
+				err,
+			)
 		}
 	} else if err := validateFixedLengthByteString(
 		fields[1],
@@ -1490,7 +1556,10 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 	type nativeScriptPubkeyAlias NativeScriptPubkey
 	var decoded nativeScriptPubkeyAlias
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptPubkey.UnmarshalCBOR: decode nativeScriptPubkeyAlias: %w",
+			err,
+		)
 	}
 	if len(decoded.Hash) != Blake2b224Size {
 		return fmt.Errorf(
@@ -1592,11 +1661,17 @@ func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 		2,
 		"native script require guard",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptRequireGuard.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(data, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptRequireGuard.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -1606,10 +1681,13 @@ func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 	}
 	var decoded NativeScriptRequireGuard
 	if _, err := cbor.Decode(fields[0], &decoded.Type); err != nil {
-		return err
+		return fmt.Errorf(
+			"NativeScriptRequireGuard.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if err := decoded.Credential.unmarshalCBOR(fields[1], true); err != nil {
-		return err
+		return fmt.Errorf("NativeScriptRequireGuard.UnmarshalCBOR: %w", err)
 	}
 	*s = decoded
 	return nil

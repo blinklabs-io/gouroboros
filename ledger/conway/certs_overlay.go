@@ -14,7 +14,11 @@
 
 package conway
 
-import "github.com/blinklabs-io/gouroboros/ledger/common"
+import (
+	"fmt"
+
+	"github.com/blinklabs-io/gouroboros/ledger/common"
+)
 
 // conwayCertsOverlay is a transaction-scoped, read-only view of the
 // certificate-derived ledger state that a transaction's own certificates
@@ -279,7 +283,10 @@ func (o *conwayCertsOverlay) CommitteeHotCredentialMembers(
 	if plural, ok := o.committeeHotCredentialMembersState(); ok {
 		lsMembers, err := plural.CommitteeHotCredentialMembers(hot)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"conwayCertsOverlay.CommitteeHotCredentialMembers: %w",
+				err,
+			)
 		}
 		for _, member := range lsMembers {
 			if member == nil || o.coldCredentialTouched(member.ColdKey) {
@@ -295,7 +302,10 @@ func (o *conwayCertsOverlay) CommitteeHotCredentialMembers(
 	}
 	member, err := cs.CommitteeHotCredentialMember(hot)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"conwayCertsOverlay.CommitteeHotCredentialMembers: committee hot credential member: %w",
+			err,
+		)
 	}
 	// ls resolved hot against a cold credential from before this
 	// transaction's own certificates ran. If this transaction touched that

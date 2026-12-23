@@ -87,7 +87,7 @@ func (p *Point) UnmarshalCBOR(data []byte) error {
 	var slot uint64
 	consumed, err := cbor.Decode(data[pos:slotEnd], &slot)
 	if err != nil {
-		return err
+		return fmt.Errorf("Point.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	if consumed != slotEnd-pos {
 		return errors.New("Point slot contains trailing CBOR data")

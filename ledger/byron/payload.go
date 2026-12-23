@@ -113,7 +113,10 @@ func ParseDelegationCertificate(
 		"delegation certificate", raw, delegationCertElementCount,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ParseDelegationCertificate: payload fields: %w",
+			err,
+		)
 	}
 	epochCbor := fields[delegationCertEpochIndex]
 	var epoch uint64
@@ -127,14 +130,20 @@ func ParseDelegationCertificate(
 		fields[delegationCertIssuerIndex],
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ParseDelegationCertificate: payload verification key: %w",
+			err,
+		)
 	}
 	delegateVK, err := payloadVerificationKey(
 		"delegation certificate delegate verification key",
 		fields[delegationCertDelegateIndex],
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ParseDelegationCertificate: payload verification key: %w",
+			err,
+		)
 	}
 	signature, err := payloadBytes(
 		"delegation certificate signature",
@@ -142,7 +151,10 @@ func ParseDelegationCertificate(
 		ed25519.SignatureSize,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ParseDelegationCertificate: payload bytes: %w",
+			err,
+		)
 	}
 	return &DelegationCertificate{
 		Epoch:      epoch,
@@ -186,21 +198,24 @@ const (
 func ParseUpdateVote(raw cbor.RawMessage) (*UpdateVote, error) {
 	fields, err := payloadFields("update vote", raw, updateVoteElementCount)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ParseUpdateVote: payload fields: %w", err)
 	}
 	voterVK, err := payloadVerificationKey(
 		"update vote voter verification key",
 		fields[updateVoteVoterIndex],
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ParseUpdateVote: payload verification key: %w",
+			err,
+		)
 	}
 	proposalIdCbor := fields[updateVoteProposalIdIndex]
 	proposalId, err := payloadBytes(
 		"update vote proposal id", proposalIdCbor, common.Blake2b256Size,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ParseUpdateVote: payload bytes: %w", err)
 	}
 	// cborg's decodeBool accepts exactly 0xf4 and 0xf5. Decoding into a Go
 	// bool is not equivalent: CBOR null and undefined decode into it without
@@ -218,7 +233,7 @@ func ParseUpdateVote(raw cbor.RawMessage) (*UpdateVote, error) {
 		ed25519.SignatureSize,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ParseUpdateVote: payload bytes: %w", err)
 	}
 	return &UpdateVote{
 		VoterVK:        voterVK,
@@ -258,7 +273,7 @@ func (v *UpdateVote) Verify(protocolMagic uint32) error {
 	inner = append(inner, cborTrue)
 	signed, err := signedBytes(SignTagUSVote, protocolMagic, inner)
 	if err != nil {
-		return err
+		return fmt.Errorf("UpdateVote.Verify: signed bytes: %w", err)
 	}
 	if !verifyEd25519(v.VoterVK, signed, v.Signature) {
 		return fmt.Errorf(
@@ -354,26 +369,38 @@ func (p *ByronUpdateProposal) Validate(protocolMagic uint32) error {
 	}
 	fields, err := p.proposalFields()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.Validate: proposal fields: %w",
+			err,
+		)
 	}
 	if err := validateProposalMetadataShape(
 		fields[updateProposalMetadataIndex],
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.Validate: validate proposal metadata shape: %w",
+			err,
+		)
 	}
 	if err := validateProposalAttributes(
 		fields[updateProposalAttributesIndex],
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.Validate: validate proposal attributes: %w",
+			err,
+		)
 	}
 	if err := validateProtocolParametersUpdate(fields[1]); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.Validate: validate protocol parameters update: %w",
+			err,
+		)
 	}
 	signed, err := signedBytes(
 		SignTagUSProposal, protocolMagic, signedBody(fields),
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("ByronUpdateProposal.Validate: signed bytes: %w", err)
 	}
 	if !verifyEd25519(p.From, signed, p.Signature) {
 		return fmt.Errorf(
@@ -400,15 +427,24 @@ func (p *ByronUpdateProposal) ValidateSystemTags() error {
 	}
 	fields, err := p.proposalFields()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.ValidateSystemTags: proposal fields: %w",
+			err,
+		)
 	}
 	tags, err := proposalMetadataTags(fields[updateProposalMetadataIndex])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronUpdateProposal.ValidateSystemTags: proposal metadata tags: %w",
+			err,
+		)
 	}
 	for _, tag := range tags {
 		if err := validateSystemTag(tag); err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronUpdateProposal.ValidateSystemTags: validate system tag: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -480,7 +516,10 @@ func proposalMetadataTags(raw cbor.RawMessage) ([]string, error) {
 		}
 		previousTag = tag
 		if err := validateInstallerHash(tag, pair[1]); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"proposalMetadataTags: validate installer hash: %w",
+				err,
+			)
 		}
 		tags = append(tags, tag)
 	}
@@ -526,13 +565,13 @@ func validateInstallerHash(tag string, raw cbor.RawMessage) error {
 	)
 	fields, err := payloadFields(label, raw, installerHashElementCount)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateInstallerHash: payload fields: %w", err)
 	}
 	_, err = payloadBytes(
 		label, fields[installerHashHashIndex], common.Blake2b256Size,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateInstallerHash: payload bytes: %w", err)
 	}
 	for _, index := range []int{0, 2, 3} {
 		if len(fields[index]) == 0 || fields[index][0]>>5 != 2 ||
@@ -638,7 +677,7 @@ func cborMapLen(raw []byte) (uint64, error) {
 func cborMapRawEntries(raw []byte) ([][2]cbor.RawMessage, error) {
 	count, err := cborMapLen(raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cborMapRawEntries: cbor map len: %w", err)
 	}
 	argument := raw[0] & 0x1f
 	headerLength := 1
@@ -730,7 +769,10 @@ func (r *ByronSoftForkRule) UnmarshalCBOR(raw []byte) error {
 		&decoded.ThresholdDecrement,
 	} {
 		if _, err := cbor.Decode(fields[index], target); err != nil {
-			return err
+			return fmt.Errorf(
+				"ByronSoftForkRule.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 	}
 	*r = decoded
@@ -852,13 +894,19 @@ func validateOptionalLovelacePortion(raw cbor.RawMessage, label string) error {
 func validateProtocolParametersUpdate(raw cbor.RawMessage) error {
 	fields, err := payloadFields("Byron protocol-parameters update", raw, 14)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateProtocolParametersUpdate: payload fields: %w",
+			err,
+		)
 	}
 	for index, name := range map[int]string{
 		6: "mpcThd", 7: "heavyDelThd", 8: "updateVoteThd", 9: "updateProposalThd",
 	} {
 		if err := validateOptionalLovelacePortion(fields[index], name); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateProtocolParametersUpdate: validate optional lovelace portion: %w",
+				err,
+			)
 		}
 	}
 	softForkValues, err := cborRawArrayEntries(fields[11], true)
@@ -878,11 +926,17 @@ func validateProtocolParametersUpdate(raw cbor.RawMessage) error {
 	if len(softForkValues) == 1 {
 		parts, err := payloadFields("softForkRule", softForkValues[0], 3)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"validateProtocolParametersUpdate: payload fields: %w",
+				err,
+			)
 		}
 		for _, label := range []string{"initThd", "minThd", "thdDecrement"} {
 			if err := validateLovelacePortion(parts[0], label); err != nil {
-				return err
+				return fmt.Errorf(
+					"validateProtocolParametersUpdate: validate lovelace portion: %w",
+					err,
+				)
 			}
 			parts = parts[1:]
 		}
@@ -941,7 +995,7 @@ func validateTxFeePolicy(raw cbor.RawMessage) error {
 	}
 	parts, err := payloadFields("TxSizeLinear", encoded, 2)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateTxFeePolicy: payload fields: %w", err)
 	}
 	var summandNano, multiplierNano big.Int
 	for index, target := range []*big.Int{&summandNano, &multiplierNano} {
@@ -1039,7 +1093,7 @@ func decodeKnownCborBytes(raw cbor.RawMessage) ([]byte, error) {
 	var encoded []byte
 	n, err := cbor.Decode(raw[headerLength:], &encoded)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeKnownCborBytes: cbor decode: %w", err)
 	}
 	if n != len(raw)-headerLength {
 		return nil, errors.New("trailing bytes after known-CBOR byte string")
@@ -1089,7 +1143,10 @@ func (b *ByronMainBlock) ValidateDelegationPayload() error {
 		false,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateDelegationPayload: payload entries: %w",
+			err,
+		)
 	}
 	protocolMagic := b.BlockHeader.ProtocolMagic
 	for i, rawCertificate := range certificates {
@@ -1132,7 +1189,10 @@ func (b *ByronMainBlock) ValidateUpdatePayload() error {
 	}
 	votes, err := b.updateVotesCbor()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateUpdatePayload: update votes cbor: %w",
+			err,
+		)
 	}
 	for i, rawVote := range votes {
 		vote, err := ParseUpdateVote(rawVote)
@@ -1226,7 +1286,10 @@ func validateUpdatePayloadStructure(
 		true,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateUpdatePayloadStructure: payload entries: %w",
+			err,
+		)
 	}
 	if len(proposals) > 1 {
 		return fmt.Errorf(
@@ -1242,7 +1305,10 @@ func validateUpdatePayloadStructure(
 			updateProposalElementCount,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"validateUpdatePayloadStructure: payload fields: %w",
+				err,
+			)
 		}
 		if err := validateProposalMetadataShape(fields[updateProposalMetadataIndex]); err != nil {
 			return fmt.Errorf("update proposal %d metadata: %w", index, err)
@@ -1261,7 +1327,10 @@ func validateUpdatePayloadStructure(
 		false,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateUpdatePayloadStructure: payload entries: %w",
+			err,
+		)
 	}
 	for index, rawVote := range votes {
 		if _, err := ParseUpdateVote(rawVote); err != nil {
@@ -1294,7 +1363,10 @@ func validateDelegationPayloadWire(raw []byte) error {
 // a Byron main block.
 func (b *ByronMainBlock) ValidatePayloads() error {
 	if err := b.ValidateDelegationPayload(); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidatePayloads: validate delegation payload: %w",
+			err,
+		)
 	}
 	return b.ValidateUpdatePayload()
 }
@@ -1366,7 +1438,10 @@ func cborRawArrayEntries(
 ) ([]cbor.RawMessage, error) {
 	count, offset, indefinite, err := cborCollectionHeader(raw, 4)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"cborRawArrayEntries: cbor collection header: %w",
+			err,
+		)
 	}
 	if indefinite && requireDefinite {
 		return nil, errors.New("indefinite array is not permitted")
@@ -1376,7 +1451,10 @@ func cborRawArrayEntries(
 		for offset < len(raw) && raw[offset] != 0xff {
 			end, err := cborItemEnd(raw, offset)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"cborRawArrayEntries: cbor item end: %w",
+					err,
+				)
 			}
 			entries = append(
 				entries,
@@ -1399,7 +1477,10 @@ func cborRawArrayEntries(
 	for range count {
 		end, err := cborItemEnd(raw, offset)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"cborRawArrayEntries: cbor item end: %w",
+				err,
+			)
 		}
 		entries = append(
 			entries,

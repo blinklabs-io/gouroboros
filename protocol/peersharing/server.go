@@ -155,7 +155,10 @@ func (s *Server) handleShareRequest(
 		int(msgShareRequest.Amount),
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleShareRequest: share request func: %w",
+			err,
+		)
 	}
 	// Clamp the callback's result twice over. A reply larger than the
 	// requested count is a protocol violation the remote is entitled to
@@ -178,7 +181,7 @@ func (s *Server) handleShareRequest(
 	}
 	msgResp := NewMsgSharePeers(peers)
 	if err := proto.SendMessage(msgResp); err != nil {
-		return err
+		return fmt.Errorf("Server.handleShareRequest: send message: %w", err)
 	}
 	return nil
 }

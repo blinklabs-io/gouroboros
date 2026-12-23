@@ -163,7 +163,7 @@ func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
 	}
 	inner, err := cbor.Encode([]byte(m.BlockRaw))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("MsgBlock.MarshalCBOR: cbor encode: %w", err)
 	}
 	wrapped := append(cbor.RawMessage{0xd8, cbor.CborTagCbor}, inner...)
 	return cbor.Encode([]any{m.MessageType, wrapped})
@@ -175,7 +175,10 @@ func (m *MsgBlock) MarshalCBOR() ([]byte, error) {
 func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
 	fields, err := cborpreflight.ArrayItems(data, 2, "block envelope")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlock.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -189,11 +192,14 @@ func (m *MsgBlock) UnmarshalCBOR(data []byte) error {
 		0,
 		"block message type",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlock.UnmarshalCBOR: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	var messageType uint8
 	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
-		return err
+		return fmt.Errorf("MsgBlock.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	block, err := unwrapNestedCbor(fields[1], "endorser block")
 	if err != nil {
@@ -239,7 +245,10 @@ func (m *MsgBlockTxsRequest) MarshalCBOR() ([]byte, error) {
 	}
 	bitmaps, err := encodeBlockTxBitmaps(m.Bitmaps)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"MsgBlockTxsRequest.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	return cbor.Encode(
 		[]any{m.MessageType, m.Point, cbor.RawMessage(bitmaps)},
@@ -256,12 +265,12 @@ func encodeBlockTxBitmaps(bitmaps map[uint16]uint64) ([]byte, error) {
 	for _, k := range keys {
 		kc, err := cbor.Encode(k)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encodeBlockTxBitmaps: cbor encode: %w", err)
 		}
 		chunk := binary.BigEndian.AppendUint64(nil, bitmaps[k])
 		vc, err := cbor.Encode(chunk)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encodeBlockTxBitmaps: cbor encode: %w", err)
 		}
 		ret = append(ret, kc...)
 		ret = append(ret, vc...)
@@ -276,7 +285,10 @@ func encodeBlockTxBitmaps(bitmaps map[uint16]uint64) ([]byte, error) {
 // are kept, so a decoded request marshals to what was received.
 func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
 	if err := validateBlockTxsRequest(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxsRequest.UnmarshalCBOR: validate block txs request: %w",
+			err,
+		)
 	}
 	fields, err := cborpreflight.ArrayItems(
 		data,
@@ -284,7 +296,10 @@ func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
 		"block transactions request",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxsRequest.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return fmt.Errorf(
@@ -295,15 +310,24 @@ func (m *MsgBlockTxsRequest) UnmarshalCBOR(data []byte) error {
 	}
 	var messageType uint8
 	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxsRequest.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	var point pcommon.Point
 	if _, err := cbor.Decode(fields[1], &point); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxsRequest.UnmarshalCBOR: decode common.Point: %w",
+			err,
+		)
 	}
 	var chunks map[uint16][]byte
 	if _, err := cbor.Decode(fields[2], &chunks); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxsRequest.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	bitmaps := make(map[uint16]uint64, len(chunks))
 	for key, chunk := range chunks {
@@ -363,7 +387,10 @@ func (m *MsgBlockTxs) MarshalCBOR() ([]byte, error) {
 		}
 		inner, err := cbor.Encode([]byte(tx))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"MsgBlockTxs.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		wrapped[idx] = append(
 			cbor.RawMessage{0xd8, cbor.CborTagCbor},
@@ -387,7 +414,10 @@ func (m *MsgBlockTxs) unmarshalCBORWithLimit(
 		"block transactions envelope",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxs.unmarshalCBORWithLimit: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -398,10 +428,16 @@ func (m *MsgBlockTxs) unmarshalCBORWithLimit(
 	}
 	var messageType uint8
 	if err := cborpreflight.ValidateItemDepth(fields[0], 0, "block transactions message type"); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxs.unmarshalCBORWithLimit: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxs.unmarshalCBORWithLimit: cbor decode: %w",
+			err,
+		)
 	}
 	txs, err := cborpreflight.ArrayItems(
 		fields[1],
@@ -409,7 +445,10 @@ func (m *MsgBlockTxs) unmarshalCBORWithLimit(
 		"block transactions",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgBlockTxs.unmarshalCBORWithLimit: cborpreflight array items: %w",
+			err,
+		)
 	}
 	txsRaw := make([]cbor.RawMessage, len(txs))
 	for idx, tx := range txs {
@@ -477,11 +516,14 @@ func NewMsgVotesFromVotes(votes []lcommon.LeiosVote) (*MsgVotes, error) {
 	votesRaw := make([]cbor.RawMessage, 0, len(votes))
 	for _, vote := range votes {
 		if err := vote.Validate(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("NewMsgVotesFromVotes: validate: %w", err)
 		}
 		voteCbor, err := cbor.Encode(vote)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewMsgVotesFromVotes: encode common.LeiosVote: %w",
+				err,
+			)
 		}
 		votesRaw = append(votesRaw, cbor.RawMessage(voteCbor))
 	}
@@ -493,7 +535,7 @@ func (m *MsgVotes) DecodeVotes() ([]lcommon.LeiosVote, error) {
 	for idx, voteRaw := range m.VotesRaw {
 		var vote lcommon.LeiosVote
 		if _, err := cbor.Decode(voteRaw, &vote); err != nil {
-			return nil, fmt.Errorf("decode vote %d: %w", idx, err)
+			return nil, fmt.Errorf("MsgVotes.DecodeVotes: decode vote %d: %w", idx, err)
 		}
 		ret = append(ret, vote)
 	}
@@ -534,7 +576,10 @@ func (m *MsgNextBlockAndTxsInRange) UnmarshalCBOR(data []byte) error {
 		DefaultMaxBlockRangeResponseBytes,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgNextBlockAndTxsInRange.UnmarshalCBOR: decode block and txs in range: %w",
+			err,
+		)
 	}
 	decoded := msg.(*MsgNextBlockAndTxsInRange)
 	*m = *decoded
@@ -575,7 +620,10 @@ func (m *MsgLastBlockAndTxsInRange) UnmarshalCBOR(data []byte) error {
 		DefaultMaxBlockRangeResponseBytes,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgLastBlockAndTxsInRange.UnmarshalCBOR: decode block and txs in range: %w",
+			err,
+		)
 	}
 	decoded := msg.(*MsgLastBlockAndTxsInRange)
 	*m = *decoded

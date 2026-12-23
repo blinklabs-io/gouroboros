@@ -171,7 +171,10 @@ func (s *Server) handleBlockRequest(msg protocol.Message) error {
 					),
 				)
 		}
-		return err
+		return fmt.Errorf(
+			"Server.handleBlockRequest: block request func: %w",
+			err,
+		)
 	}
 	if resp == nil {
 		return errors.New(
@@ -179,7 +182,7 @@ func (s *Server) handleBlockRequest(msg protocol.Message) error {
 		)
 	}
 	if err := s.ProtocolInstance().SendMessage(resp); err != nil {
-		return err
+		return fmt.Errorf("Server.handleBlockRequest: send message: %w", err)
 	}
 	return nil
 }
@@ -219,7 +222,10 @@ func (s *Server) handleBlockTxsRequest(msg protocol.Message) error {
 					),
 				)
 		}
-		return err
+		return fmt.Errorf(
+			"Server.handleBlockTxsRequest: block txs request func: %w",
+			err,
+		)
 	}
 	if resp == nil {
 		return errors.New(
@@ -227,7 +233,7 @@ func (s *Server) handleBlockTxsRequest(msg protocol.Message) error {
 		)
 	}
 	if err := s.ProtocolInstance().SendMessage(resp); err != nil {
-		return err
+		return fmt.Errorf("Server.handleBlockTxsRequest: send message: %w", err)
 	}
 	return nil
 }
@@ -249,7 +255,10 @@ func (s *Server) handleVotesRequest(msg protocol.Message) error {
 		msgVotesRequest.VoteIds,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleVotesRequest: votes request func: %w",
+			err,
+		)
 	}
 	if resp == nil {
 		return errors.New(
@@ -257,7 +266,7 @@ func (s *Server) handleVotesRequest(msg protocol.Message) error {
 		)
 	}
 	if err := s.ProtocolInstance().SendMessage(resp); err != nil {
-		return err
+		return fmt.Errorf("Server.handleVotesRequest: send message: %w", err)
 	}
 	return nil
 }
@@ -289,7 +298,10 @@ func (s *Server) handleBlockRangeRequest(msg protocol.Message) error {
 		msgBlockRangeRequest.End,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleBlockRangeRequest: block range request func: %w",
+			err,
+		)
 	}
 	return nil
 }

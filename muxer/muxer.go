@@ -1554,11 +1554,11 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 	buf := &bytes.Buffer{}
 	err = binary.Write(buf, binary.BigEndian, msg.SegmentHeader)
 	if err != nil {
-		return err
+		return fmt.Errorf("Muxer.Send: binary write: %w", err)
 	}
 	buf.Write(msg.Payload)
 	if err := m.conn.SetWriteDeadline(time.Now().Add(segmentWriteTimeout)); err != nil {
-		return err
+		return fmt.Errorf("Muxer.Send: set write deadline: %w", err)
 	}
 	if msg.writeSpans != nil {
 		at := time.Now()

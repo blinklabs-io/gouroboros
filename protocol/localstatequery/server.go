@@ -294,7 +294,7 @@ func (s *Server) handleAcquire(msg protocol.Message) error {
 		if errors.Is(err, ErrAcquireFailurePointTooOld) {
 			respMsg := NewMsgFailure(AcquireFailurePointTooOld)
 			if err := proto.SendMessage(respMsg); err != nil {
-				return err
+				return fmt.Errorf("Server.handleAcquire: send message: %w", err)
 			}
 		} else if errors.Is(err, ErrAcquireFailurePointNotOnChain) {
 			respMsg := NewMsgFailure(AcquireFailurePointNotOnChain)
@@ -308,7 +308,7 @@ func (s *Server) handleAcquire(msg protocol.Message) error {
 	}
 	respMsg := NewMsgAcquired()
 	if err := proto.SendMessage(respMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleAcquire: send message: %w", err)
 	}
 	return nil
 }
@@ -368,7 +368,7 @@ func (s *Server) handleQuery(msg protocol.Message) error {
 	// Call the user callback function
 	result, err := s.config.QueryFunc(s.callbackContext.withOwner(s.ProtocolInstance()), msgQuery.Query)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.handleQuery: query func: %w", err)
 	}
 	if q := ledgerPeerSnapshotQuery(msgQuery.Query); q != nil {
 		if err := checkLedgerPeerSnapshotResult(q, result); err != nil {
@@ -380,11 +380,11 @@ func (s *Server) handleQuery(msg protocol.Message) error {
 	// Encode query result
 	resultCbor, err := cbor.Encode(&result)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.handleQuery: cbor encode: %w", err)
 	}
 	respMsg := NewMsgResult(resultCbor)
 	if err := proto.SendMessage(respMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleQuery: send message: %w", err)
 	}
 	return nil
 }
@@ -438,7 +438,10 @@ func (s *Server) handleReAcquire(msg protocol.Message) error {
 		if errors.Is(err, ErrAcquireFailurePointTooOld) {
 			respMsg := NewMsgFailure(AcquireFailurePointTooOld)
 			if err := proto.SendMessage(respMsg); err != nil {
-				return err
+				return fmt.Errorf(
+					"Server.handleReAcquire: send message: %w",
+					err,
+				)
 			}
 		} else if errors.Is(err, ErrAcquireFailurePointNotOnChain) {
 			respMsg := NewMsgFailure(AcquireFailurePointNotOnChain)
@@ -452,7 +455,7 @@ func (s *Server) handleReAcquire(msg protocol.Message) error {
 	}
 	respMsg := NewMsgAcquired()
 	if err := proto.SendMessage(respMsg); err != nil {
-		return err
+		return fmt.Errorf("Server.handleReAcquire: send message: %w", err)
 	}
 	return nil
 }

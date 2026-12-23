@@ -82,7 +82,7 @@ type VoteObject cbor.RawMessage
 // MarshalCBOR preserves the vote's original CBOR encoding.
 func (v VoteObject) MarshalCBOR() ([]byte, error) {
 	if _, err := v.VoteID(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("VoteObject.MarshalCBOR: vote id: %w", err)
 	}
 	return []byte(v), nil
 }
@@ -90,7 +90,7 @@ func (v VoteObject) MarshalCBOR() ([]byte, error) {
 // UnmarshalCBOR stores a valid five-field Peras V1 vote encoding.
 func (v *VoteObject) UnmarshalCBOR(data []byte) error {
 	if _, err := VoteObject(data).VoteID(); err != nil {
-		return err
+		return fmt.Errorf("VoteObject.UnmarshalCBOR: vote id: %w", err)
 	}
 	*v = append((*v)[:0], data...)
 	return nil
@@ -388,7 +388,7 @@ func NewMsgFromCbor(msgType uint, data []byte) (protocol.Message, error) {
 func decodeVoteIDs(data []byte) ([]VoteID, error) {
 	items, err := decodeArray(data, -1, true)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeVoteIDs: decode array: %w", err)
 	}
 	ids := make([]VoteID, len(items))
 	for idx, item := range items {
@@ -402,7 +402,7 @@ func decodeVoteIDs(data []byte) ([]VoteID, error) {
 func decodeVoteObjects(data []byte) ([]VoteObject, error) {
 	items, err := decodeArray(data, -1, true)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeVoteObjects: decode array: %w", err)
 	}
 	objects := make([]VoteObject, len(items))
 	for idx, item := range items {
@@ -420,14 +420,14 @@ func decodeArray(
 ) ([]cbor.RawMessage, error) {
 	dec, err := cbor.NewStreamDecoder(data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeArray: cbor new stream decoder: %w", err)
 	}
 	count, headerSize, indefinite := cbor.ArrayInfo(data)
 	if count < 0 || (indefinite && !allowIndefinite) {
 		return nil, errors.New("expected definite-length array")
 	}
 	if err := dec.Advance(int(headerSize)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeArray: advance: %w", err)
 	}
 	maxCount := int(MaxObjectsUnacknowledged) + 2
 	if expectedLen >= 0 {
@@ -445,7 +445,7 @@ func decodeArray(
 		position := dec.Position()
 		if indefinite && position < len(data) && data[position] == 0xff {
 			if err := dec.Advance(1); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("decodeArray: advance: %w", err)
 			}
 			break
 		}
@@ -457,7 +457,7 @@ func decodeArray(
 		}
 		start, length, err := dec.Skip()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decodeArray: skip: %w", err)
 		}
 		items = append(items, cbor.RawMessage(dec.RawBytes(start, length)))
 	}

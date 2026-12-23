@@ -186,7 +186,10 @@ func NewMsgReplyNextTx(eraId uint8, tx []byte) *MsgReplyNextTx {
 
 func (m *MsgReplyNextTx) UnmarshalCBOR(data []byte) error {
 	if err := validateReplyNextTx(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgReplyNextTx.UnmarshalCBOR: validate reply next tx: %w",
+			err,
+		)
 	}
 	return decodeReplyNextTx(data, m)
 }
@@ -194,7 +197,7 @@ func (m *MsgReplyNextTx) UnmarshalCBOR(data []byte) error {
 func decodeReplyNextTx(data []byte, m *MsgReplyNextTx) error {
 	var tmp []any
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("decodeReplyNextTx: decode CBOR array: %w", err)
 	}
 	if len(tmp) == 0 {
 		return nil
@@ -264,7 +267,10 @@ func (m *MsgReplyNextTx) MarshalCBOR() ([]byte, error) {
 	}
 	data, err := cbor.Encode(tmp)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"MsgReplyNextTx.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	return data, nil
 }
@@ -330,10 +336,10 @@ func (m *MsgHasTx) UnmarshalCBOR(data []byte) error {
 		}
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("MsgHasTx.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	if err := validateTxId(tmp.Transaction.TxId); err != nil {
-		return err
+		return fmt.Errorf("MsgHasTx.UnmarshalCBOR: validate tx id: %w", err)
 	}
 	m.MessageType = tmp.MessageType
 	m.EraId = tmp.Transaction.EraId

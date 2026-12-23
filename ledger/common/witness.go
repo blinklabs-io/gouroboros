@@ -15,6 +15,8 @@
 package common
 
 import (
+	"fmt"
+
 	"github.com/blinklabs-io/gouroboros/cbor"
 )
 
@@ -27,7 +29,10 @@ type VkeyWitness struct {
 func (w *VkeyWitness) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeByteStringArray(data, []int{32, 64}, "vkey witness")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"VkeyWitness.UnmarshalCBOR: decode byte string array: %w",
+			err,
+		)
 	}
 	*w = VkeyWitness{Vkey: fields[0], Signature: fields[1]}
 	return nil
@@ -81,7 +86,10 @@ func (w *BootstrapWitness) UnmarshalCBOR(data []byte) error {
 		"bootstrap witness",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BootstrapWitness.UnmarshalCBOR: decode byte string array: %w",
+			err,
+		)
 	}
 	*w = BootstrapWitness{
 		PublicKey:  fields[0],

@@ -161,7 +161,10 @@ func (s *ApplyStage) processWithStatus(
 		s.nextSequence++
 		s.mu.Unlock()
 		if err := s.maybeApply(ctx, item); err != nil {
-			return nil, item, err
+			return nil, item, fmt.Errorf(
+				"ApplyStage.processWithStatus: maybe apply: %w",
+				err,
+			)
 		}
 		// Try to apply any buffered items that are now in order
 		buffered, rejected, err := s.applyPending(ctx)
@@ -339,7 +342,10 @@ func (s *ApplyStage) applyPending(
 
 		// Apply if valid, otherwise just advance (sequence already incremented)
 		if err := s.maybeApply(ctx, item); err != nil {
-			return processed, item, err
+			return processed, item, fmt.Errorf(
+				"ApplyStage.applyPending: maybe apply: %w",
+				err,
+			)
 		}
 
 		processed = append(processed, item)

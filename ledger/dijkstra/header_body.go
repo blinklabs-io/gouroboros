@@ -102,7 +102,10 @@ type DijkstraBlockHeaderBody struct {
 func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 	praos, extension, err := decodeDijkstraHeaderBody(data, true)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DijkstraBlockHeaderBody.UnmarshalCBOR: decode dijkstra header body: %w",
+			err,
+		)
 	}
 	if len(extension) != 2 {
 		return errors.New("unexpected Dijkstra block header body: no Leios fields")
@@ -111,7 +114,10 @@ func (b *DijkstraBlockHeaderBody) UnmarshalCBOR(data []byte) error {
 	if !isCborNull(extension[1]) {
 		announcement = &DijkstraEbAnnouncement{}
 		if err := announcement.UnmarshalCBOR(extension[1]); err != nil {
-			return err
+			return fmt.Errorf(
+				"DijkstraBlockHeaderBody.UnmarshalCBOR: decode DijkstraEbAnnouncement: %w",
+				err,
+			)
 		}
 	}
 	b.BabbageBlockHeaderBody = praos
@@ -132,18 +138,27 @@ func decodeDijkstraHeaderBody(
 	var body babbage.BabbageBlockHeaderBody
 	cborData, err := definiteLengthForm(wireBody)
 	if err != nil {
-		return body, nil, err
+		return body, nil, fmt.Errorf(
+			"decodeDijkstraHeaderBody: definite length form: %w",
+			err,
+		)
 	}
 	var bodyElems []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &bodyElems); err != nil {
-		return body, nil, err
+		return body, nil, fmt.Errorf(
+			"decodeDijkstraHeaderBody: decode CBOR array: %w",
+			err,
+		)
 	}
 	switch {
 	case len(bodyElems) == dijkstraHeaderBodyFieldCount:
 		if err := validateLeiosHeaderExtension(
 			bodyElems[babbageHeaderBodyFieldCount:],
 		); err != nil {
-			return body, nil, err
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: validate leios header extension: %w",
+				err,
+			)
 		}
 	case len(bodyElems) == babbageHeaderBodyFieldCount && !requireLeios:
 	case requireLeios:
@@ -174,27 +189,42 @@ func decodeDijkstraHeaderBody(
 			2,
 			"VRF result",
 		); err != nil {
-			return body, nil, err
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: common validate cbor array length: %w",
+				err,
+			)
 		}
 		var vrfResult []cbor.RawMessage
 		if _, err := cbor.Decode(
 			babbageElems[headerVrfResultIndex],
 			&vrfResult,
 		); err != nil {
-			return body, nil, err
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: decode CBOR array: %w",
+				err,
+			)
 		}
 		definite, err := cbor.Encode(vrfResult)
 		if err != nil {
-			return body, nil, err
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: encode CBOR array: %w",
+				err,
+			)
 		}
 		babbageElems[headerVrfResultIndex] = definite
 	}
 	babbageBodyCbor, err := cbor.Encode(babbageElems)
 	if err != nil {
-		return body, nil, err
+		return body, nil, fmt.Errorf(
+			"decodeDijkstraHeaderBody: encode CBOR array: %w",
+			err,
+		)
 	}
 	if _, err := cbor.Decode(babbageBodyCbor, &body); err != nil {
-		return body, nil, err
+		return body, nil, fmt.Errorf(
+			"decodeDijkstraHeaderBody: decode babbage.BabbageBlockHeaderBody: %w",
+			err,
+		)
 	}
 	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
 	// only the proof.
@@ -217,7 +247,10 @@ func decodeDijkstraHeaderBody(
 	if len(cborData) > 0 && &cborData[0] != &wireBody[0] {
 		wireElems = nil
 		if _, err := cbor.Decode(wireBody, &wireElems); err != nil {
-			return body, nil, err
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(wireElems) != dijkstraHeaderBodyFieldCount {
 			return body, nil, errors.New("unexpected Dijkstra block header body")
@@ -234,11 +267,17 @@ func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {
 	}
 	praosCbor, err := cbor.Encode(&b.BabbageBlockHeaderBody)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeaderBody.MarshalCBOR: encode babbage.BabbageBlockHeaderBody: %w",
+			err,
+		)
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(praosCbor, &fields); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DijkstraBlockHeaderBody.MarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != babbageHeaderBodyFieldCount {
 		return nil, errors.New("unexpected Babbage block header body shape")

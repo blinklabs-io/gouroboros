@@ -183,7 +183,10 @@ func (c *Client) handleAcceptVersion(msg protocol.Message) error {
 		msgAcceptVersion.VersionData,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleAcceptVersion: new version data from cbor func: %w",
+			err,
+		)
 	}
 	if versionData.NetworkMagic() != proposedData.NetworkMagic() {
 		return fmt.Errorf(
@@ -529,7 +532,10 @@ func (c *Client) handleQueryReply(msgGeneric protocol.Message) error {
 	}
 	if c.config.QueryReplyFunc != nil {
 		if err := c.config.QueryReplyFunc(c.callbackContext.withOwner(c.Protocol), versionMap); err != nil {
-			return err
+			return fmt.Errorf(
+				"Client.handleQueryReply: query reply func: %w",
+				err,
+			)
 		}
 	}
 	if c.config.FinishedFunc != nil {

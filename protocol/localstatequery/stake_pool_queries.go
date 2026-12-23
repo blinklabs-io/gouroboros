@@ -45,7 +45,7 @@ const (
 func (v *DefaultVote) UnmarshalCBOR(data []byte) error {
 	var tmp uint8
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("DefaultVote.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	if tmp > uint8(DefaultVoteNoConfidence) {
 		return fmt.Errorf("invalid DefaultVote tag %d", tmp)
@@ -91,7 +91,10 @@ func (d *PoolDistribution) UnmarshalCBOR(data []byte) error {
 		TotalActiveStake uint64
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolDistribution.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	*d = PoolDistribution{
 		Pools:            tmp.Pools,
@@ -113,7 +116,10 @@ type IndividualPoolStake struct {
 func (s *IndividualPoolStake) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeBoundedArray(data, 4, "IndividualPoolStake")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"IndividualPoolStake.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 && len(fields) != 4 {
 		return fmt.Errorf(
@@ -224,7 +230,10 @@ func (r *DRepDelegationsResult) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DRepDelegationsResult.UnmarshalCBOR: decode d rep keyed result: %w",
+			err,
+		)
 	}
 	*r = entries
 	return nil
@@ -237,10 +246,13 @@ func nextCredentialSet(dec *cbor.StreamDecoder) ([]lcommon.Credential, error) {
 	start := dec.Position()
 	length, err := cborwalk.ItemLength(dec.Data()[start:])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"nextCredentialSet: cborwalk item length: %w",
+			err,
+		)
 	}
 	if err := dec.Advance(length); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("nextCredentialSet: advance: %w", err)
 	}
 	return decodeCredentialSet(dec.Data()[start : start+length])
 }
@@ -257,7 +269,10 @@ func decodeCredentialSet(data []byte) ([]lcommon.Credential, error) {
 	for {
 		head, ok, err := cborwalk.ReadHead(content, 0)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeCredentialSet: cborwalk read head: %w",
+				err,
+			)
 		}
 		if !ok {
 			return nil, errors.New("truncated credential set")
@@ -278,7 +293,10 @@ func decodeCredentialSet(data []byte) ([]lcommon.Credential, error) {
 	}
 	var items growingArray[lcommon.Credential]
 	if _, err := cbor.Decode(content, &items); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decode growingArray[common.Credential]: %w",
+			err,
+		)
 	}
 	return items, nil
 }

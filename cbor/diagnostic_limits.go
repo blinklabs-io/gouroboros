@@ -59,10 +59,10 @@ func (d *StreamDecoder) startDiagnostic(limits DiagnosticParseLimits) error {
 	}
 	budget := &diagnosticBudget{limits: limits}
 	if err := budget.retain(len(d.data)); err != nil {
-		return err
+		return fmt.Errorf("StreamDecoder.startDiagnostic: retain: %w", err)
 	}
 	if err := budget.process(len(d.data)); err != nil {
-		return err
+		return fmt.Errorf("StreamDecoder.startDiagnostic: process: %w", err)
 	}
 	position := d.Position()
 	d.data = bytes.Clone(d.data)
@@ -93,10 +93,10 @@ func (b *diagnosticBudget) node() error {
 		return errors.New("diagnostic node budget exhausted")
 	}
 	if err := b.retain(diagnosticNodeBytes); err != nil {
-		return err
+		return fmt.Errorf("diagnosticBudget.node: retain: %w", err)
 	}
 	if err := b.process(1); err != nil {
-		return err
+		return fmt.Errorf("diagnosticBudget.node: process: %w", err)
 	}
 	b.nodes++
 	return nil
@@ -111,7 +111,7 @@ func (b *diagnosticBudget) collection(n int) error {
 
 func (b *diagnosticBudget) item() error {
 	if err := b.collection(1); err != nil {
-		return err
+		return fmt.Errorf("diagnosticBudget.item: collection: %w", err)
 	}
 	b.items++
 	return nil
@@ -122,17 +122,20 @@ func (b *diagnosticBudget) payload(n int, copies int) error {
 		return errors.New("diagnostic payload budget exhausted")
 	}
 	if err := b.retain(n * copies); err != nil {
-		return err
+		return fmt.Errorf("diagnosticBudget.payload: retain: %w", err)
 	}
 	return b.process(n * copies)
 }
 
 func (d *StreamDecoder) admitDiagnosticNode() error {
 	if err := d.startDiagnostic(DiagnosticParseLimits{}); err != nil {
-		return err
+		return fmt.Errorf(
+			"StreamDecoder.admitDiagnosticNode: start diagnostic: %w",
+			err,
+		)
 	}
 	if err := d.diagnostic.node(); err != nil {
-		return err
+		return fmt.Errorf("StreamDecoder.admitDiagnosticNode: node: %w", err)
 	}
 	position := d.Position()
 	if position >= len(d.data) {
@@ -144,7 +147,10 @@ func (d *StreamDecoder) admitDiagnosticNode() error {
 		header&31 != 31 {
 		length, _, _, err := parseCollectionHeader(d.data, position)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"StreamDecoder.admitDiagnosticNode: parse collection header: %w",
+				err,
+			)
 		}
 		// Typed string decoding holds its payload plus growing read scratch.
 		if err := d.diagnostic.payload(length, 4); err != nil {

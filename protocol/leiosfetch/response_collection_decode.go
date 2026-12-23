@@ -51,7 +51,10 @@ func (m *MsgVotes) unmarshalCBORWithLimits(
 	}
 	fields, err := cborpreflight.ArrayItems(data, 2, "votes response")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotes.unmarshalCBORWithLimits: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -64,11 +67,17 @@ func (m *MsgVotes) unmarshalCBORWithLimits(
 		0,
 		"votes response message type",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotes.unmarshalCBORWithLimits: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	var messageType uint8
 	if _, err := cbor.Decode(fields[0], &messageType); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotes.unmarshalCBORWithLimits: cbor decode: %w",
+			err,
+		)
 	}
 	if messageType != MessageTypeVotes {
 		return fmt.Errorf(
@@ -83,7 +92,10 @@ func (m *MsgVotes) unmarshalCBORWithLimits(
 		"votes response vote list",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgVotes.unmarshalCBORWithLimits: cborpreflight array items: %w",
+			err,
+		)
 	}
 	m.MessageType = messageType
 	m.VotesRaw = make([]cbor.RawMessage, len(votes))
@@ -93,7 +105,10 @@ func (m *MsgVotes) unmarshalCBORWithLimits(
 			1,
 			fmt.Sprintf("votes response vote %d", idx),
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"MsgVotes.unmarshalCBORWithLimits: cborpreflight validate item depth: %w",
+				err,
+			)
 		}
 		m.VotesRaw[idx] = append(cbor.RawMessage(nil), vote...)
 	}
@@ -120,7 +135,10 @@ func decodeBlockAndTxsInRange(
 		"block range response",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeBlockAndTxsInRange: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return nil, fmt.Errorf(
@@ -133,11 +151,14 @@ func decodeBlockAndTxsInRange(
 		0,
 		"block range response message type",
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeBlockAndTxsInRange: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	var encodedType uint8
 	if _, err := cbor.Decode(fields[0], &encodedType); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeBlockAndTxsInRange: cbor decode: %w", err)
 	}
 	if uint(encodedType) != msgType {
 		return nil, fmt.Errorf(
@@ -155,7 +176,10 @@ func decodeBlockAndTxsInRange(
 			"block range response transactions",
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeBlockAndTxsInRange: cborpreflight array capacity: %w",
+				err,
+			)
 		}
 		txRaws = make([]cbor.RawMessage, 0, capacity)
 		err = cborpreflight.VisitArray(
@@ -171,7 +195,10 @@ func decodeBlockAndTxsInRange(
 			},
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeBlockAndTxsInRange: cborpreflight visit array: %w",
+				err,
+			)
 		}
 	}
 	block := append(cbor.RawMessage(nil), fields[1]...)

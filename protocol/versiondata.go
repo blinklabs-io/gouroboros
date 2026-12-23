@@ -173,7 +173,10 @@ type VersionDataNtN13andUp struct {
 func NewVersionDataNtN13andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN13andUp
 	if _, err := cbor.Decode(cborData, &v); err != nil {
-		return v, err
+		return v, fmt.Errorf(
+			"NewVersionDataNtN13andUpFromCbor: decode VersionDataNtN13andUp: %w",
+			err,
+		)
 	}
 	return v, checkPeerSharingMode(v.CborPeerSharing)
 }
@@ -216,7 +219,10 @@ type VersionDataNtN16andUp struct {
 func NewVersionDataNtN16andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN16andUp
 	if _, err := cbor.Decode(cborData, &v); err != nil {
-		return v, err
+		return v, fmt.Errorf(
+			"NewVersionDataNtN16andUpFromCbor: decode VersionDataNtN16andUp: %w",
+			err,
+		)
 	}
 	return v, checkPeerSharingMode(v.CborPeerSharing)
 }

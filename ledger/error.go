@@ -416,11 +416,17 @@ func getEraSpecificUtxoFailureConstants(
 
 func NewGenericErrorFromCbor(cborData []byte) (error, error) {
 	if err := checkRejectionBudget(cborData); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewGenericErrorFromCbor: check rejection budget: %w",
+			err,
+		)
 	}
 	newErr := &GenericError{}
 	if _, err := cbor.DecodeStrict(cborData, newErr); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewGenericErrorFromCbor: decode GenericError: %w",
+			err,
+		)
 	}
 	return newErr, nil
 }
@@ -432,13 +438,19 @@ type GenericError struct {
 
 func (e *GenericError) UnmarshalCBOR(data []byte) error {
 	if err := checkRejectionBudget(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"GenericError.UnmarshalCBOR: check rejection budget: %w",
+			err,
+		)
 	}
 	// NOTE: rejection payloads come from the peer, so the collection counts
 	// are bounded by the strict mode before any entry is materialized.
 	var tmpValue cbor.Value
 	if _, err := cbor.DecodeStrict(data, &tmpValue); err != nil {
-		return err
+		return fmt.Errorf(
+			"GenericError.UnmarshalCBOR: decode cbor.Value: %w",
+			err,
+		)
 	}
 	e.Value = tmpValue.Value()
 	e.Cbor = data
@@ -515,11 +527,17 @@ func (e *UnknownUtxoFailureError) Error() string {
 
 func NewEraMismatchErrorFromCbor(cborData []byte) (error, error) {
 	if err := checkRejectionBudget(cborData); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewEraMismatchErrorFromCbor: check rejection budget: %w",
+			err,
+		)
 	}
 	newErr := &EraMismatch{}
 	if _, err := cbor.Decode(cborData, newErr); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewEraMismatchErrorFromCbor: decode EraMismatch: %w",
+			err,
+		)
 	}
 	return newErr, nil
 }
@@ -583,7 +601,10 @@ func (e *EraMismatch) MarshalCBOR() ([]byte, error) {
 // Helper function to try to parse CBOR as various error types
 func NewTxSubmitErrorFromCbor(cborData []byte) (error, error) {
 	if err := checkRejectionBudget(cborData); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewTxSubmitErrorFromCbor: check rejection budget: %w",
+			err,
+		)
 	}
 	for _, newErrFunc := range []NewErrorFromCborFunc{
 		NewEraMismatchErrorFromCbor,
@@ -601,11 +622,17 @@ func NewTxSubmitErrorFromCbor(cborData []byte) (error, error) {
 
 func NewShelleyTxValidationErrorFromCbor(cborData []byte) (error, error) {
 	if err := checkRejectionBudget(cborData); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewShelleyTxValidationErrorFromCbor: check rejection budget: %w",
+			err,
+		)
 	}
 	newErr := &ShelleyTxValidationError{}
 	if _, err := cbor.Decode(cborData, newErr); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewShelleyTxValidationErrorFromCbor: decode ShelleyTxValidationError: %w",
+			err,
+		)
 	}
 	return newErr, nil
 }
@@ -617,7 +644,10 @@ type ShelleyTxValidationError struct {
 
 func (e *ShelleyTxValidationError) UnmarshalCBOR(data []byte) error {
 	if err := checkRejectionBudget(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTxValidationError.UnmarshalCBOR: check rejection budget: %w",
+			err,
+		)
 	}
 	var tmpData struct {
 		cbor.StructAsArray
@@ -628,14 +658,20 @@ func (e *ShelleyTxValidationError) UnmarshalCBOR(data []byte) error {
 		}
 	}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTxValidationError.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	e.Era = tmpData.Inner.Era
 	// Decode ApplyTxError with era context using wrapper
 	applyErr := &ApplyTxError{}
 	applyErr.era = tmpData.Inner.Era
 	if _, err := cbor.Decode(tmpData.Inner.ApplyTxError, applyErr); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyTxValidationError.UnmarshalCBOR: decode ApplyTxError: %w",
+			err,
+		)
 	}
 	e.Err = *applyErr
 	return nil
@@ -657,28 +693,43 @@ type ApplyTxError struct {
 
 func (e *ApplyTxError) UnmarshalCBOR(data []byte) error {
 	if err := checkRejectionBudget(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"ApplyTxError.UnmarshalCBOR: check rejection budget: %w",
+			err,
+		)
 	}
 	var tmpData []cbor.RawMessage
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ApplyTxError.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	for _, failure := range tmpData {
 		failureType, err := cbor.DecodeIdFromList(failure)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ApplyTxError.UnmarshalCBOR: cbor decode id from list: %w",
+				err,
+			)
 		}
 		var newErr error
 		switch {
 		case e.era == EraIdDijkstra:
 			newErr, err = decodeDijkstraMempoolFailure(failure, failureType)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"ApplyTxError.UnmarshalCBOR: decode dijkstra mempool failure: %w",
+					err,
+				)
 			}
 		case isLedgerUtxowFailure(e.era, failureType):
 			tmpFailure, err := decodeFailureFields(failure, "ApplyTxError")
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"ApplyTxError.UnmarshalCBOR: decode failure fields: %w",
+					err,
+				)
 			}
 			if len(tmpFailure) < 2 {
 				return fmt.Errorf(
@@ -689,13 +740,19 @@ func (e *ApplyTxError) UnmarshalCBOR(data []byte) error {
 			// Use era-aware UTXOW failure decoding
 			utxowErr := &UtxowFailure{era: e.era}
 			if _, err := cbor.Decode(tmpFailure[1], utxowErr); err != nil {
-				return err
+				return fmt.Errorf(
+					"ApplyTxError.UnmarshalCBOR: decode UtxowFailure: %w",
+					err,
+				)
 			}
 			newErr = utxowErr
 		case isLedgerIncompleteWithdrawalsFailure(e.era, failureType):
 			incorrectWithdrawals := &IncorrectWithdrawals{}
 			if _, err := cbor.Decode(failure, incorrectWithdrawals); err != nil {
-				return err
+				return fmt.Errorf(
+					"ApplyTxError.UnmarshalCBOR: decode IncorrectWithdrawals: %w",
+					err,
+				)
 			}
 			newErr = incorrectWithdrawals
 		default:
@@ -727,7 +784,10 @@ func decodeDijkstraMempoolFailure(
 	}
 	fields, err := decodeFailureFields(raw, "dijkstra MEMPOOL LedgerFailure")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeDijkstraMempoolFailure: decode failure fields: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return nil, errors.New(
@@ -736,7 +796,10 @@ func decodeDijkstraMempoolFailure(
 	}
 	ledgerTag, err := cbor.DecodeIdFromList(fields[1])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeDijkstraMempoolFailure: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if ledgerTag != 1 {
 		// Preserve the complete MEMPOOL envelope for unhandled LEDGER tags.
@@ -747,7 +810,10 @@ func decodeDijkstraMempoolFailure(
 		"dijkstra LEDGER failure",
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeDijkstraMempoolFailure: decode failure fields: %w",
+			err,
+		)
 	}
 	if len(ledgerFields) != 2 {
 		return nil, errors.New(
@@ -756,7 +822,10 @@ func decodeDijkstraMempoolFailure(
 	}
 	utxow := &UtxowFailure{era: EraIdDijkstra}
 	if _, err := cbor.Decode(ledgerFields[1], utxow); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeDijkstraMempoolFailure: decode UtxowFailure: %w",
+			err,
+		)
 	}
 	return utxow, nil
 }
@@ -798,7 +867,10 @@ type UtxowFailure struct {
 func (e *UtxowFailure) UnmarshalCBOR(data []byte) error {
 	tmpFailure, count, err := decodeFailureHead(data, "UtxowFailure")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxowFailure.UnmarshalCBOR: decode failure head: %w",
+			err,
+		)
 	}
 	err = e.unmarshalFields(data, tmpFailure)
 	return checkFailureFieldLimit("UtxowFailure", count, e.Err, err)
@@ -813,7 +885,10 @@ func (e *UtxowFailure) unmarshalFields(
 	}
 	failureType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxowFailure.unmarshalFields: cbor decode id from list: %w",
+			err,
+		)
 	}
 
 	// Use era-aware decoding (oldest to newest)
@@ -870,7 +945,10 @@ func (e *UtxowFailure) unmarshalShelley(
 		}
 		utxoErr := &UtxoFailure{}
 		if err := utxoErr.unmarshalPayload(tmpFailure[1], e.era); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalShelley: decode UtxoFailure: %w",
+				err,
+			)
 		}
 		e.Err = utxoErr
 		return nil
@@ -886,7 +964,10 @@ func (e *UtxowFailure) unmarshalShelley(
 		ShelleyUtxowExtraneousScriptWitnesses:
 		leaf, err := decodeShelleyUtxowLeaf(failureType, tmpFailure)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalShelley: decode shelley utxow leaf: %w",
+				err,
+			)
 		}
 		e.Err = leaf
 		return nil
@@ -914,14 +995,20 @@ func (e *UtxowFailure) unmarshalAlonzo(
 		// Shelley UTXOW failures wrapped in Alonzo
 		shelleyErr := &ShelleyUtxowFailure{}
 		if err := shelleyErr.unmarshalCBORWithEra(tmpFailure[1], e.era); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalAlonzo: decode ShelleyUtxowFailure: %w",
+				err,
+			)
 		}
 		e.Err = shelleyErr
 		return nil
 	}
 	leaf, ok, err := decodeAlonzoUtxowLeaf(tmpFailure, failureType)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxowFailure.unmarshalAlonzo: decode alonzo utxow leaf: %w",
+			err,
+		)
 	}
 	if !ok {
 		e.Err = &UnknownUtxowFailureError{
@@ -952,7 +1039,10 @@ func (e *UtxowFailure) unmarshalBabbage(
 		// Alonzo UTXOW failures wrapped in Babbage
 		alonzoErr := &AlonzoUtxowFailure{}
 		if err := alonzoErr.unmarshalCBORWithEra(tmpFailure[1], e.era); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalBabbage: decode AlonzoUtxowFailure: %w",
+				err,
+			)
 		}
 		e.Err = alonzoErr
 		return nil
@@ -960,14 +1050,20 @@ func (e *UtxowFailure) unmarshalBabbage(
 		// UTXO failures (may be Babbage-specific or wrapped Alonzo)
 		babbageErr := &BabbageUtxoFailure{}
 		if err := babbageErr.unmarshalPayload(tmpFailure[1], e.era); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalBabbage: decode BabbageUtxoFailure: %w",
+				err,
+			)
 		}
 		e.Err = babbageErr
 		return nil
 	}
 	leaf, ok, err := decodeBabbageUtxowLeaf(tmpFailure, failureType)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"UtxowFailure.unmarshalBabbage: decode babbage utxow leaf: %w",
+			err,
+		)
 	}
 	if !ok {
 		e.Err = &UnknownUtxowFailureError{
@@ -1031,7 +1127,10 @@ func (e *UtxowFailure) unmarshalConway(
 	case ConwayUtxowScriptIntegrityHashMismatch:
 		// Complex structure - use generic
 		if tmpErr, err := NewGenericErrorFromCbor(data); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalConway: new generic error from cbor: %w",
+				err,
+			)
 		} else {
 			newErr = tmpErr
 		}
@@ -1052,13 +1151,19 @@ func (e *UtxowFailure) unmarshalConway(
 		if failureType == ConwayUtxowUtxoFailure {
 			utxoErr := &UtxoFailure{}
 			if err := utxoErr.unmarshalPayload(tmpFailure[1], e.era); err != nil {
-				return err
+				return fmt.Errorf(
+					"UtxowFailure.unmarshalConway: decode UtxoFailure: %w",
+					err,
+				)
 			}
 			e.Err = utxoErr
 			return nil
 		}
 		if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalConway: cbor decode: %w",
+				err,
+			)
 		}
 	}
 	e.Err = newErr
@@ -1091,7 +1196,10 @@ func (e *UtxowFailure) unmarshalDijkstra(
 	}
 	if len(tmpFailure) >= 2 {
 		if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-			return err
+			return fmt.Errorf(
+				"UtxowFailure.unmarshalDijkstra: cbor decode: %w",
+				err,
+			)
 		}
 	}
 	e.Err = newErr
@@ -1140,7 +1248,7 @@ func (e *UtxoFailure) UnmarshalCBOR(data []byte) error {
 		Err cbor.RawMessage
 	}
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("UtxoFailure.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	return e.unmarshalPayload(tmpData.Err, tmpData.Era)
 }
@@ -1311,7 +1419,10 @@ func decodeMismatchUtxoFailure(
 ) (error, error) {
 	items, err := decodeFailureFields(data, "UtxoFailure")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeMismatchUtxoFailure: decode failure fields: %w",
+			err,
+		)
 	}
 	var first, second cbor.RawMessage
 	nested := false
@@ -1319,7 +1430,10 @@ func decodeMismatchUtxoFailure(
 	case len(items) == 2 && nestedOK:
 		pair, err := decodeFailureFields(items[1], "UtxoFailure mismatch")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeMismatchUtxoFailure: decode failure fields: %w",
+				err,
+			)
 		}
 		if len(pair) != 2 {
 			return nil, fmt.Errorf(
@@ -1341,7 +1455,10 @@ func decodeMismatchUtxoFailure(
 	}
 	var base UtxoFailureErrorBase
 	if _, err := cbor.Decode(items[0], &base.Type); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeMismatchUtxoFailure: cbor decode: %w",
+			err,
+		)
 	}
 	// The struct fields of these types are [expected, supplied], except
 	// MaxTxSizeUtxo, ValueNotConservedUtxo, ValueNotConservedInLegacyMode
@@ -1364,14 +1481,20 @@ func decodeMismatchUtxoFailure(
 			multiAsset,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeMismatchUtxoFailure: decode failure value: %w",
+				err,
+			)
 		}
 		produced, producedAssets, err := decodeFailureValue(
 			second,
 			multiAsset,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeMismatchUtxoFailure: decode failure value: %w",
+				err,
+			)
 		}
 		if kind == mismatchValueNotConservedLegacy {
 			return &ValueNotConservedInLegacyMode{
@@ -1425,7 +1548,7 @@ func decodeMismatchUtxoFailure(
 
 func decodeMismatchPair[T any](first, second cbor.RawMessage, a, b *T) error {
 	if _, err := cbor.Decode(first, a); err != nil {
-		return err
+		return fmt.Errorf("decodeMismatchPair: cbor decode: %w", err)
 	}
 	_, err := cbor.Decode(second, b)
 	return err
@@ -1444,7 +1567,10 @@ func decodeFailureValue(
 	}
 	parts, err := decodeFailureFields(data, "value")
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf(
+			"decodeFailureValue: decode failure fields: %w",
+			err,
+		)
 	}
 	if len(parts) != 2 {
 		return 0, nil, fmt.Errorf(
@@ -1453,11 +1579,14 @@ func decodeFailureValue(
 		)
 	}
 	if _, err := cbor.Decode(parts[0], &coin); err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("decodeFailureValue: cbor decode: %w", err)
 	}
 	var assets common.MultiAsset[common.MultiAssetTypeOutput]
 	if _, err := cbor.Decode(parts[1], &assets); err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf(
+			"decodeFailureValue: decode common.MultiAsset[common.MultiAssetTypeOutput]: %w",
+			err,
+		)
 	}
 	return coin, &assets, nil
 }
@@ -2396,7 +2525,10 @@ func (e *ShelleyUtxowFailure) unmarshalCBORWithEra(
 ) error {
 	tmpFailure, count, err := decodeFailureHead(data, "ShelleyUtxowFailure")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyUtxowFailure.unmarshalCBORWithEra: decode failure head: %w",
+			err,
+		)
 	}
 	err = e.unmarshalFields(data, tmpFailure, era)
 	return checkFailureFieldLimit("ShelleyUtxowFailure", count, e.Err, err)
@@ -2412,7 +2544,10 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 	}
 	failureType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyUtxowFailure.unmarshalFields: cbor decode id from list: %w",
+			err,
+		)
 	}
 	switch failureType {
 	case ShelleyUtxowUtxoFailure:
@@ -2424,14 +2559,20 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 		if era == EraIdBabbage {
 			utxoErr := &BabbageUtxoFailure{}
 			if err := utxoErr.unmarshalPayload(tmpFailure[1], era); err != nil {
-				return err
+				return fmt.Errorf(
+					"ShelleyUtxowFailure.unmarshalFields: decode BabbageUtxoFailure: %w",
+					err,
+				)
 			}
 			e.Err = utxoErr
 			return nil
 		}
 		utxoErr := &UtxoFailure{}
 		if err := utxoErr.unmarshalPayload(tmpFailure[1], era); err != nil {
-			return err
+			return fmt.Errorf(
+				"ShelleyUtxowFailure.unmarshalFields: decode UtxoFailure: %w",
+				err,
+			)
 		}
 		e.Err = utxoErr
 		return nil
@@ -2447,7 +2588,10 @@ func (e *ShelleyUtxowFailure) unmarshalFields(
 		ShelleyUtxowExtraneousScriptWitnesses:
 		leaf, err := decodeShelleyUtxowLeaf(failureType, tmpFailure)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ShelleyUtxowFailure.unmarshalFields: decode shelley utxow leaf: %w",
+				err,
+			)
 		}
 		e.Err = leaf
 		return nil
@@ -2481,7 +2625,10 @@ func (e *AlonzoUtxowFailure) unmarshalCBORWithEra(
 ) error {
 	tmpFailure, count, err := decodeFailureHead(data, "AlonzoUtxowFailure")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoUtxowFailure.unmarshalCBORWithEra: decode failure head: %w",
+			err,
+		)
 	}
 	err = e.unmarshalFields(data, tmpFailure, era)
 	return checkFailureFieldLimit("AlonzoUtxowFailure", count, e.Err, err)
@@ -2497,20 +2644,29 @@ func (e *AlonzoUtxowFailure) unmarshalFields(
 	}
 	failureType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoUtxowFailure.unmarshalFields: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if failureType == AlonzoUtxowShelleyInAlonzo {
 		// Shelley failures wrapped in Alonzo - use ShelleyUtxowFailure
 		shelleyErr := &ShelleyUtxowFailure{}
 		if err := shelleyErr.unmarshalCBORWithEra(tmpFailure[1], era); err != nil {
-			return err
+			return fmt.Errorf(
+				"AlonzoUtxowFailure.unmarshalFields: decode ShelleyUtxowFailure: %w",
+				err,
+			)
 		}
 		e.Err = shelleyErr
 		return nil
 	}
 	leaf, ok, err := decodeAlonzoUtxowLeaf(tmpFailure, failureType)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoUtxowFailure.unmarshalFields: decode alonzo utxow leaf: %w",
+			err,
+		)
 	}
 	if !ok {
 		e.Err = &UnknownUtxowFailureError{
@@ -2541,7 +2697,10 @@ func (e *BabbageUtxoFailure) UnmarshalCBOR(data []byte) error {
 func (e *BabbageUtxoFailure) unmarshalPayload(data []byte, era uint8) error {
 	tmpFailure, count, err := decodeFailureHead(data, "BabbageUtxoFailure")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageUtxoFailure.unmarshalPayload: decode failure head: %w",
+			err,
+		)
 	}
 	err = e.unmarshalFields(data, tmpFailure, era)
 	return checkFailureFieldLimit("BabbageUtxoFailure", count, e.Err, err)
@@ -2557,12 +2716,18 @@ func (e *BabbageUtxoFailure) unmarshalFields(
 	}
 	failureType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageUtxoFailure.unmarshalFields: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if failureType == BabbageUtxoAlonzoInBabbage {
 		utxoErr := &UtxoFailure{}
 		if err := utxoErr.unmarshalPayload(tmpFailure[1], era); err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageUtxoFailure.unmarshalFields: decode UtxoFailure: %w",
+				err,
+			)
 		}
 		e.Err = utxoErr
 		return nil
@@ -2582,7 +2747,10 @@ func (e *BabbageUtxoFailure) unmarshalFields(
 		return nil
 	}
 	if _, err := cbor.Decode(data, newErr); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageUtxoFailure.unmarshalFields: cbor decode: %w",
+			err,
+		)
 	}
 	e.Err = newErr
 	return nil
@@ -2727,7 +2895,10 @@ func decodeShelleyUtxowLeaf(
 		} else {
 			pair, err := decodeFailureFields(items[1], "ConflictingMetadataHash")
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"decodeShelleyUtxowLeaf: decode failure fields: %w",
+					err,
+				)
 			}
 			if len(pair) != 2 {
 				return nil, fmt.Errorf(
@@ -2860,7 +3031,10 @@ func (e *ConwayUtxowFailure) Error() string {
 func (e *ConwayUtxowFailure) UnmarshalCBOR(data []byte) error {
 	tmpFailure, count, err := decodeFailureHead(data, "ConwayUtxowFailure")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayUtxowFailure.UnmarshalCBOR: decode failure head: %w",
+			err,
+		)
 	}
 	err = e.unmarshalFields(data, tmpFailure)
 	return checkFailureFieldLimit("ConwayUtxowFailure", count, e.Err, err)
@@ -2875,7 +3049,10 @@ func (e *ConwayUtxowFailure) unmarshalFields(
 	}
 	failureType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ConwayUtxowFailure.unmarshalFields: cbor decode id from list: %w",
+			err,
+		)
 	}
 	var newErr error
 	switch failureType {
@@ -2888,7 +3065,10 @@ func (e *ConwayUtxowFailure) unmarshalFields(
 			)
 		}
 		if err := utxoErr.unmarshalPayload(tmpFailure[1], EraIdConway); err != nil {
-			return err
+			return fmt.Errorf(
+				"ConwayUtxowFailure.unmarshalFields: decode UtxoFailure: %w",
+				err,
+			)
 		}
 		e.Err = utxoErr
 		return nil
@@ -2932,7 +3112,10 @@ func (e *ConwayUtxowFailure) unmarshalFields(
 	case ConwayUtxowScriptIntegrityHashMismatch:
 		// Complex structure - use generic
 		if tmpErr, err := NewGenericErrorFromCbor(data); err != nil {
-			return err
+			return fmt.Errorf(
+				"ConwayUtxowFailure.unmarshalFields: new generic error from cbor: %w",
+				err,
+			)
 		} else {
 			newErr = tmpErr
 		}
@@ -2948,7 +3131,10 @@ func (e *ConwayUtxowFailure) unmarshalFields(
 	}
 	if len(tmpFailure) >= 2 {
 		if _, err := cbor.Decode(tmpFailure[1], newErr); err != nil {
-			return err
+			return fmt.Errorf(
+				"ConwayUtxowFailure.unmarshalFields: cbor decode: %w",
+				err,
+			)
 		}
 	}
 	e.Err = newErr
@@ -3135,7 +3321,10 @@ func decodeMismatchFields(
 	case 2:
 		pair, err := decodeFailureFields(tmpFailure[1], label+" mismatch")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"decodeMismatchFields: decode failure fields: %w",
+				err,
+			)
 		}
 		if len(pair) != 2 {
 			return nil, nil, fmt.Errorf(
@@ -3167,14 +3356,23 @@ func decodePPViewHashesDontMatch(
 		tmpFailure,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodePPViewHashesDontMatch: decode mismatch fields: %w",
+			err,
+		)
 	}
 	ret := &PPViewHashesDontMatch{Type: AlonzoUtxowPPViewHashesDontMatch}
 	if _, err := cbor.Decode(first, &ret.Expected); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodePPViewHashesDontMatch: decode cbor.Value: %w",
+			err,
+		)
 	}
 	if _, err := cbor.Decode(second, &ret.Computed); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodePPViewHashesDontMatch: decode cbor.Value: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -3196,7 +3394,10 @@ func decodeScriptIntegrityHashMismatch(
 	}
 	pair, err := decodeFailureFields(tmpFailure[1], label+" mismatch")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeScriptIntegrityHashMismatch: decode failure fields: %w",
+			err,
+		)
 	}
 	if len(pair) != 2 {
 		return nil, fmt.Errorf(
@@ -3231,7 +3432,10 @@ func decodeScriptIntegrityHashMismatch(
 func decodeStrictMaybe[T any](data cbor.RawMessage, label string) (*T, error) {
 	items, err := decodeFailureFields(data, label)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeStrictMaybe: decode failure fields: %w",
+			err,
+		)
 	}
 	switch len(items) {
 	case 0:

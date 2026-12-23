@@ -170,12 +170,12 @@ func (s *Server) Block(blockType uint, blockData []byte) error {
 	}
 	wrappedBlockData, err := cbor.Encode(&wrappedBlock)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.Block: encode WrappedBlock: %w", err)
 	}
 	if s.config != nil && s.config.CompressionEnabled {
 		msg, err := compressBlocks(wrappedBlockData)
 		if err != nil {
-			return err
+			return fmt.Errorf("Server.Block: compress blocks: %w", err)
 		}
 		return p.SendMessage(msg)
 	}

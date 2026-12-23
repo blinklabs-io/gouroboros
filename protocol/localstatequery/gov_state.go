@@ -105,11 +105,17 @@ func encodeCredentialKeyedMap[V any](
 	for _, k := range keys {
 		key, err := cbor.Encode([]any{k.Tag, k.Bytes[:]})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeCredentialKeyedMap: encode CBOR array: %w",
+				err,
+			)
 		}
 		value, err := encodeValue(m[k])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeCredentialKeyedMap: encode value: %w",
+				err,
+			)
 		}
 		pairs = append(pairs, encodedPair{key: key, value: value})
 	}
@@ -130,15 +136,21 @@ func (s GovActionState) MarshalCBOR() ([]byte, error) {
 	}
 	id, err := cbor.Encode(s.Id)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode common.GovActionId: %w", err)
 	}
 	committee, err := encodeCredentialKeyedMap(s.CommitteeVotes, encodeVote)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovActionState.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	drep, err := encodeCredentialKeyedMap(s.DRepVotes, encodeVote)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovActionState.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	spoKeys := make([]ledger.Blake2b224, 0, len(s.SPOVotes))
 	for k := range s.SPOVotes {
@@ -151,21 +163,33 @@ func (s GovActionState) MarshalCBOR() ([]byte, error) {
 	for _, k := range spoKeys {
 		key, err := cbor.Encode(k[:])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"GovActionState.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		value, err := encodeVote(s.SPOVotes[k])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"GovActionState.MarshalCBOR: encode vote: %w",
+				err,
+			)
 		}
 		spoPairs = append(spoPairs, encodedPair{key: key, value: value})
 	}
 	proposedIn, err := cbor.Encode(s.ProposedIn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovActionState.MarshalCBOR: cbor encode: %w",
+			err,
+		)
 	}
 	expiresAfter, err := cbor.Encode(s.ExpiresAfter)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovActionState.MarshalCBOR: cbor encode: %w",
+			err,
+		)
 	}
 	return bytes.Join([][]byte{
 		{0x87},
@@ -184,11 +208,17 @@ func (s GovActionState) MarshalCBOR() ([]byte, error) {
 func (c Committee) MarshalCBOR() ([]byte, error) {
 	members, err := encodeCredentialKeyedMap(c.Members, encodeUint64)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Committee.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
 	}
 	threshold, err := cbor.Encode(c.Threshold)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Committee.MarshalCBOR: encode cbor.Rat: %w",
+			err,
+		)
 	}
 	return bytes.Join([][]byte{{0x82}, members, threshold}, nil), nil
 }
@@ -202,7 +232,7 @@ func EncodeCommittee(c *Committee) (cbor.RawMessage, error) {
 	}
 	enc, err := c.MarshalCBOR()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode Committee: %w", err)
 	}
 	return append(cbor.RawMessage{0x81}, enc...), nil
 }
@@ -221,7 +251,10 @@ type PrevGovActionIds struct {
 func (p *PrevGovActionIds) UnmarshalCBOR(data []byte) error {
 	items, err := decodeBoundedArray(data, 4, "governance action roots")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PrevGovActionIds.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(items) != 4 {
 		return fmt.Errorf(
@@ -238,14 +271,17 @@ func (p *PrevGovActionIds) UnmarshalCBOR(data []byte) error {
 	} {
 		maybe, err := decodeBoundedArray(items[i], 1, "governance action root")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PrevGovActionIds.UnmarshalCBOR: decode bounded array: %w",
+				err,
+			)
 		}
 		if len(maybe) == 0 {
 			continue
 		}
 		var id lcommon.GovActionId
 		if _, err := cbor.Decode(maybe[0], &id); err != nil {
-			return err
+			return fmt.Errorf("decode common.GovActionId: %w", err)
 		}
 		*dst = &id
 	}
@@ -267,7 +303,7 @@ func (p PrevGovActionIds) MarshalCBOR() ([]byte, error) {
 		}
 		enc, err := cbor.Encode(*id)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode common.GovActionId: %w", err)
 		}
 		buf.WriteByte(0x81)
 		buf.Write(enc)
@@ -301,14 +337,20 @@ type FuturePParamsResult struct {
 func (g *GovStateResult) DecodeFuturePParams() (*FuturePParamsResult, error) {
 	items, err := decodeBoundedArray(g.FuturePParams, 2, "future protocol parameters")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovStateResult.DecodeFuturePParams: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(items) == 0 {
 		return nil, errors.New("future protocol parameters: missing tag")
 	}
 	var tag uint64
 	if _, err := cbor.Decode(items[0], &tag); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovStateResult.DecodeFuturePParams: cbor decode: %w",
+			err,
+		)
 	}
 	switch tag {
 	case 0:
@@ -330,7 +372,10 @@ func (g *GovStateResult) DecodeFuturePParams() (*FuturePParamsResult, error) {
 		}
 		maybe, err := decodeBoundedArray(items[1], 1, "potential protocol parameters")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"GovStateResult.DecodeFuturePParams: decode bounded array: %w",
+				err,
+			)
 		}
 		out := &FuturePParamsResult{Kind: FuturePParamsPotential}
 		if len(maybe) == 1 {
@@ -367,7 +412,10 @@ func (g *GovStateResult) DecodeDRepPulsingState() (*DRepPulsingStateResult, erro
 		RatifyState RatifyStateResult
 	}
 	if _, err := cbor.Decode(g.DRepPulsingState, &tmp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"GovStateResult.DecodeDRepPulsingState: cbor decode: %w",
+			err,
+		)
 	}
 	return &DRepPulsingStateResult{
 		Snapshot:    PulsingSnapshot(tmp.Snapshot),
@@ -386,14 +434,17 @@ func (s *pulsingSnapshotWire) UnmarshalCBOR(data []byte) error {
 		PoolDistr growingMap[ledger.Blake2b224, uint64]
 	}
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"pulsingSnapshotWire.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	// The DRep distribution decoder expects the single-element wrapper the
 	// query reply carries, which a snapshot field does not have.
 	var distr DRepStakeDistrResult
 	wrapped := append([]byte{0x81}, tmp.DRepDistr...)
 	if _, err := cbor.Decode(wrapped, &distr); err != nil {
-		return err
+		return fmt.Errorf("decode DRepStakeDistrResult: %w", err)
 	}
 	*s = pulsingSnapshotWire{
 		Proposals: tmp.Proposals,

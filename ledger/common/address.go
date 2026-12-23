@@ -110,7 +110,10 @@ func NewAddress(addr string) (Address, error) {
 	if err == nil {
 		decoded, err = bech32.ConvertBits(data, 5, 8, false)
 		if err != nil {
-			return Address{}, err
+			return Address{}, fmt.Errorf(
+				"NewAddress: bech32 convert bits: %w",
+				err,
+			)
 		}
 	} else {
 		// A string with a known Shelley HRP was intended to be bech32. Do not
@@ -127,7 +130,7 @@ func NewAddress(addr string) (Address, error) {
 	a := Address{}
 	err = a.populateFromBytes(decoded, false)
 	if err != nil {
-		return Address{}, err
+		return Address{}, fmt.Errorf("NewAddress: populate from bytes: %w", err)
 	}
 	if isBech32 {
 		if a.addressType == AddressTypeByron {
@@ -163,7 +166,10 @@ func hasFoldedPrefix(value, prefix string) bool {
 func NewAddressFromBytes(addrBytes []byte) (Address, error) {
 	var ret Address
 	if err := ret.populateFromBytes(addrBytes, false); err != nil {
-		return Address{}, err
+		return Address{}, fmt.Errorf(
+			"NewAddressFromBytes: populate from bytes: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -175,7 +181,10 @@ func NewAddressFromBytes(addrBytes []byte) (Address, error) {
 func NewAddressFromBytesLenient(addrBytes []byte) (Address, error) {
 	var ret Address
 	if err := ret.populateFromBytes(addrBytes, true); err != nil {
-		return Address{}, err
+		return Address{}, fmt.Errorf(
+			"NewAddressFromBytesLenient: populate from bytes: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -311,7 +320,10 @@ func NewByronAddressRedeem(
 	}
 	addrRootBytes, err := cbor.Encode(addrRoot)
 	if err != nil {
-		return Address{}, err
+		return Address{}, fmt.Errorf(
+			"NewByronAddressRedeem: encode CBOR array: %w",
+			err,
+		)
 	}
 	sha3Sum := sha3.Sum256(addrRootBytes)
 	addrHash := Blake2b224Hash(sha3Sum[:])
@@ -340,7 +352,10 @@ func (a *Address) populateFromBytes(data []byte, allowTrailing bool) error {
 	if a.addressType == AddressTypeByron {
 		payloadField, err := byronAddressArrayField(data, 0, 2)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: byron address array field: %w",
+				err,
+			)
 		}
 		if len(payloadField) == 0 ||
 			payloadField[0]&cbor.CborTypeMask != cbor.CborTypeTag {
@@ -367,7 +382,10 @@ func (a *Address) populateFromBytes(data []byte, allowTrailing bool) error {
 		var rawAddr byronAddress
 		byronLen, err := cbor.Decode(data, &rawAddr)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: decode byronAddress: %w",
+				err,
+			)
 		}
 		payloadBytes, ok := rawAddr.Payload.Content.([]byte)
 		if !ok || rawAddr.Payload.Number != 24 {
@@ -382,18 +400,30 @@ func (a *Address) populateFromBytes(data []byte, allowTrailing bool) error {
 			)
 		}
 		if err := requireByronAddressArrayLength(data, "Byron address", 2); err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: require byron address array length: %w",
+				err,
+			)
 		}
 		var byronAddr byronAddressPayload
 		if err := requireByronAddressArrayLength(payloadBytes, "Byron address payload", 3); err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: require byron address array length: %w",
+				err,
+			)
 		}
 		typeRaw, err := byronAddressArrayField(payloadBytes, 2, 3)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: byron address array field: %w",
+				err,
+			)
 		}
 		if _, err := cbor.Decode(payloadBytes, &byronAddr); err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: decode byronAddressPayload: %w",
+				err,
+			)
 		}
 		if byronAddr.AddrType > 0xff || len(typeRaw) != 1 ||
 			typeRaw[0] != byte(byronAddr.AddrType) ||
@@ -498,7 +528,10 @@ func (a *Address) populateFromBytes(data []byte, allowTrailing bool) error {
 		// CheckAddressPointerInRange on the result.
 		n, outOfRange, err := tmpPointer.decode(payload)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.populateFromBytes: decode AddressPayloadPointer: %w",
+				err,
+			)
 		}
 		a.pointerOutOfRange = outOfRange
 		a.stakingPayload = tmpPointer
@@ -555,7 +588,10 @@ func byronAddressArrayField(raw []byte, index, expected int) ([]byte, error) {
 		var err error
 		pos, err = addressCBORItemEnd(raw, pos, 0)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"byronAddressArrayField: address cbor item end: %w",
+				err,
+			)
 		}
 		if field == index {
 			if pos != len(raw) && field == length-1 {
@@ -656,7 +692,10 @@ func validateByronAddressAttributeWire(raw []byte) error {
 		var err error
 		pos, err = addressCBORItemEnd(raw, pos, 0)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"validateByronAddressAttributeWire: address cbor item end: %w",
+				err,
+			)
 		}
 		var key uint64
 		if consumed, err := cbor.Decode(raw[keyStart:pos], &key); err != nil ||
@@ -674,7 +713,10 @@ func validateByronAddressAttributeWire(raw []byte) error {
 		valueStart := pos
 		pos, err = addressCBORItemEnd(raw, pos, 0)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"validateByronAddressAttributeWire: address cbor item end: %w",
+				err,
+			)
 		}
 		valueRaw := raw[valueStart:pos]
 		if len(valueRaw) == 0 ||
@@ -713,7 +755,10 @@ func CheckAddressFullyConsumed(a Address) error {
 // governance proposal return accounts.
 func CheckAccountAddress(a Address) error {
 	if err := CheckAddressFullyConsumed(a); err != nil {
-		return err
+		return fmt.Errorf(
+			"CheckAccountAddress: check address fully consumed: %w",
+			err,
+		)
 	}
 	switch a.Type() {
 	case AddressTypeNoneKey, AddressTypeNoneScript:
@@ -757,12 +802,18 @@ func (a *Address) UnmarshalCBOR(data []byte) error {
 	if _, err := cbor.Decode(data, &tmpData); err == nil {
 		err := a.populateFromBytes(tmpData, false)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.UnmarshalCBOR: populate from bytes: %w",
+				err,
+			)
 		}
 	} else {
 		// Probably a Byron address
 		if err := a.populateFromBytes(data, false); err != nil {
-			return err
+			return fmt.Errorf(
+				"Address.UnmarshalCBOR: populate from bytes: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -1199,7 +1250,7 @@ func (a Address) MarshalText() ([]byte, error) {
 func (a *Address) UnmarshalText(text []byte) error {
 	parsed, err := NewAddress(string(text))
 	if err != nil {
-		return err
+		return fmt.Errorf("Address.UnmarshalText: new address: %w", err)
 	}
 	*a = parsed
 	return nil
@@ -1240,11 +1291,17 @@ func (a *ByronAddressAttributes) UnmarshalCBOR(data []byte) error {
 	// interpreting any key, so an unrecognised key is data rather than an
 	// error.
 	if err := validateByronAddressAttributeWire(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronAddressAttributes.UnmarshalCBOR: validate byron address attribute wire: %w",
+			err,
+		)
 	}
 	var tmpData map[uint8][]byte
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronAddressAttributes.UnmarshalCBOR: decode CBOR map: %w",
+			err,
+		)
 	}
 	a.SetCbor(data)
 	a.Payload = nil
@@ -1282,7 +1339,10 @@ func (a *ByronAddressAttributes) UnmarshalCBOR(data []byte) error {
 			var tmpNetwork uint32
 			consumed, err := cbor.Decode(value, &tmpNetwork)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"ByronAddressAttributes.UnmarshalCBOR: cbor decode: %w",
+					err,
+				)
 			}
 			if consumed != len(value) {
 				return errors.New("trailing Byron address network magic CBOR")
@@ -1355,7 +1415,10 @@ func (a ByronAddressAttributes) MarshalCBOR() ([]byte, error) {
 	if a.Network != nil {
 		networkRaw, err := cbor.Encode(a.Network)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ByronAddressAttributes.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		tmpData[byronAddressAttrNetworkMagic] = networkRaw
 	}
@@ -1471,7 +1534,7 @@ func (a *AddressPayloadPointer) decode(data []byte) (int, string, error) {
 	}
 	slot, err := read("slot", addressPointerSlotGroups, addressPointerSlotMax)
 	if err != nil {
-		return 0, "", err
+		return 0, "", fmt.Errorf("AddressPayloadPointer.decode: read: %w", err)
 	}
 	txIndex, err := read(
 		"transaction index",
@@ -1479,7 +1542,7 @@ func (a *AddressPayloadPointer) decode(data []byte) (int, string, error) {
 		addressPointerIndexMax,
 	)
 	if err != nil {
-		return 0, "", err
+		return 0, "", fmt.Errorf("AddressPayloadPointer.decode: read: %w", err)
 	}
 	certIndex, err := read(
 		"certificate index",
@@ -1487,7 +1550,7 @@ func (a *AddressPayloadPointer) decode(data []byte) (int, string, error) {
 		addressPointerIndexMax,
 	)
 	if err != nil {
-		return 0, "", err
+		return 0, "", fmt.Errorf("AddressPayloadPointer.decode: read: %w", err)
 	}
 	if slot > addressPointerSlotMax ||
 		txIndex > addressPointerIndexMax ||

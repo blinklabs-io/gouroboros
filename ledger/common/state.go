@@ -22,6 +22,7 @@ package common
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"time"
 
@@ -71,7 +72,10 @@ func StakeCredentialDepositOrDefault(
 	}
 	deposit, err := depositState.StakeCredentialDeposit(cred)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"StakeCredentialDepositOrDefault: stake credential deposit: %w",
+			err,
+		)
 	}
 	if deposit == nil {
 		return fallback, nil

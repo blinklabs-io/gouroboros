@@ -80,7 +80,10 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 
 	var tmp tmpBabbageBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlock.UnmarshalCBOR: decode tmpBabbageBlock: %w",
+			err,
+		)
 	}
 	if len(tmp.InvalidTransactions) == 0 ||
 		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
@@ -88,7 +91,10 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	var invalidTransactions []uint64
 	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlock.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 
 	// Convert the wire indices to the platform type without discarding values.
@@ -118,7 +124,10 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
 		len(tmp.TransactionBodies),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlock.UnmarshalCBOR: validate indices: %w",
+			err,
+		)
 	}
 
 	// Assign the other fields
@@ -138,7 +147,10 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -250,7 +262,7 @@ func (b *BabbageBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("BabbageBlock.Utxorpc: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -354,7 +366,10 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		10,
 		"header body",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var raw struct {
 		cbor.StructAsArray
@@ -370,17 +385,26 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		ProtoVersion  cbor.RawMessage
 	}
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if err := validateFixedLengthByteString(raw.VrfKey, 32, "VRF verification key"); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	if err := common.ValidateDefiniteCBORArrayLength(
 		raw.VrfResult,
 		2,
 		"VRF result",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var vrfResult struct {
 		cbor.StructAsArray
@@ -392,7 +416,10 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	// Cardano ledger decoding preserves this length; consensus verifies it.
 	if err := validateFixedLengthByteString(vrfResult.Proof, 80, "VRF proof"); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	var opCert struct {
 		cbor.StructAsArray
@@ -405,14 +432,23 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("decode operational certificate: %w", err)
 	}
 	if err := validateFixedLengthByteString(opCert.HotVkey, 32, "operational certificate hot key"); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	if err := validateFixedLengthByteString(opCert.Signature, 64, "operational certificate signature"); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	var tmp babbageBlockHeaderBodyWire
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeaderBody.UnmarshalCBOR: decode babbageBlockHeaderBodyWire: %w",
+			err,
+		)
 	}
 	if tmp.ProtoVersion.Major > uint64(1<<32-1) {
 		return errors.New("protocol version major exceeds uint32 maximum")
@@ -491,7 +527,10 @@ func (h *BabbageBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"header",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeader.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var raw struct {
 		cbor.StructAsArray
@@ -499,15 +538,24 @@ func (h *BabbageBlockHeader) UnmarshalCBOR(cborData []byte) error {
 		Signature cbor.RawMessage
 	}
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeader.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if err := validateFixedLengthByteString(raw.Signature, 448, "header body signature"); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeader.UnmarshalCBOR: validate fixed length byte string: %w",
+			err,
+		)
 	}
 	type tBabbageBlockHeader BabbageBlockHeader
 	var tmp tBabbageBlockHeader
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageBlockHeader.UnmarshalCBOR: decode tBabbageBlockHeader: %w",
+			err,
+		)
 	}
 	if len(tmp.Signature) != 448 {
 		return fmt.Errorf(
@@ -618,7 +666,10 @@ func (b *BabbageTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		Withdrawals common.PreConwayWithdrawals `cbor:"5,keyasint,omitempty"`
 	}
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionBody.UnmarshalCBOR: cbor decode ledger map: %w",
+			err,
+		)
 	}
 	tmp.TxWithdrawals = tmp.Withdrawals
 	for idx := range tmp.TxOutputs {
@@ -632,13 +683,22 @@ func (b *BabbageTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		}
 	}
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionBody.UnmarshalCBOR: common validate pre conway certificate types: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwaySetTags(cborData, 13, 14, 18); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionBody.UnmarshalCBOR: common validate pre conway set tags: %w",
+			err,
+		)
 	}
 	tmp.TxCollateral = coalesceUntaggedTransactionInputs(tmp.TxCollateral)
 	tmp.TxReferenceInputs = coalesceUntaggedTransactionInputs(
@@ -658,7 +718,10 @@ func (b *BabbageTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	*b = BabbageTransactionBody(tmp.tBabbageTransactionBody)
 	if err := b.DecodeTransactionBodyFieldPresence(cborData, b.Ttl, false); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionBody.UnmarshalCBOR: decode BabbageTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCborReference(cborData)
 	return nil
@@ -899,11 +962,17 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 	}
 	dec, err := cbor.NewImmutableCursor(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionOutputDatumOption.UnmarshalCBOR: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	var items []cbor.RawMessage
 	if _, _, err := dec.Decode(&items); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionOutputDatumOption.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(items) != 2 {
 		return fmt.Errorf(
@@ -913,7 +982,10 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 	}
 	datumOptionType, err := cbor.DecodeIdFromList(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionOutputDatumOption.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	d.hash = nil
 	d.data = nil
@@ -921,13 +993,19 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 	case DatumOptionTypeHash:
 		var hash common.Blake2b256
 		if _, err := cbor.Decode([]byte(items[1]), &hash); err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.UnmarshalCBOR: decode common.Blake2b256: %w",
+				err,
+			)
 		}
 		d.hash = &hash
 	case DatumOptionTypeData:
 		var rawTag cbor.RawTag
 		if _, err := cbor.Decode([]byte(items[1]), &rawTag); err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.UnmarshalCBOR: decode cbor.RawTag: %w",
+				err,
+			)
 		}
 		if rawTag.Number != cbor.CborTagCbor {
 			return fmt.Errorf(
@@ -936,17 +1014,26 @@ func (d *BabbageTransactionOutputDatumOption) UnmarshalCBOR(
 			)
 		}
 		if err := validateDefiniteByteString(rawTag.Content, "inline datum CBOR"); err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.UnmarshalCBOR: validate definite byte string: %w",
+				err,
+			)
 		}
 		var wrapped cbor.WrappedCbor
 		if _, err := cbor.Decode([]byte(items[1]), &wrapped); err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.UnmarshalCBOR: decode cbor.WrappedCbor: %w",
+				err,
+			)
 		}
 		var datumValue common.Datum
 		datumValue.SetCborReference(wrapped.Bytes())
 		tmpData, err := data.Decode(wrapped.Bytes())
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"BabbageTransactionOutputDatumOption.UnmarshalCBOR: data decode: %w",
+				err,
+			)
 		}
 		datumValue.Data = tmpData
 		d.data = &datumValue
@@ -1019,7 +1106,10 @@ func decodeBabbageTransactionOutput(
 		type tBabbageTransactionOutput BabbageTransactionOutput
 		var tmp tBabbageTransactionOutput
 		if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"decodeBabbageTransactionOutput: decode tBabbageTransactionOutput: %w",
+				err,
+			)
 		}
 		// NOTE: Cardano.Ledger.Babbage.TxOut declares the address (key 0) and
 		// value (key 1) as required fields on every keyed decoding path. The
@@ -1027,7 +1117,10 @@ func decodeBabbageTransactionOutput(
 		// zero value after decoding and presence is checked on the raw map.
 		var present babbageTransactionOutputKeys
 		if _, err := cbor.DecodeLedgerMap(cborData, &present); err != nil {
-			return err
+			return fmt.Errorf(
+				"decodeBabbageTransactionOutput: decode babbageTransactionOutputKeys: %w",
+				err,
+			)
 		}
 		if len(present.Address) == 0 {
 			return errors.New(
@@ -1041,13 +1134,19 @@ func decodeBabbageTransactionOutput(
 		}
 		*o = BabbageTransactionOutput(tmp)
 		if err := common.CheckAddressFullyConsumed(o.OutputAddress); err != nil {
-			return err
+			return fmt.Errorf(
+				"decodeBabbageTransactionOutput: common check address fully consumed: %w",
+				err,
+			)
 		}
 	} else {
 		// Legacy outputs use the pre-Babbage array form.
 		var tmpOutput alonzo.AlonzoTransactionOutput
 		if _, err := cbor.Decode(cborData, &tmpOutput); err != nil {
-			return err
+			return fmt.Errorf(
+				"decodeBabbageTransactionOutput: decode alonzo.AlonzoTransactionOutput: %w",
+				err,
+			)
 		}
 		// Clear Babbage-only fields to avoid leaking state from a prior decode
 		o.TxOutScriptRef = nil
@@ -1055,7 +1154,10 @@ func decodeBabbageTransactionOutput(
 			if err := common.CheckAddressFullyConsumed(
 				tmpOutput.OutputAddress,
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"decodeBabbageTransactionOutput: common check address fully consumed: %w",
+					err,
+				)
 			}
 		}
 		// Copy from temp legacy object to Babbage format
@@ -1282,7 +1384,10 @@ func (o BabbageTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 			script, err = nil, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("failed to convert reference script: %w", err)
+			return nil, fmt.Errorf(
+				"failed to convert reference script: %w",
+				err,
+			)
 		}
 	}
 
@@ -1325,13 +1430,22 @@ func (w *BabbageTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	type tBabbageTransactionWitnessSet BabbageTransactionWitnessSet
 	var tmp tBabbageTransactionWitnessSet
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionWitnessSet.UnmarshalCBOR: decode tBabbageTransactionWitnessSet: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwaySetTags(cborData, 0, 1, 2, 3, 4, 5, 6); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionWitnessSet.UnmarshalCBOR: common validate pre conway set tags: %w",
+			err,
+		)
 	}
 	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts, 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransactionWitnessSet.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 	if err := common.ValidateRedeemerTagLimit(
 		tmp.WsRedeemers,
@@ -1440,7 +1554,10 @@ func (t *BabbageTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	envelope, err := transactionwire.DecodeAlonzoFamilyEnvelope(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransaction.UnmarshalCBOR: transactionwire decode alonzo family envelope: %w",
+			err,
+		)
 	}
 
 	// Decode body
@@ -1455,7 +1572,10 @@ func (t *BabbageTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	isValid, metadataRaw, err := envelope.DecodeValidityAndAuxiliaryData()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BabbageTransaction.UnmarshalCBOR: decode transactionwire.AlonzoFamilyEnvelope: %w",
+			err,
+		)
 	}
 	t.TxIsValid = isValid
 	if len(metadataRaw) > 0 && metadataRaw[0] != 0xF6 &&
@@ -1748,7 +1868,10 @@ func NewBabbageBlockFromCbor(
 			EraNameBabbage,
 			5, // Babbage+ has 5 elements: header, txs, witnesses, aux, invalid
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewBabbageBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

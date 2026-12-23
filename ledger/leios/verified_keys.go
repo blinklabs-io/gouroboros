@@ -15,6 +15,7 @@
 package leios
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -80,7 +81,10 @@ func verifiedPossessionKey(
 	}
 	pub, err := decodePublicKey(key.PublicKey)
 	if err != nil {
-		return nil, keyCheckDecode, err
+		return nil, keyCheckDecode, fmt.Errorf(
+			"verifiedPossessionKey: decode public key: %w",
+			err,
+		)
 	}
 	compressedPublic := pub.Bytes()
 	if err := verifySignature(
@@ -90,7 +94,10 @@ func verifiedPossessionKey(
 		dst,
 		len(key.PossessionProof),
 	); err != nil {
-		return nil, keyCheckProof, err
+		return nil, keyCheckProof, fmt.Errorf(
+			"verifiedPossessionKey: verify signature: %w",
+			err,
+		)
 	}
 	verifiedKeys.Lock()
 	if len(verifiedKeys.keys) >= verifiedKeyCacheMax {

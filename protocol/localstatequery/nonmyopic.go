@@ -126,7 +126,10 @@ func (k *NonMyopicMemberRewardsKey) UnmarshalCBOR(data []byte) error {
 		"non-myopic member rewards key",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"NonMyopicMemberRewardsKey.UnmarshalCBOR: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(items) != 2 {
 		return fmt.Errorf(
@@ -148,7 +151,10 @@ func (k *NonMyopicMemberRewardsKey) UnmarshalCBOR(data []byte) error {
 	case nonMyopicRightTag:
 		credential, err := decodeStakeCredential(items[1])
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"NonMyopicMemberRewardsKey.UnmarshalCBOR: decode stake credential: %w",
+				err,
+			)
 		}
 		*k = NewNonMyopicCredentialKey(credential)
 	default:
@@ -174,7 +180,10 @@ func decodeNonMyopicUint(data []byte, dst *uint64) error {
 func decodeStakeCredential(data []byte) (StakeCredential, error) {
 	items, err := cborpreflight.ArrayItems(data, 2, "staking credential")
 	if err != nil {
-		return StakeCredential{}, err
+		return StakeCredential{}, fmt.Errorf(
+			"decodeStakeCredential: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(items) != 2 {
 		return StakeCredential{}, fmt.Errorf(
@@ -194,7 +203,10 @@ func decodeStakeCredential(data []byte) (StakeCredential, error) {
 		)
 	}
 	if _, err := cbor.Decode(items[1], &credential.Bytes); err != nil {
-		return StakeCredential{}, err
+		return StakeCredential{}, fmt.Errorf(
+			"decode ledger.Blake2b224: %w",
+			err,
+		)
 	}
 	return credential, nil
 }
@@ -235,7 +247,7 @@ func (r NonMyopicMemberRewardsResult) MarshalCBOR() ([]byte, error) {
 		}
 		encodedKey, err := key.MarshalCBOR()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode NonMyopicMemberRewardsKey: %w", err)
 		}
 		out = append(out, encodedKey...)
 		pools := r[key]
@@ -250,11 +262,14 @@ func (r NonMyopicMemberRewardsResult) MarshalCBOR() ([]byte, error) {
 		for _, poolId := range poolIds {
 			encodedPool, err := cbor.Encode(poolId)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("encode ledger.Blake2b224: %w", err)
 			}
 			encodedReward, err := cbor.Encode(pools[poolId])
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"NonMyopicMemberRewardsResult.MarshalCBOR: cbor encode: %w",
+					err,
+				)
 			}
 			out = append(out, encodedPool...)
 			out = append(out, encodedReward...)
@@ -278,7 +293,7 @@ func (r *NonMyopicMemberRewardsResult) UnmarshalCBOR(data []byte) error {
 		func(idx int, rawKey, rawValue []byte) error {
 			var key NonMyopicMemberRewardsKey
 			if err := key.UnmarshalCBOR(rawKey); err != nil {
-				return err
+				return fmt.Errorf("decode NonMyopicMemberRewardsKey: %w", err)
 			}
 			if idx > 0 && key.Compare(previous) <= 0 {
 				return errors.New(
@@ -295,7 +310,7 @@ func (r *NonMyopicMemberRewardsResult) UnmarshalCBOR(data []byte) error {
 				func(poolIdx int, rawPool, rawReward []byte) error {
 					var poolId ledger.Blake2b224
 					if _, err := cbor.Decode(rawPool, &poolId); err != nil {
-						return err
+						return fmt.Errorf("decode ledger.Blake2b224: %w", err)
 					}
 					if poolIdx > 0 &&
 						bytes.Compare(
@@ -309,20 +324,29 @@ func (r *NonMyopicMemberRewardsResult) UnmarshalCBOR(data []byte) error {
 					previousPool = poolId
 					var reward uint64
 					if err := decodeNonMyopicUint(rawReward, &reward); err != nil {
-						return err
+						return fmt.Errorf(
+							"NonMyopicMemberRewardsResult.UnmarshalCBOR: decode non myopic uint: %w",
+							err,
+						)
 					}
 					pools[poolId] = reward
 					return nil
 				},
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"NonMyopicMemberRewardsResult.UnmarshalCBOR: cborpreflight validate map: %w",
+					err,
+				)
 			}
 			result[key] = pools
 			return nil
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"NonMyopicMemberRewardsResult.UnmarshalCBOR: cborpreflight validate map: %w",
+			err,
+		)
 	}
 	*r = result
 	return nil
@@ -353,13 +377,16 @@ func encodeNonMyopicMemberRewardsSet(
 	for _, key := range sorted {
 		encoded, err := key.MarshalCBOR()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode NonMyopicMemberRewardsKey: %w", err)
 		}
 		members = append(members, encoded)
 	}
 	array, err := cbor.Encode(members)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"encodeNonMyopicMemberRewardsSet: encode CBOR array: %w",
+			err,
+		)
 	}
 	return cbor.Encode(cbor.RawTag{Number: cbor.CborTagSet, Content: array})
 }

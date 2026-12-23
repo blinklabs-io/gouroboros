@@ -16,6 +16,7 @@ package dijkstra
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -59,17 +60,23 @@ func EvaluatePlutusScripts(
 	}
 	params, err := conwayPparams(pp)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("EvaluatePlutusScripts: conway pparams: %w", err)
 	}
 	levels, available, err := dijkstraScriptLevels(tx, ls)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScripts: dijkstra script levels: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraPlutusScriptLevels(
 		levels,
 		available,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScripts: validate dijkstra plutus script levels: %w",
+			err,
+		)
 	}
 	return evaluateDijkstraPlutusLevels(levels, available, ls, params, &budget)
 }
@@ -138,7 +145,10 @@ func evaluateDijkstraPlutusLevel(
 ) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
 	v4Keys, err := dijkstraPlutusV4RedeemerKeys(level, available)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"evaluateDijkstraPlutusLevel: dijkstra plutus v4 redeemer keys: %w",
+			err,
+		)
 	}
 	used, err := conway.EvaluatePlutusScriptsWithLogs(
 		transactionWithoutRedeemers{
@@ -154,7 +164,10 @@ func evaluateDijkstraPlutusLevel(
 		budget,
 	)
 	if err != nil {
-		return used, err
+		return used, fmt.Errorf(
+			"evaluateDijkstraPlutusLevel: conway evaluate plutus scripts with logs: %w",
+			err,
+		)
 	}
 	if level.subTxIndex == nil {
 		guards, err := validateGuardingPlutusScripts(

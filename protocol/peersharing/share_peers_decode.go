@@ -37,15 +37,21 @@ func (m *MsgSharePeers) UnmarshalCBOR(data []byte) error {
 			)
 		},
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgSharePeers.UnmarshalCBOR: cborpreflight validate second field array: %w",
+			err,
+		)
 	}
 	if err := cborpreflight.ValidateItemDepth(data, 4, "peer-sharing message"); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgSharePeers.UnmarshalCBOR: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	type message MsgSharePeers
 	var decoded message
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf("decode message: %w", err)
 	}
 	*m = MsgSharePeers(decoded)
 	return nil

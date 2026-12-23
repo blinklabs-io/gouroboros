@@ -68,7 +68,10 @@ func (p *BlockPipeline) validateOrdered(
 ) error {
 	config, err := p.config.VerifyConfigProvider(ctx, item)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockPipeline.validateOrdered: verify config provider: %w",
+			err,
+		)
 	}
 	if flag := validationBypassFlag(config); flag != "" {
 		return &ValidationBypassError{Flag: flag}
@@ -85,7 +88,10 @@ func (p *BlockPipeline) validateOrdered(
 		}
 	}
 	if err := p.validateKesLifetime(item.Block(), config); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockPipeline.validateOrdered: validate kes lifetime: %w",
+			err,
+		)
 	}
 	return ledger.VerifyBlockState(item.Block(), config)
 }
@@ -115,7 +121,10 @@ func (p *BlockPipeline) validateKesLifetime(
 	}
 	_, _, kesPeriod, err := ledger.ExtractKesFields(header)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockPipeline.validateKesLifetime: ledger extract kes fields: %w",
+			err,
+		)
 	}
 	if _, err := ledger.ValidateKesPeriod(
 		kesPeriod,
@@ -878,7 +887,10 @@ func (p *BlockPipeline) submit(
 	rawBytes := uint64(len(rawCbor))
 	retainedBytes := saturatingDouble(rawBytes)
 	if err := p.reserveRawCborBytes(ctx, retainedBytes); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockPipeline.submit: reserve raw cbor bytes: %w",
+			err,
+		)
 	}
 	reservationOwned := true
 	defer func() {
@@ -891,14 +903,17 @@ func (p *BlockPipeline) submit(
 	// flight. It also serializes the enqueue and sequence commit, so canceled
 	// submissions cannot leave a sequence gap that would block ordered apply.
 	if err := p.lockSubmit(ctx); err != nil {
-		return err
+		return fmt.Errorf("BlockPipeline.submit: lock submit: %w", err)
 	}
 	defer p.unlockSubmit()
 	if p.testSubmitLocked != nil {
 		p.testSubmitLocked()
 	}
 	if err := p.waitForPendingCapacity(ctx); err != nil {
-		return err
+		return fmt.Errorf(
+			"BlockPipeline.submit: wait for pending capacity: %w",
+			err,
+		)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -975,7 +990,7 @@ func (p *BlockPipeline) Fence(ctx context.Context) error {
 	// boundary. Submit commits each sequence number under this gate only after
 	// enqueue, so every position at or below target is waitable.
 	if err := p.lockSubmit(ctx); err != nil {
-		return err
+		return fmt.Errorf("BlockPipeline.Fence: lock submit: %w", err)
 	}
 	if p.stopping.Load() || p.stopped.Load() {
 		p.unlockSubmit()

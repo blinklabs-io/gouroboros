@@ -102,7 +102,10 @@ func validateBlockTxBitmaps(data []byte, maxCount int) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateBlockTxBitmaps: cborpreflight validate map: %w",
+			err,
+		)
 	}
 	if entries == 0 {
 		return errors.New("block transaction bitmap selects no transaction")
@@ -117,7 +120,10 @@ func validateBlockTxsRequest(data []byte) error {
 		"block transactions request",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateBlockTxsRequest: cborpreflight array items: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return fmt.Errorf(
@@ -130,14 +136,20 @@ func validateBlockTxsRequest(data []byte) error {
 		0,
 		"block transactions request message type",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateBlockTxsRequest: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	if err := cborpreflight.ValidateItemDepth(
 		fields[1],
 		1,
 		"block transactions request point",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateBlockTxsRequest: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	return validateBlockTxBitmaps(fields[2], maxWireBlockBitmaps)
 }

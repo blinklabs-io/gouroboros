@@ -14,6 +14,8 @@
 
 package common
 
+import "fmt"
+
 // PoolRegistered reports whether pool is in the current stake-pool map, which
 // is the one question the reference asks wherever a rule needs a registered
 // pool: delegation (DELEG), retirement (POOL), the deposit of a registration,
@@ -47,7 +49,7 @@ func PoolRegistered(
 ) (bool, error) {
 	reg, retirementEpoch, err := ls.PoolCurrentState(pool)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("PoolRegistered: pool current state: %w", err)
 	}
 	if reg == nil {
 		return false, nil
@@ -61,7 +63,7 @@ func PoolRegistered(
 	}
 	currentEpoch, err := epochState.EpochForSlot(slot)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("PoolRegistered: epoch for slot: %w", err)
 	}
 	return currentEpoch < *retirementEpoch, nil
 }
@@ -76,7 +78,10 @@ func PoolRegistrationDepositDue(
 ) (bool, error) {
 	registered, err := PoolRegistered(ls, slot, operator)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"PoolRegistrationDepositDue: pool registered: %w",
+			err,
+		)
 	}
 	return !registered, nil
 }

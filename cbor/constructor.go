@@ -88,7 +88,10 @@ func (ce ConstructorEncoder) MarshalCBOR() ([]byte, error) {
 	tagNum, wrap := alternativeToTag(ce.tag)
 	fieldData, err := Encode(plutusFieldList(ce.fields))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConstructorEncoder.MarshalCBOR: encode: %w",
+			err,
+		)
 	}
 	if len(fieldData) == 0 || fieldData[0]&CborTypeMask != CborTypeArray {
 		return nil, errors.New("constructor fields are not a CBOR list")
@@ -216,11 +219,11 @@ func (m plutusMap) MarshalCBOR() ([]byte, error) {
 	for key, value := range m {
 		keyData, err := Encode(plutusItem(key))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("plutusMap.MarshalCBOR: encode: %w", err)
 		}
 		valueData, err := Encode(plutusItem(value))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("plutusMap.MarshalCBOR: encode: %w", err)
 		}
 		pairs = append(pairs, pair{keyData, valueData})
 	}
@@ -338,7 +341,10 @@ func (cd ConstructorDecoder) DecodeFields(dest any) error {
 func (cd ConstructorDecoder) ParsedFields() ([]any, error) {
 	var tmpValue Value
 	if _, err := Decode(cd.fields, &tmpValue); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConstructorDecoder.ParsedFields: decode Value: %w",
+			err,
+		)
 	}
 	fields, ok := tmpValue.Value().([]any)
 	if !ok {
@@ -359,7 +365,10 @@ func (cd ConstructorDecoder) MarshalJSON() ([]byte, error) {
 func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
 	fields, err := cd.ParsedFields()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ConstructorDecoder.appendAstJson: parsed fields: %w",
+			err,
+		)
 	}
 	buf = append(buf, `{"constructor":`...)
 	buf = strconv.AppendUint(buf, uint64(cd.tag), 10)
@@ -369,7 +378,7 @@ func (cd ConstructorDecoder) appendAstJson(buf []byte) ([]byte, error) {
 			buf = append(buf, ',')
 		}
 		if buf, err = appendAstJson(buf, val); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ConstructorDecoder.appendAstJson: %w", err)
 		}
 	}
 	return append(buf, `]}`...), nil
@@ -380,7 +389,10 @@ func (cd *ConstructorDecoder) UnmarshalCBOR(data []byte) error {
 	cd.SetCbor(data)
 	tmpTag := RawTag{}
 	if _, err := Decode(data, &tmpTag); err != nil {
-		return err
+		return fmt.Errorf(
+			"ConstructorDecoder.UnmarshalCBOR: decode RawTag: %w",
+			err,
+		)
 	}
 	switch {
 	case tmpTag.Number >= CborTagAlternative1Min && tmpTag.Number <= CborTagAlternative1Max:
@@ -395,7 +407,10 @@ func (cd *ConstructorDecoder) UnmarshalCBOR(data []byte) error {
 		// General constructors (tag 102): content is [constructor_number, fields]
 		altNum, fields, err := decodeGeneralConstructor(tmpTag.Content)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ConstructorDecoder.UnmarshalCBOR: decode general constructor: %w",
+				err,
+			)
 		}
 		if altNum > uint64(^uint(0)) {
 			return fmt.Errorf("alternative number %d overflows uint", altNum)
@@ -473,7 +488,10 @@ func (cd ConstructorDecoder) MarshalCBOR() ([]byte, error) {
 		// Alternative 128+: content is [alt_number, fields]
 		altBytes, err := Encode(uint64(cd.tag))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ConstructorDecoder.MarshalCBOR: encode: %w",
+				err,
+			)
 		}
 		// Build CBOR array(2): header byte + alt_number_cbor + fields_cbor
 		arrayContent := make([]byte, 0, 1+len(altBytes)+len(cd.fields))

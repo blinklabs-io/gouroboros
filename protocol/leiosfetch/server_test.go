@@ -330,7 +330,7 @@ func TestHandleBlockRequest_CallbackError(t *testing.T) {
 	err := server.handleBlockRequest(msg)
 
 	assert.Error(t, err)
-	assert.Equal(t, expectedError, err)
+	assert.ErrorIs(t, err, expectedError)
 	assert.ErrorIs(t, err, ErrBlockNotFound)
 }
 
@@ -386,7 +386,7 @@ func TestHandleBlockRequest_NonNotFoundErrorPropagates(t *testing.T) {
 	err := server.handleBlockRequest(msg)
 
 	// A non-not-found error is still propagated as a protocol violation
-	assert.Equal(t, expectedError, err)
+	assert.ErrorIs(t, err, expectedError)
 	assert.NotErrorIs(t, err, ErrBlockNotFound)
 }
 

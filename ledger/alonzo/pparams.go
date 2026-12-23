@@ -102,7 +102,10 @@ func (p AlonzoProtocolParameters) MarshalCBOR() ([]byte, error) {
 	type tAlonzoProtocolParameters AlonzoProtocolParameters
 	encoded, err := cbor.Encode(tAlonzoProtocolParameters(p))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"AlonzoProtocolParameters.MarshalCBOR: encode tAlonzoProtocolParameters: %w",
+			err,
+		)
 	}
 	return common.ReplaceCostModelsArrayItem(
 		encoded,
@@ -257,7 +260,10 @@ func (p *AlonzoProtocolParameters) UpdateFromGenesis(
 				continue
 			}
 			if err := checkCostModelParamCount(versionStr, key, model); err != nil {
-				return err
+				return fmt.Errorf(
+					"AlonzoProtocolParameters.UpdateFromGenesis: check cost model param count: %w",
+					err,
+				)
 			}
 			p.CostModels[key] = slices.Clone(model)
 		}
@@ -266,7 +272,10 @@ func (p *AlonzoProtocolParameters) UpdateFromGenesis(
 	// language.
 	models, err := genesis.ApplyExtraConfigCostModels(p.CostModels)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoProtocolParameters.UpdateFromGenesis: apply extra config cost models: %w",
+			err,
+		)
 	}
 	p.CostModels = models
 	return nil
@@ -319,7 +328,10 @@ func (g *AlonzoGenesis) ApplyExtraConfigCostModels(
 			continue
 		}
 		if err := checkCostModelParamCount(versionStr, key, model); err != nil {
-			return models, err
+			return models, fmt.Errorf(
+				"AlonzoGenesis.ApplyExtraConfigCostModels: check cost model param count: %w",
+				err,
+			)
 		}
 		pending = append(pending, injected{key: key, model: model})
 	}
@@ -442,7 +454,10 @@ func (u *AlonzoProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 		common.ProtocolParameterUpdateEraAlonzo,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoProtocolParameterUpdate.UnmarshalCBOR: common validate protocol parameter update domains: %w",
+			err,
+		)
 	}
 	if _, ok := rawKeys[removedMinUtxoValueKey]; ok {
 		return fmt.Errorf(
@@ -454,7 +469,10 @@ func (u *AlonzoProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 	type tAlonzoProtocolParameterUpdate AlonzoProtocolParameterUpdate
 	var tmp tAlonzoProtocolParameterUpdate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoProtocolParameterUpdate.UnmarshalCBOR: decode tAlonzoProtocolParameterUpdate: %w",
+			err,
+		)
 	}
 	*u = AlonzoProtocolParameterUpdate(tmp)
 	u.SetCbor(cborData)

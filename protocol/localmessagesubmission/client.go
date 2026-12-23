@@ -121,7 +121,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		c.stopMutex.Unlock()
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return c.stopErr
 }
@@ -141,13 +141,13 @@ func (c *Client) SubmitMessage(msg *pcommon.DmqMessage) error {
 
 	// Validate message before sending
 	if err := c.config.TTLValidator.ValidateMessageTTL(msg); err != nil {
-		return err
+		return fmt.Errorf("Client.SubmitMessage: validate message ttl: %w", err)
 	}
 	if c.config.Authenticator == nil {
 		return errors.New("dmq: message authenticator not configured")
 	}
 	if err := c.config.Authenticator.VerifyMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("Client.SubmitMessage: verify message: %w", err)
 	}
 
 	submitMsg := NewMsgSubmitMessage(*msg)
@@ -243,7 +243,10 @@ func (c *Client) handleRejectMessage(msg protocol.Message) error {
 		)
 	rr, err := pcommon.FromRejectReasonData(msgReject.Reason)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRejectMessage: pcommon from reject reason data: %w",
+			err,
+		)
 	}
 	c.submitResultChan <- MessageRejectedError{Reason: rr}
 	return nil

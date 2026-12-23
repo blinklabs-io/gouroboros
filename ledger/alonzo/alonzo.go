@@ -82,7 +82,10 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 
 	var tmp tmpAlonzoBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoBlock.UnmarshalCBOR: decode tmpAlonzoBlock: %w",
+			err,
+		)
 	}
 	if len(tmp.InvalidTransactions) == 0 ||
 		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
@@ -90,12 +93,18 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	var invalidTransactions []uint64
 	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoBlock.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraAlonzo,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoBlock.UnmarshalCBOR: validate auxiliary data for era: %w",
+			err,
+		)
 	}
 
 	// Convert the wire indices to the platform type without discarding values.
@@ -125,7 +134,10 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
 		len(tmp.TransactionBodies),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoBlock.UnmarshalCBOR: validate indices: %w",
+			err,
+		)
 	}
 
 	// Assign the other fields.
@@ -144,7 +156,10 @@ func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -274,7 +289,7 @@ func (b *AlonzoBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("AlonzoBlock.Utxorpc: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -350,17 +365,29 @@ func (b *AlonzoTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		Withdrawals common.PreConwayWithdrawals `cbor:"5,keyasint,omitempty"`
 	}
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionBody.UnmarshalCBOR: cbor decode ledger map: %w",
+			err,
+		)
 	}
 	tmp.TxWithdrawals = tmp.Withdrawals
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionBody.UnmarshalCBOR: common validate pre conway certificate types: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwaySetTags(cborData, 13, 14); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionBody.UnmarshalCBOR: common validate pre conway set tags: %w",
+			err,
+		)
 	}
 	tmp.TxCollateral = coalesceUntaggedTransactionInputs(tmp.TxCollateral)
 	if err := tmp.TxCollateral.CheckForDuplicates(); err != nil {
@@ -374,7 +401,10 @@ func (b *AlonzoTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	*b = AlonzoTransactionBody(tmp.tAlonzoTransactionBody)
 	if err := b.DecodeTransactionBodyFieldPresence(cborData, b.Ttl, false); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionBody.UnmarshalCBOR: decode AlonzoTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCborReference(cborData)
 	return nil
@@ -568,7 +598,10 @@ func (o *AlonzoTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 	if indefinite {
 		var items []cbor.RawMessage
 		if _, err := cbor.Decode(cborData, &items); err != nil {
-			return err
+			return fmt.Errorf(
+				"AlonzoTransactionOutput.UnmarshalCBOR: decode CBOR array: %w",
+				err,
+			)
 		}
 		arrayLength = len(items)
 	}
@@ -608,7 +641,10 @@ func (o *AlonzoTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 	}
 	address, err := common.NewAddressFromBytesLenient(addressBytes)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionOutput.UnmarshalCBOR: common new address from bytes lenient: %w",
+			err,
+		)
 	}
 	o.OutputAddress = address
 	o.OutputAmount = amount
@@ -794,12 +830,18 @@ type AlonzoRedeemer struct {
 
 func (r *AlonzoRedeemer) UnmarshalCBOR(data []byte) error {
 	if err := common.ValidateCBORArrayLength(data, 4, "redeemer"); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoRedeemer.UnmarshalCBOR: common validate cbor array length: %w",
+			err,
+		)
 	}
 	type tAlonzoRedeemer AlonzoRedeemer
 	var decoded tAlonzoRedeemer
 	if _, err := cbor.Decode(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoRedeemer.UnmarshalCBOR: decode tAlonzoRedeemer: %w",
+			err,
+		)
 	}
 	*r = AlonzoRedeemer(decoded)
 	return nil
@@ -829,7 +871,10 @@ func (r AlonzoRedeemers) MarshalJSON() ([]byte, error) {
 func (r *AlonzoRedeemers) UnmarshalJSON(raw []byte) error {
 	r.SetCbor(nil)
 	if err := json.Unmarshal(raw, &r.Redeemers); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoRedeemers.UnmarshalJSON: decode CBOR array: %w",
+			err,
+		)
 	}
 	seen := make(map[common.RedeemerKey]struct{}, len(r.Redeemers))
 	for _, entry := range r.Redeemers {
@@ -957,13 +1002,22 @@ func (w *AlonzoTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	type tAlonzoTransactionWitnessSet AlonzoTransactionWitnessSet
 	var tmp tAlonzoTransactionWitnessSet
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionWitnessSet.UnmarshalCBOR: decode tAlonzoTransactionWitnessSet: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwaySetTags(cborData, 0, 1, 2, 3, 4, 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionWitnessSet.UnmarshalCBOR: common validate pre conway set tags: %w",
+			err,
+		)
 	}
 	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts, 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransactionWitnessSet.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 	if err := common.ValidateRedeemerTagLimit(
 		tmp.WsRedeemers,
@@ -1027,7 +1081,10 @@ func (t *AlonzoTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	envelope, err := transactionwire.DecodeAlonzoFamilyEnvelope(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransaction.UnmarshalCBOR: transactionwire decode alonzo family envelope: %w",
+			err,
+		)
 	}
 
 	// Decode body
@@ -1042,7 +1099,10 @@ func (t *AlonzoTransaction) UnmarshalCBOR(cborData []byte) error {
 
 	isValid, metadataRaw, err := envelope.DecodeValidityAndAuxiliaryData()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoTransaction.UnmarshalCBOR: decode transactionwire.AlonzoFamilyEnvelope: %w",
+			err,
+		)
 	}
 	t.TxIsValid = isValid
 	if len(metadataRaw) > 0 && metadataRaw[0] != 0xF6 &&
@@ -1318,7 +1378,10 @@ func NewAlonzoBlockFromCbor(
 			EraNameAlonzo,
 			5, // Alonzo has 5 elements: header, txs, witnesses, aux, invalid
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewAlonzoBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

@@ -60,7 +60,10 @@ func (b *LeiosEndorserBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 	refs, err := decodeLeiosTransactionReferences(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LeiosEndorserBlock.UnmarshalCBOR: decode leios transaction references: %w",
+			err,
+		)
 	}
 	b.TransactionReferences = refs
 	b.SetCbor(cborData)
@@ -72,7 +75,10 @@ func (b LeiosEndorserBlock) MarshalCBOR() ([]byte, error) {
 		return raw, nil
 	}
 	if err := validateLeiosTransactionReferences(b.TransactionReferences); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"LeiosEndorserBlock.MarshalCBOR: validate leios transaction references: %w",
+			err,
+		)
 	}
 	return encodeLeiosTransactionReferences(b.TransactionReferences)
 }
@@ -107,7 +113,10 @@ func NewLeiosEndorserBlockFromCbor(
 	var block LeiosEndorserBlock
 	bytesRead, err := cbor.Decode(data, &block)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewLeiosEndorserBlockFromCbor: decode LeiosEndorserBlock: %w",
+			err,
+		)
 	}
 	if bytesRead != len(data) {
 		return nil, fmt.Errorf(
@@ -149,11 +158,17 @@ func encodeLeiosTransactionReferences(
 	for _, ref := range refs {
 		hashCbor, err := cbor.Encode(ref.TransactionHash)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeLeiosTransactionReferences: encode Blake2b256: %w",
+				err,
+			)
 		}
 		sizeCbor, err := cbor.Encode(ref.TransactionSize)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"encodeLeiosTransactionReferences: cbor encode: %w",
+				err,
+			)
 		}
 		ret = append(ret, hashCbor...)
 		ret = append(ret, sizeCbor...)
@@ -185,7 +200,10 @@ func decodeLeiosTransactionReferences(
 	count := 0
 	if indefinite {
 		if err := dec.Advance(1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"decodeLeiosTransactionReferences: advance: %w",
+				err,
+			)
 		}
 	} else {
 		count, _, _, err = dec.DecodeMapHeader()
@@ -222,7 +240,10 @@ func decodeLeiosTransactionReferences(
 			}
 			if raw[pos] == cborBreakByte {
 				if err := dec.Advance(1); err != nil {
-					return nil, err
+					return nil, fmt.Errorf(
+						"decodeLeiosTransactionReferences: advance: %w",
+						err,
+					)
 				}
 				break
 			}
@@ -307,7 +328,10 @@ func decodeLeiosTransactionReferences(
 		)
 	}
 	if err := validateLeiosTransactionReferences(refs); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeLeiosTransactionReferences: validate leios transaction references: %w",
+			err,
+		)
 	}
 	return refs, nil
 }
