@@ -787,18 +787,19 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	// Reject duplicate members in every Conway set encoding, including
 	// untagged arrays.
-	type duplicateChecker interface {
-		CheckForDuplicatesAlways() error
+	if err := tmp.TxInputs.CheckForDuplicatesAlways(); err != nil {
+		return err
 	}
-	for _, c := range []duplicateChecker{
-		&tmp.TxInputs,
-		&tmp.TxCollateral,
-		&tmp.TxRequiredSigners,
-		&tmp.TxReferenceInputs,
-	} {
-		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return err
-		}
+	// Fixed-width input and signer values have injective CBOR encodings, so
+	// value equality gives the same duplicate verdict without re-encoding.
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxCollateral); err != nil {
+		return err
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxRequiredSigners); err != nil {
+		return err
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxReferenceInputs); err != nil {
+		return err
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
 		return err
