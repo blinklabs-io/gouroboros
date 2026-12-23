@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -124,10 +123,13 @@ type metadataJSONMember struct {
 	value metadataJSONValue
 }
 
+// metadataJSONConverter converts one JSON value. Alongside the metadatum it
+// returns the length of its CBOR encoding, computed from the children's
+// lengths, so ordering map keys never has to encode a key subtree.
 type metadataJSONConverter func(
 	value metadataJSONValue,
 	path *metadataJSONPath,
-) (TransactionMetadatum, error)
+) (TransactionMetadatum, int, error)
 
 func parseCardanoCLIMetadataJSON(
 	data []byte,
@@ -142,7 +144,7 @@ func parseCardanoCLIMetadataJSON(
 			"metadata JSON top-level value must be an object",
 		)
 	}
-	pairs := make([]MetaPair, 0, len(root.object))
+	pairs := make([]sizedMetaPair, 0, len(root.object))
 	seenLabels := make(map[uint64]struct{}, len(root.object))
 	for _, member := range root.object {
 		label, err := parseMetadataJSONLabel(member.key)
@@ -153,16 +155,29 @@ func parseCardanoCLIMetadataJSON(
 			return nil, fmt.Errorf("duplicate metadata label %d", label)
 		}
 		seenLabels[label] = struct{}{}
-		value, err := convert(member.value, newMetadataJSONPath(member.key))
+		value, valueLen, err := convert(
+			member.value,
+			newMetadataJSONPath(member.key),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("metadata label %d: %w", label, err)
 		}
-		pairs = append(pairs, MetaPair{
-			Key:   MetaInt{Value: new(big.Int).SetUint64(label)},
-			Value: value,
+		key := MetaInt{Value: new(big.Int).SetUint64(label)}
+		keyLen, err := leafEncodedLen(key)
+		if err != nil {
+			return nil, err
+		}
+		pairs = append(pairs, sizedMetaPair{
+			pair:     MetaPair{Key: key, Value: value},
+			keyLen:   keyLen,
+			valueLen: valueLen,
 		})
 	}
-	return newParsedMetaMap(pairs)
+	md, _, err := newParsedMetaMap(pairs)
+	if err != nil {
+		return nil, err
+	}
+	return md, nil
 }
 
 func decodeMetadataJSON(data []byte) (metadataJSONValue, error) {
@@ -393,64 +408,72 @@ func (p *metadataJSONPath) errorf(
 func metadataFromJSONNoSchema(
 	value metadataJSONValue,
 	path *metadataJSONPath,
-) (TransactionMetadatum, error) {
+) (TransactionMetadatum, int, error) {
 	switch value.kind {
 	case metadataJSONNull:
-		return nil, path.errorf("", "null is not allowed in metadata JSON")
+		return nil, 0, path.errorf("", "null is not allowed in metadata JSON")
 	case metadataJSONBool:
-		return nil, path.errorf("", "bool is not allowed in metadata JSON")
+		return nil, 0, path.errorf("", "bool is not allowed in metadata JSON")
 	case metadataJSONNumber:
 		n, err := parseMetadataJSONInteger(value.number)
 		if err != nil {
-			return nil, path.errorf("", "%w", err)
+			return nil, 0, path.errorf("", "%w", err)
 		}
-		return MetaInt{Value: n}, nil
+		return leafWithLen(MetaInt{Value: n})
 	case metadataJSONString:
 		if bytesValue, ok := parseNoSchemaHexBytes(value.str); ok {
-			return MetaBytes{Value: bytesValue}, nil
+			return leafWithLen(MetaBytes{Value: bytesValue})
 		}
-		return MetaText{Value: value.str}, nil
+		return leafWithLen(MetaText{Value: value.str})
 	case metadataJSONArray:
 		items := make([]TransactionMetadatum, 0, len(value.array))
+		total := cborHeaderLen(uint64(len(value.array)))
 		for idx, item := range value.array {
 			path.push(metadataJSONPathSegment{idx: idx, hasIdx: true})
-			md, err := metadataFromJSONNoSchema(item, path)
+			md, mdLen, err := metadataFromJSONNoSchema(item, path)
 			path.pop()
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			items = append(items, md)
+			total += mdLen
 		}
-		return MetaList{Items: items}, nil
+		return MetaList{Items: items}, total, nil
 	case metadataJSONObject:
-		pairs := make([]MetaPair, 0, len(value.object))
+		pairs := make([]sizedMetaPair, 0, len(value.object))
 		for _, member := range value.object {
 			path.push(metadataJSONPathSegment{prefix: ".", name: member.key})
-			md, err := metadataFromJSONNoSchema(member.value, path)
+			md, mdLen, err := metadataFromJSONNoSchema(member.value, path)
 			path.pop()
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
-			pairs = append(pairs, MetaPair{
-				Key:   parseNoSchemaMapKey(member.key),
-				Value: md,
+			key := parseNoSchemaMapKey(member.key)
+			keyLen, err := leafEncodedLen(key)
+			if err != nil {
+				return nil, 0, err
+			}
+			pairs = append(pairs, sizedMetaPair{
+				pair:     MetaPair{Key: key, Value: md},
+				keyLen:   keyLen,
+				valueLen: mdLen,
 			})
 		}
 		return newParsedMetaMap(pairs)
 	default:
-		return nil, path.errorf("", "unsupported JSON value")
+		return nil, 0, path.errorf("", "unsupported JSON value")
 	}
 }
 
 func metadataFromJSONDetailedSchema(
 	value metadataJSONValue,
 	path *metadataJSONPath,
-) (TransactionMetadatum, error) {
+) (TransactionMetadatum, int, error) {
 	if value.kind != metadataJSONObject {
-		return nil, path.errorf("", "detailed metadatum must be an object")
+		return nil, 0, path.errorf("", "detailed metadatum must be an object")
 	}
 	if len(value.object) != 1 {
-		return nil, path.errorf(
+		return nil, 0, path.errorf(
 			"",
 			"detailed metadatum must have exactly one field",
 		)
@@ -459,32 +482,33 @@ func metadataFromJSONDetailedSchema(
 	switch member.key {
 	case "int":
 		if member.value.kind != metadataJSONNumber {
-			return nil, path.errorf(".int", "expected JSON number")
+			return nil, 0, path.errorf(".int", "expected JSON number")
 		}
 		n, err := parseMetadataJSONInteger(member.value.number)
 		if err != nil {
-			return nil, path.errorf(".int", "%w", err)
+			return nil, 0, path.errorf(".int", "%w", err)
 		}
-		return MetaInt{Value: n}, nil
+		return leafWithLen(MetaInt{Value: n})
 	case "bytes":
 		if member.value.kind != metadataJSONString {
-			return nil, path.errorf(".bytes", "expected JSON string")
+			return nil, 0, path.errorf(".bytes", "expected JSON string")
 		}
 		bytesValue, err := hex.DecodeString(member.value.str)
 		if err != nil {
-			return nil, path.errorf(".bytes", "invalid hex: %w", err)
+			return nil, 0, path.errorf(".bytes", "invalid hex: %w", err)
 		}
-		return MetaBytes{Value: bytesValue}, nil
+		return leafWithLen(MetaBytes{Value: bytesValue})
 	case "string":
 		if member.value.kind != metadataJSONString {
-			return nil, path.errorf(".string", "expected JSON string")
+			return nil, 0, path.errorf(".string", "expected JSON string")
 		}
-		return MetaText{Value: member.value.str}, nil
+		return leafWithLen(MetaText{Value: member.value.str})
 	case "list":
 		if member.value.kind != metadataJSONArray {
-			return nil, path.errorf(".list", "expected JSON array")
+			return nil, 0, path.errorf(".list", "expected JSON array")
 		}
 		items := make([]TransactionMetadatum, 0, len(member.value.array))
+		total := cborHeaderLen(uint64(len(member.value.array)))
 		for idx, item := range member.value.array {
 			path.push(
 				metadataJSONPathSegment{
@@ -493,21 +517,22 @@ func metadataFromJSONDetailedSchema(
 					hasIdx: true,
 				},
 			)
-			md, err := metadataFromJSONDetailedSchema(item, path)
+			md, mdLen, err := metadataFromJSONDetailedSchema(item, path)
 			path.pop()
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			items = append(items, md)
+			total += mdLen
 		}
-		return MetaList{Items: items}, nil
+		return MetaList{Items: items}, total, nil
 	case "map":
 		if member.value.kind != metadataJSONArray {
-			return nil, path.errorf(".map", "expected JSON array")
+			return nil, 0, path.errorf(".map", "expected JSON array")
 		}
 		return metadataMapFromJSONDetailedSchema(member.value.array, path)
 	default:
-		return nil, path.errorf(
+		return nil, 0, path.errorf(
 			"",
 			"unknown detailed metadatum field %q",
 			member.key,
@@ -518,8 +543,8 @@ func metadataFromJSONDetailedSchema(
 func metadataMapFromJSONDetailedSchema(
 	entries []metadataJSONValue,
 	path *metadataJSONPath,
-) (TransactionMetadatum, error) {
-	pairs := make([]MetaPair, 0, len(entries))
+) (TransactionMetadatum, int, error) {
+	pairs := make([]sizedMetaPair, 0, len(entries))
 	for idx, entry := range entries {
 		path.push(
 			metadataJSONPathSegment{prefix: ".map", idx: idx, hasIdx: true},
@@ -527,7 +552,7 @@ func metadataMapFromJSONDetailedSchema(
 		pair, err := metadataPairFromJSONDetailedSchema(entry, path)
 		path.pop()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		pairs = append(pairs, pair)
 	}
@@ -539,12 +564,12 @@ func metadataMapFromJSONDetailedSchema(
 func metadataPairFromJSONDetailedSchema(
 	entry metadataJSONValue,
 	path *metadataJSONPath,
-) (MetaPair, error) {
+) (sizedMetaPair, error) {
 	if entry.kind != metadataJSONObject {
-		return MetaPair{}, path.errorf("", "map entry must be an object")
+		return sizedMetaPair{}, path.errorf("", "map entry must be an object")
 	}
 	if len(entry.object) != 2 {
-		return MetaPair{}, path.errorf(
+		return sizedMetaPair{}, path.errorf(
 			"",
 			"map entry must contain exactly k and v fields",
 		)
@@ -561,7 +586,7 @@ func metadataPairFromJSONDetailedSchema(
 		case "v":
 			valueJSON = &member.value
 		default:
-			return MetaPair{}, path.errorf(
+			return sizedMetaPair{}, path.errorf(
 				"",
 				"unexpected map entry field %q",
 				member.key,
@@ -569,24 +594,28 @@ func metadataPairFromJSONDetailedSchema(
 		}
 	}
 	if keyJSON == nil || valueJSON == nil {
-		return MetaPair{}, path.errorf(
+		return sizedMetaPair{}, path.errorf(
 			"",
 			"map entry must contain k and v fields",
 		)
 	}
 	path.push(metadataJSONPathSegment{prefix: ".k"})
-	key, err := metadataFromJSONDetailedSchema(*keyJSON, path)
+	key, keyLen, err := metadataFromJSONDetailedSchema(*keyJSON, path)
 	path.pop()
 	if err != nil {
-		return MetaPair{}, err
+		return sizedMetaPair{}, err
 	}
 	path.push(metadataJSONPathSegment{prefix: ".v"})
-	value, err := metadataFromJSONDetailedSchema(*valueJSON, path)
+	value, valueLen, err := metadataFromJSONDetailedSchema(*valueJSON, path)
 	path.pop()
 	if err != nil {
-		return MetaPair{}, err
+		return sizedMetaPair{}, err
 	}
-	return MetaPair{Key: key, Value: value}, nil
+	return sizedMetaPair{
+		pair:     MetaPair{Key: key, Value: value},
+		keyLen:   keyLen,
+		valueLen: valueLen,
+	}, nil
 }
 
 func parseMetadataJSONInteger(number json.Number) (*big.Int, error) {
@@ -657,50 +686,100 @@ func parseNoSchemaHexBytes(value string) ([]byte, bool) {
 	return ret, true
 }
 
-func newParsedMetaMap(pairs []MetaPair) (MetaMap, error) {
-	pairs, err := sortMetaMapPairs(pairs)
-	if err != nil {
-		return MetaMap{}, err
-	}
-	return MetaMap{Pairs: pairs}, nil
+// sizedMetaPair is a parsed pair with the lengths of its key and value
+// encodings.
+type sizedMetaPair struct {
+	pair     MetaPair
+	keyLen   int
+	valueLen int
 }
 
-func sortMetaMapPairs(pairs []MetaPair) ([]MetaPair, error) {
-	// A single pair has nothing to order or compare for duplicates. Skipping
-	// the key encoding keeps a chain of singleton maps nested through their
-	// keys from re-encoding the whole key subtree at every level.
-	if len(pairs) < 2 {
-		return pairs, nil
+// leafWithLen returns a scalar metadatum with the length of its encoding.
+func leafWithLen(md TransactionMetadatum) (TransactionMetadatum, int, error) {
+	n, err := leafEncodedLen(md)
+	if err != nil {
+		return nil, 0, err
 	}
-	type keyedPair struct {
-		pair MetaPair
-		key  []byte
-	}
-	ret := make([]keyedPair, 0, len(pairs))
-	seen := make(map[string]struct{}, len(pairs))
-	for idx, pair := range pairs {
-		keyCbor, err := cbor.Encode(pair.Key)
-		if err != nil {
-			return nil, fmt.Errorf("encode metadata map key %d: %w", idx, err)
-		}
-		key := string(keyCbor)
-		if _, ok := seen[key]; ok {
-			return nil, fmt.Errorf(
-				"duplicate metadata map key %q at index %d",
-				key,
-				idx,
-			)
-		}
-		seen[key] = struct{}{}
-		ret = append(ret, keyedPair{pair: pair, key: keyCbor})
-	}
-	sort.Slice(ret, func(i, j int) bool {
-		return metaMapKeyLess(ret[i].key, ret[j].key)
-	})
+	return md, n, nil
+}
 
-	sortedPairs := make([]MetaPair, 0, len(ret))
-	for _, pair := range ret {
-		sortedPairs = append(sortedPairs, pair.pair)
+func leafEncodedLen(md TransactionMetadatum) (int, error) {
+	encoded, err := cbor.Encode(md)
+	if err != nil {
+		return 0, err
 	}
-	return sortedPairs, nil
+	return len(encoded), nil
+}
+
+// newParsedMetaMap orders pairs canonically and returns the map with the
+// length of its encoding.
+func newParsedMetaMap(
+	pairs []sizedMetaPair,
+) (TransactionMetadatum, int, error) {
+	sorted, err := sortMetaMapPairs(pairs)
+	if err != nil {
+		return nil, 0, err
+	}
+	total := cborHeaderLen(uint64(len(pairs)))
+	for _, pair := range pairs {
+		total += pair.keyLen + pair.valueLen
+	}
+	return MetaMap{Pairs: sorted}, total, nil
+}
+
+// sortMetaMapPairs orders pairs by the encoding of their keys (shorter first,
+// then bytewise) and rejects duplicates. Keys are ordered by their known
+// encoded lengths, and a key is encoded only when another key has the same
+// length, so a key holding a deep subtree is not re-encoded at every
+// enclosing level.
+func sortMetaMapPairs(pairs []sizedMetaPair) ([]MetaPair, error) {
+	sorted := make([]MetaPair, 0, len(pairs))
+	if len(pairs) < 2 {
+		for _, pair := range pairs {
+			sorted = append(sorted, pair.pair)
+		}
+		return sorted, nil
+	}
+	encoded := make([][]byte, len(pairs))
+	var encodeErr error
+	keyBytes := func(idx int) []byte {
+		if encoded[idx] == nil && encodeErr == nil {
+			var err error
+			encoded[idx], err = cbor.Encode(pairs[idx].pair.Key)
+			if err != nil {
+				encodeErr = fmt.Errorf(
+					"encode metadata map key %d: %w",
+					idx,
+					err,
+				)
+			}
+		}
+		return encoded[idx]
+	}
+	order, dupIdx := orderMetaMapKeys(
+		len(pairs),
+		func(i, j int) int {
+			if pairs[i].keyLen != pairs[j].keyLen {
+				if pairs[i].keyLen < pairs[j].keyLen {
+					return -1
+				}
+				return 1
+			}
+			return bytes.Compare(keyBytes(i), keyBytes(j))
+		},
+	)
+	if encodeErr != nil {
+		return nil, encodeErr
+	}
+	if dupIdx >= 0 {
+		return nil, fmt.Errorf(
+			"duplicate metadata map key %q at index %d",
+			keyBytes(dupIdx),
+			dupIdx,
+		)
+	}
+	for _, idx := range order {
+		sorted = append(sorted, pairs[idx].pair)
+	}
+	return sorted, nil
 }
