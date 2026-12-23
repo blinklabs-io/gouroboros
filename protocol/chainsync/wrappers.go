@@ -20,6 +20,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
+	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // WrappedBlock represents a block returned via a NtC RollForward message
@@ -95,6 +96,16 @@ func (w *WrappedHeader) UnmarshalCBOR(data []byte) error {
 	w.Era = tmpHeader.Era
 	switch w.Era {
 	case ledger.BlockHeaderTypeByron:
+		wrappedTag, err := cborwalk.ArrayElement(tmpHeader.HeaderRaw, 1)
+		if err != nil {
+			return fmt.Errorf("wrapped byron header: %w", err)
+		}
+		if err := cborwalk.RequireTaggedByteString(wrappedTag); err != nil {
+			return fmt.Errorf(
+				"wrapped byron header tag content must be []byte: %w",
+				err,
+			)
+		}
 		var wrappedHeaderByron wrappedHeaderByron
 		if _, err := cbor.Decode(tmpHeader.HeaderRaw, &wrappedHeaderByron); err != nil {
 			return err
@@ -114,6 +125,9 @@ func (w *WrappedHeader) UnmarshalCBOR(data []byte) error {
 		}
 		w.headerCbor = headerCbor
 	default:
+		if err := cborwalk.RequireTaggedByteString(tmpHeader.HeaderRaw); err != nil {
+			return fmt.Errorf("wrapped header tag content must be []byte: %w", err)
+		}
 		var tag cbor.Tag
 		if _, err := cbor.Decode(tmpHeader.HeaderRaw, &tag); err != nil {
 			return err

@@ -187,3 +187,52 @@ func ItemLengthWithin(data []byte, maxDepth int) (int, error) {
 	}
 	return pos, nil
 }
+
+// ArrayElement returns data starting at the index'th element of the array at
+// the start of data, skipping the earlier elements without decoding them.
+func ArrayElement(data []byte, index uint64) ([]byte, error) {
+	head, ok, err := ReadHead(data, 0)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || head.Major != 4 {
+		return nil, errors.New("CBOR item is not an array")
+	}
+	if !head.Indefinite && head.Argument <= index {
+		return nil, errors.New("CBOR array element is missing")
+	}
+	offset := head.EncodedSize
+	for range index {
+		length, err := ItemLength(data[offset:])
+		if err != nil {
+			return nil, err
+		}
+		offset += length
+	}
+	if offset >= len(data) || data[offset] == 0xff {
+		return nil, errors.New("CBOR array element is missing")
+	}
+	return data[offset:], nil
+}
+
+// RequireTaggedByteString reports an error unless data starts with a tag
+// whose content is a byte string, definite or indefinite. It reads only the
+// two item heads, so a caller can reject other content before any decoder
+// materializes it.
+func RequireTaggedByteString(data []byte) error {
+	tag, ok, err := ReadHead(data, 0)
+	if err != nil {
+		return err
+	}
+	if !ok || tag.Major != 6 {
+		return errors.New("CBOR item is not a tag")
+	}
+	content, ok, err := ReadHead(data, tag.EncodedSize)
+	if err != nil {
+		return err
+	}
+	if !ok || content.Major != 2 {
+		return errors.New("CBOR tag content must be a byte string")
+	}
+	return nil
+}
