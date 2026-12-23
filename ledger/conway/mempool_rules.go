@@ -63,9 +63,7 @@ func MempoolValidateUnelectedCommitteeVoters(
 	if errors.As(err, &unelected) {
 		// The reference reports this check as ConwayMempoolFailure, not as
 		// the GOV failure.
-		return MempoolFailureUnelectedCommitteeVoterError{
-			Voter: unelected.Voter,
-		}
+		return MempoolFailureUnelectedCommitteeVoterError(unelected)
 	}
 	return err
 }
