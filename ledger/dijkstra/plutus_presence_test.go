@@ -87,6 +87,10 @@ func requireWrappersKeepZeroField(t *testing.T, key uint, subLevel bool) {
 		slotState, level, nil, common.ProtocolVersionDijkstra,
 	)
 	require.NoError(t, err)
+	// The wrappers are compared against a context built from the same level,
+	// so a decode that lost the field's presence would satisfy both sides.
+	// Pin that the expected context itself carries the explicit zero.
+	requireContextHasPresentField(t, want.ToPlutusData(), key)
 
 	for name, wrapped := range map[string]common.Transaction{
 		"V3 execution": transactionWithoutRedeemers{
@@ -103,6 +107,58 @@ func requireWrappersKeepZeroField(t *testing.T, key uint, subLevel bool) {
 		)
 		require.NoError(t, err, name)
 		require.Equal(t, want.ToPlutusData(), got.ToPlutusData(), name)
+	}
+}
+
+// requireContextHasPresentField asserts that a V3 TxInfo encodes the body
+// field with the given key as present: a finite validity bound for keys 3 and
+// 8, and Just for the current treasury value (key 21).
+func requireContextHasPresentField(
+	t *testing.T,
+	txInfo data.PlutusData,
+	key uint,
+) {
+	t.Helper()
+	const (
+		validRangeIndex       = 7
+		currentTreasuryIndex  = 14
+		finiteExtendedTag     = 1
+		justTag               = 0
+		lowerBoundIntervalIdx = 0
+		upperBoundIntervalIdx = 1
+	)
+	constr, ok := txInfo.(*data.Constr)
+	require.True(t, ok)
+	fields := constr.Fields()
+	switch key {
+	case 3, 8:
+		interval, ok := fields[validRangeIndex].(*data.Constr)
+		require.True(t, ok)
+		idx := lowerBoundIntervalIdx
+		if key == 3 {
+			idx = upperBoundIntervalIdx
+		}
+		bound, ok := interval.Fields()[idx].(*data.Constr)
+		require.True(t, ok)
+		extended, ok := bound.Fields()[0].(*data.Constr)
+		require.True(t, ok)
+		require.Equal(
+			t,
+			int64(finiteExtendedTag),
+			extended.Tag.Int64(),
+			"explicit zero validity bound must be a finite bound",
+		)
+	case 21:
+		treasury, ok := fields[currentTreasuryIndex].(*data.Constr)
+		require.True(t, ok)
+		require.Equal(
+			t,
+			int64(justTag),
+			treasury.Tag.Int64(),
+			"explicit zero treasury value must be Just",
+		)
+	default:
+		t.Fatalf("unsupported body key %d", key)
 	}
 }
 
