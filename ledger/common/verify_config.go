@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/blinklabs-io/gouroboros/cbor"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -237,8 +236,8 @@ func ValidateBlockBodyHash(
 	eraName string,
 	minRawLength int,
 ) error {
-	var raw []cbor.RawMessage
-	if _, err := cbor.Decode(data, &raw); err != nil {
+	raw, _, err := decodeBlockArrayBytes(data)
+	if err != nil {
 		return NewValidationError(
 			ValidationErrorTypeBodyHash,
 			"failed to decode block CBOR for body hash validation",
@@ -264,13 +263,16 @@ func ValidateBlockBodyHash(
 		)
 	}
 	// Compute body hash as per Cardano spec: blake2b_256(hash_tx || hash_wit || hash_aux [|| hash_invalid])
-	var bodyHashes []byte
+	// Supported pre-Dijkstra blocks have at most four body segments.
+	var bodyHashes [4 * blake2b.Size256]byte
+	used := 0
 	for i := 1; i < minRawLength; i++ {
 		tmpHash := blake2b.Sum256(raw[i])
-		bodyHashes = append(bodyHashes, tmpHash[:]...)
+		copy(bodyHashes[used:], tmpHash[:])
+		used += len(tmpHash)
 	}
 
-	actualBodyHash := blake2b.Sum256(bodyHashes)
+	actualBodyHash := blake2b.Sum256(bodyHashes[:used])
 	if !bytes.Equal(actualBodyHash[:], expectedBodyHash.Bytes()) {
 		return NewValidationError(
 			ValidationErrorTypeBodyHash,
