@@ -862,6 +862,24 @@ func NewGovActionId(txId []byte, idx uint32) (GovActionId, error) {
 	}, nil
 }
 
+// PlutusDataChecker is implemented by governance values whose conversion to
+// PlutusData can fail, such as a parameter-change action carrying a cost-model
+// language ID outside the Word8 domain.
+type PlutusDataChecker interface {
+	ToPlutusDataChecked() (data.PlutusData, error)
+}
+
+// ToPlutusDataChecked converts v with its error-reporting conversion when it
+// has one, and with ToPlutusData otherwise.
+func ToPlutusDataChecked(
+	v interface{ ToPlutusData() data.PlutusData },
+) (data.PlutusData, error) {
+	if c, ok := v.(PlutusDataChecker); ok {
+		return c.ToPlutusDataChecked()
+	}
+	return v.ToPlutusData(), nil
+}
+
 type ProposalProcedure interface {
 	isProposalProcedure()
 	ToPlutusData() data.PlutusData

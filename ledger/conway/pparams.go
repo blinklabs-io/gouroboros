@@ -1010,8 +1010,10 @@ func (u *ConwayProtocolParameterUpdate) UnmarshalCBOR(cborData []byte) error {
 }
 
 // ToPlutusData converts the update to PlutusData. An update whose cost models
-// cannot be represented (see ToPlutusDataChecked) is converted without its
-// cost-models entry. Use ToPlutusDataChecked to detect that case.
+// cannot be represented is converted without its cost-models entry, so the
+// result then differs from the update. Script-context construction does not
+// use this form: it calls ToPlutusDataChecked through the governance action
+// and fails on such an update.
 func (u ConwayProtocolParameterUpdate) ToPlutusData() data.PlutusData {
 	var costModels data.PlutusData
 	if u.CostModels != nil {

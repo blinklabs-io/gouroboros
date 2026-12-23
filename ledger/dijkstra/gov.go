@@ -61,10 +61,29 @@ func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
 }
 
 func (p DijkstraProposalProcedure) ToPlutusData() data.PlutusData {
+	return p.plutusData(p.PPGovAction.ToPlutusData())
+}
+
+// ToPlutusDataChecked converts the proposal to PlutusData, returning an error
+// if its governance action cannot be converted.
+func (p DijkstraProposalProcedure) ToPlutusDataChecked() (
+	data.PlutusData,
+	error,
+) {
+	govAction, err := common.ToPlutusDataChecked(p.PPGovAction)
+	if err != nil {
+		return nil, err
+	}
+	return p.plutusData(govAction), nil
+}
+
+func (p DijkstraProposalProcedure) plutusData(
+	govAction data.PlutusData,
+) data.PlutusData {
 	return data.NewConstr(0,
 		data.NewInteger(new(big.Int).SetUint64(p.PPDeposit)),
 		p.PPRewardAccount.ToPlutusData(),
-		p.PPGovAction.ToPlutusData(),
+		govAction,
 	)
 }
 
@@ -101,6 +120,12 @@ func isNilGovAction(action common.GovAction) bool {
 
 func (g DijkstraGovAction) ToPlutusData() data.PlutusData {
 	return g.Action.ToPlutusData()
+}
+
+// ToPlutusDataChecked converts the action to PlutusData, returning an error
+// if the underlying action cannot be converted.
+func (g DijkstraGovAction) ToPlutusDataChecked() (data.PlutusData, error) {
+	return common.ToPlutusDataChecked(g.Action)
 }
 
 func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
@@ -229,6 +254,25 @@ func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 }
 
 func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
+	return a.plutusData(a.ParamUpdate.ToPlutusData())
+}
+
+// ToPlutusDataChecked converts the action to PlutusData, returning an error
+// if its parameter update cannot be converted.
+func (a *DijkstraParameterChangeGovAction) ToPlutusDataChecked() (
+	data.PlutusData,
+	error,
+) {
+	paramUpdate, err := a.ParamUpdate.ToPlutusDataChecked()
+	if err != nil {
+		return nil, err
+	}
+	return a.plutusData(paramUpdate), nil
+}
+
+func (a *DijkstraParameterChangeGovAction) plutusData(
+	paramUpdate data.PlutusData,
+) data.PlutusData {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -242,7 +286,7 @@ func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
 	}
 	return data.NewConstr(0,
 		actionId,
-		a.ParamUpdate.ToPlutusData(),
+		paramUpdate,
 		policyHash,
 	)
 }

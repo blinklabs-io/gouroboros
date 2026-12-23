@@ -4021,3 +4021,37 @@ func TestDijkstraUpdateReturnsErrorOnInvalidCostModelLanguageID(t *testing.T) {
 	require.Error(t, err)
 	require.NotPanics(t, func() { _ = upd.ToPlutusData() })
 }
+
+func TestDijkstraGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		costModels map[uint][]int64
+		wantErr    bool
+	}{
+		"invalid": {map[uint][]int64{256: {1}}, true},
+		"valid":   {map[uint][]int64{2: {1}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			action := &DijkstraParameterChangeGovAction{
+				ParamUpdate: DijkstraProtocolParameterUpdate{
+					CostModels: tc.costModels,
+				},
+			}
+			govAction := DijkstraGovAction{Action: action}
+			proposal := DijkstraProposalProcedure{PPGovAction: govAction}
+			conversions := map[string]func() (data.PlutusData, error){
+				"action":    action.ToPlutusDataChecked,
+				"govaction": govAction.ToPlutusDataChecked,
+				"proposal":  proposal.ToPlutusDataChecked,
+			}
+			for label, convert := range conversions {
+				pd, err := convert()
+				if tc.wantErr {
+					require.Error(t, err, label)
+					continue
+				}
+				require.NoError(t, err, label)
+				require.NotNil(t, pd, label)
+			}
+		})
+	}
+}

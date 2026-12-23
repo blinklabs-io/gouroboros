@@ -556,6 +556,11 @@ func NewTxInfoV3FromTransaction(
 	withdrawals := withdrawalsInfo(tx.Withdrawals())
 	votes := votingInfo(tx.VotingProcedures())
 	proposalProcedures := tx.ProposalProcedures()
+	for i, proposal := range proposalProcedures {
+		if _, err := lcommon.ToPlutusDataChecked(proposal); err != nil {
+			return TxInfoV3{}, fmt.Errorf("proposal procedure %d: %w", i, err)
+		}
+	}
 	witnessDatums := buildWitnessDatums(tx.Witnesses())
 	redeemers, err := redeemersInfo(
 		tx.Witnesses(),

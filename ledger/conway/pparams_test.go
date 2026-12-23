@@ -2256,3 +2256,46 @@ func TestConwayUpdateToPlutusDataInvalidCostModelLanguageID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, upd.ToPlutusData(), pd)
 }
+
+func TestConwayGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
+	invalid := conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	valid := conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{2: {1}},
+	}
+	for name, tc := range map[string]struct {
+		update  conway.ConwayProtocolParameterUpdate
+		wantErr bool
+	}{
+		"invalid": {invalid, true},
+		"valid":   {valid, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			action := &conway.ConwayParameterChangeGovAction{
+				ParamUpdate: tc.update,
+			}
+			govAction := conway.ConwayGovAction{Action: action}
+			proposal := conway.ConwayProposalProcedure{PPGovAction: govAction}
+			conversions := map[string]func() (data.PlutusData, error){
+				"action":    action.ToPlutusDataChecked,
+				"govaction": govAction.ToPlutusDataChecked,
+				"proposal":  proposal.ToPlutusDataChecked,
+			}
+			for label, convert := range conversions {
+				pd, err := convert()
+				if tc.wantErr {
+					require.Error(t, err, label)
+					continue
+				}
+				require.NoError(t, err, label)
+				require.NotNil(t, pd, label)
+			}
+			if !tc.wantErr {
+				pd, err := proposal.ToPlutusDataChecked()
+				require.NoError(t, err)
+				require.Equal(t, proposal.ToPlutusData(), pd)
+			}
+		})
+	}
+}
