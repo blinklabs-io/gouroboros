@@ -580,16 +580,17 @@ func expandConstructor(
 		return cd, 0, err
 	}
 	consumed += fieldsLength
-	if number == PlutusConstrGeneral {
-		if err := generalConstructorEnd(
-			fieldsData[fieldsLength:],
-			indefinite,
-		); err != nil {
-			return cd, 0, err
+	// data runs on past this constructor to its siblings and its parents'
+	// breaks, so an indefinite content ends at the next byte rather than at
+	// the end of data.
+	if indefinite {
+		rest := fieldsData[fieldsLength:]
+		if len(rest) == 0 || rest[0] != cborBreak {
+			return cd, 0, errors.New(
+				"expected 2 elements for alternative 128+, got more",
+			)
 		}
-		if indefinite {
-			consumed++
-		}
+		consumed++
 	}
 	cd.fields = RawMessage(fieldsData[:fieldsLength:fieldsLength])
 	cd.parsed, _ = fields.value.([]any)

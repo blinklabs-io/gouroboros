@@ -142,6 +142,34 @@ func TestNestedConstructorJSONRendering(t *testing.T) {
 			"d87981d9050080",
 			`{"constructor":0,"fields":[{"constructor":7,"fields":[]}]}`,
 		},
+		"general indefinite before sibling": {
+			"d87982d8669f058101ff" + "01",
+			`{"constructor":0,"fields":[{"constructor":5,"fields":[{"int":1}]},{"int":1}]}`,
+		},
+		"general indefinite empty before sibling": {
+			"d87982d8669f188080ff" + "01",
+			`{"constructor":0,"fields":[{"constructor":128,"fields":[]},{"int":1}]}`,
+		},
+		"general indefinite before parent break": {
+			"d8799fd8669f058101ff" + "ff",
+			`{"constructor":0,"fields":[{"constructor":5,"fields":[{"int":1}]}]}`,
+		},
+		"general indefinite in set before sibling": {
+			"d87982d9010281d8669f058101ff" + "01",
+			`{"constructor":0,"fields":[{"list":[{"constructor":5,"fields":[{"int":1}]}]},{"int":1}]}`,
+		},
+		"general indefinite in set before parent break": {
+			"d8799fd9010281d8669f058101ff" + "ff",
+			`{"constructor":0,"fields":[{"list":[{"constructor":5,"fields":[{"int":1}]}]}]}`,
+		},
+		"general indefinite in alternative before sibling": {
+			"d87982d87a81d8669f058101ff" + "01",
+			`{"constructor":0,"fields":[{"constructor":1,"fields":[{"constructor":5,"fields":[{"int":1}]}]},{"int":1}]}`,
+		},
+		"general indefinite in general indefinite": {
+			"d87981d8669f0581d8669f0680ff" + "ff",
+			`{"constructor":0,"fields":[{"constructor":5,"fields":[{"constructor":6,"fields":[]}]}]}`,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -154,5 +182,23 @@ func TestNestedConstructorJSONRendering(t *testing.T) {
 			require.NoError(t, err)
 			require.JSONEq(t, tc.json, string(out))
 		})
+	}
+}
+
+// An indefinite tag 102 content with a third item is rejected even when a
+// sibling follows the constructor.
+func TestNestedGeneralConstructorExtraItemRejected(t *testing.T) {
+	t.Parallel()
+	for _, h := range []string{
+		"d87981d8669f05800102ff",
+		"d87982d8669f058001ff01",
+	} {
+		data, err := hex.DecodeString(h)
+		require.NoError(t, err)
+		var v cbor.Value
+		_, err = cbor.Decode(data, &v)
+		require.NoError(t, err)
+		_, err = json.Marshal(v.Value())
+		require.ErrorContains(t, err, "got more", h)
 	}
 }
