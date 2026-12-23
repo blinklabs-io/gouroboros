@@ -181,7 +181,7 @@ func TestTxInfoV3FromTransactionPreservesCertificateAmountRules(t *testing.T) {
 						version.major,
 					)
 					require.NoError(t, err)
-					certificates := info.ToPlutusData().(*data.Constr).Fields()[5].(*data.List)
+					certificates := mustToPlutusData(t, info).(*data.Constr).Fields()[5].(*data.List)
 					translated := certificates.Items()[0].(*data.Constr).Fields()[1]
 					require.Equal(t, tc.want[version.major], translated)
 				})
@@ -242,7 +242,7 @@ func TestConwayPhase2SeesCertificateAmountByProtocolVersion(t *testing.T) {
 			)
 			require.NoError(t, err)
 			_, err = encodeCertificatesAssertScript(t, tc.wantData).Evaluate(
-				data.NewConstr(0, info.ToPlutusData(), data.NewConstr(0), data.NewConstr(0)),
+				data.NewConstr(0, mustToPlutusData(t, info), data.NewConstr(0), data.NewConstr(0)),
 				common.ExUnits{
 					Memory: cek.DefaultExBudget.Mem,
 					Steps:  cek.DefaultExBudget.Cpu,

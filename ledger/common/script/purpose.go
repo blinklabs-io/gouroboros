@@ -46,13 +46,13 @@ type ScriptPurpose interface {
 	isScriptPurpose()
 	ScriptHash() lcommon.ScriptHash
 	ToScriptInfo() ScriptInfo
-	ToPlutusData
+	ToPlutusData() (data.PlutusData, error)
 }
 
 type ScriptInfo interface {
 	isScriptInfo()
 	ScriptHash() lcommon.ScriptHash
-	ToPlutusData
+	ToPlutusData() (data.PlutusData, error)
 }
 
 type ScriptPurposeMinting struct {
@@ -65,7 +65,7 @@ func (s ScriptPurposeMinting) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash(s.PolicyId)
 }
 
-func (s ScriptPurposeMinting) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeMinting) plutusData() data.PlutusData {
 	return data.NewConstr(
 		0,
 		data.NewByteString(s.PolicyId.Bytes()),
@@ -88,7 +88,7 @@ func (s ScriptPurposeSpending) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash(tmpAddr.PaymentKeyHash())
 }
 
-func (s ScriptPurposeSpending) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeSpending) plutusData() data.PlutusData {
 	return data.NewConstr(
 		1,
 		s.Input.Id.ToPlutusData(),
@@ -109,7 +109,7 @@ func (s ScriptPurposeRewarding) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash(s.StakeCredential.Credential)
 }
 
-func (s ScriptPurposeRewarding) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeRewarding) plutusData() data.PlutusData {
 	return data.NewConstr(
 		2,
 		s.StakeCredential.ToPlutusData(),
@@ -168,7 +168,7 @@ func (s ScriptPurposeCertifying) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash{}
 }
 
-func (s ScriptPurposeCertifying) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeCertifying) plutusData() data.PlutusData {
 	return data.NewConstr(
 		3,
 		data.NewInteger(new(big.Int).SetUint64(uint64(s.Index))),
@@ -190,7 +190,7 @@ func (s ScriptPurposeVoting) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash(lcommon.NewBlake2b224(s.Voter.Hash[:]))
 }
 
-func (s ScriptPurposeVoting) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeVoting) plutusData() data.PlutusData {
 	return data.NewConstr(
 		4,
 		s.Voter.ToPlutusData(),
@@ -219,17 +219,23 @@ func (s ScriptPurposeProposing) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash{}
 }
 
-// ToPlutusData converts the purpose to PlutusData. The shared ScriptPurpose
-// interface cannot report an error, so the purpose builders and TxInfo
-// construction reject an unconvertible proposal before a purpose is used.
-// A purpose assembled by hand with such a proposal encodes an empty
-// constructor in its place; see plutusDataOrEmpty.
-func (s ScriptPurposeProposing) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the purpose to PlutusData. It returns an error when
+// the proposal procedure cannot be converted, such as a parameter change
+// carrying an unrepresentable cost model language ID.
+func (s ScriptPurposeProposing) ToPlutusData() (data.PlutusData, error) {
+	proposal, err := s.ProposalProcedure.ToPlutusData()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ScriptPurposeProposing.ToPlutusData: proposal procedure %d: %w",
+			s.Index,
+			err,
+		)
+	}
 	return data.NewConstr(
 		5,
 		toPlutusData(uint64(s.Index)),
-		plutusDataOrEmpty(s.ProposalProcedure),
-	)
+		proposal,
+	), nil
 }
 
 func (s ScriptPurposeProposing) ToScriptInfo() ScriptInfo {
@@ -249,7 +255,7 @@ func (s ScriptPurposeGuarding) ScriptHash() lcommon.ScriptHash {
 	return lcommon.ScriptHash(s.Guard.Credential)
 }
 
-func (s ScriptPurposeGuarding) ToPlutusData() data.PlutusData {
+func (s ScriptPurposeGuarding) plutusData() data.PlutusData {
 	guard := s.Guard
 	return data.NewConstr(
 		6,
@@ -267,7 +273,7 @@ type ScriptInfoSpending struct {
 
 func (ScriptInfoSpending) isScriptInfo() {}
 
-func (s ScriptInfoSpending) ToPlutusData() data.PlutusData {
+func (s ScriptInfoSpending) plutusData() data.PlutusData {
 	return data.NewConstr(
 		1,
 		s.Input.Id.ToPlutusData(),
@@ -585,4 +591,46 @@ func SortWithdrawalAddresses(
 	withdrawals map[*lcommon.Address]*big.Int,
 ) []*lcommon.Address {
 	return lcommon.SortRewardAccountAddresses(withdrawals)
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeMinting) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeSpending) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeRewarding) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeCertifying) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeVoting) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptPurposeGuarding) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
+}
+
+// ToPlutusData converts the value to PlutusData. The conversion cannot fail
+// for this type; the error is part of the shared interface.
+func (s ScriptInfoSpending) ToPlutusData() (data.PlutusData, error) {
+	return s.plutusData(), nil
 }

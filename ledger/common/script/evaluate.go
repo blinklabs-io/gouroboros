@@ -262,7 +262,10 @@ func EvaluatePlutusScriptsWithLogs(
 				ExUnits: redeemerValue.ExUnits,
 			}
 			ctx := NewScriptContextV3(txInfoV3Cached, redeemer, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV3,
 				protocolMajor,
@@ -304,7 +307,10 @@ func EvaluatePlutusScriptsWithLogs(
 			}
 			// Build V1V2 context
 			ctx := NewScriptContextV1V2(txInfoV2Cached, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV2,
 				protocolMajor,
@@ -348,7 +354,10 @@ func EvaluatePlutusScriptsWithLogs(
 			}
 			// Build V1V2 context
 			ctx := NewScriptContextV1V2(txInfoV1Cached, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV1,
 				protocolMajor,

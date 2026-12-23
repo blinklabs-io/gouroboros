@@ -70,3 +70,74 @@ func TestTxInfoV3RejectsUnconvertibleProposal(t *testing.T) {
 	)
 	require.NoError(t, err)
 }
+
+// A value assembled by hand, bypassing the builders, must report an
+// unconvertible proposal from every ToPlutusData that reaches it.
+func TestHandBuiltUnconvertibleProposalReportsError(t *testing.T) {
+	keyReward, err := lcommon.NewAddressFromParts(
+		lcommon.AddressTypeNoneKey,
+		lcommon.AddressNetworkTestnet,
+		nil,
+		v3Bytes(0xbb, 28),
+	)
+	require.NoError(t, err)
+	proposal := &conway.ConwayProposalProcedure{
+		PPDeposit:       100,
+		PPRewardAccount: keyReward,
+		PPGovAction: conway.ConwayGovAction{
+			Type: uint(lcommon.GovActionTypeParameterChange),
+			Action: &conway.ConwayParameterChangeGovAction{
+				Type: uint(lcommon.GovActionTypeParameterChange),
+				ParamUpdate: conway.ConwayProtocolParameterUpdate{
+					CostModels: map[uint][]int64{256: {1}},
+				},
+			},
+		},
+	}
+	purpose := script.ScriptPurposeProposing{
+		Index:             0,
+		ProposalProcedure: proposal,
+	}
+	const want = "language ID 256"
+
+	pd, err := purpose.ToPlutusData()
+	require.ErrorContains(t, err, want)
+	require.Nil(t, pd)
+
+	pd, err = purpose.ToScriptInfo().ToPlutusData()
+	require.ErrorContains(t, err, want)
+	require.Nil(t, pd)
+
+	txInfo := script.TxInfoV3{
+		ProposalProcedures: []lcommon.ProposalProcedure{proposal},
+	}
+	_, err = txInfo.ToPlutusData()
+	require.ErrorContains(t, err, "proposal procedure 0")
+	require.ErrorContains(t, err, want)
+
+	txInfo = script.TxInfoV3{
+		Redeemers: script.KeyValuePairs[script.ScriptPurpose, script.Redeemer]{
+			{Key: purpose, Value: script.Redeemer{}},
+		},
+	}
+	_, err = txInfo.ToPlutusData()
+	require.ErrorContains(t, err, "redeemers")
+	require.ErrorContains(t, err, want)
+
+	cached := script.NewCachedTxInfo(txInfo)
+	for range 2 {
+		_, err = script.NewScriptContextV3(
+			cached,
+			script.Redeemer{},
+			purpose,
+		).ToPlutusData()
+		require.ErrorContains(t, err, want)
+	}
+
+	_, err = script.ScriptContextV3{
+		TxInfo:     script.TxInfoV3{},
+		ScriptInfo: purpose.ToScriptInfo(),
+	}.ToPlutusData()
+	require.ErrorContains(t, err, "script info")
+	require.ErrorContains(t, err, want)
+}

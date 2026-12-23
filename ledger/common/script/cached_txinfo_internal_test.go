@@ -29,9 +29,9 @@ type countingTxInfo struct {
 
 func (countingTxInfo) isTxInfo() {}
 
-func (c countingTxInfo) ToPlutusData() data.PlutusData {
+func (c countingTxInfo) ToPlutusData() (data.PlutusData, error) {
 	c.calls.Add(1)
-	return data.NewConstr(0)
+	return data.NewConstr(0), nil
 }
 
 func TestCachedTxInfoConvertsOncePerTransaction(t *testing.T) {
@@ -45,8 +45,8 @@ func TestCachedTxInfoConvertsOncePerTransaction(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = NewScriptContextV1V2(cached, purpose).ToPlutusData()
-			_ = NewScriptContextV3(cached, Redeemer{}, purpose).ToPlutusData()
+			_, _ = NewScriptContextV1V2(cached, purpose).ToPlutusData()
+			_, _ = NewScriptContextV3(cached, Redeemer{}, purpose).ToPlutusData()
 		}()
 	}
 	wg.Wait()
