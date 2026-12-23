@@ -92,6 +92,71 @@ func TestDijkstraCurrentTreasuryValuePresence(t *testing.T) {
 	require.Zero(t, subBody.CurrentTreasuryValue().Sign())
 }
 
+type dijkstraValidityBounds interface {
+	ValidityIntervalLowerBound() (uint64, bool)
+	ValidityIntervalUpperBound() (uint64, bool)
+}
+
+func TestDijkstraValidityIntervalBoundPresence(t *testing.T) {
+	t.Parallel()
+
+	decode := func(t *testing.T, level string, raw []byte) dijkstraValidityBounds {
+		t.Helper()
+		switch level {
+		case "body":
+			body := &DijkstraTransactionBody{}
+			require.NoError(t, body.UnmarshalCBOR(raw))
+			return body
+		case "transaction":
+			tx := &DijkstraTransaction{}
+			require.NoError(t, tx.Body.UnmarshalCBOR(raw))
+			return tx
+		default:
+			body := &DijkstraSubTransactionBody{}
+			require.NoError(t, body.UnmarshalCBOR(raw))
+			return body
+		}
+	}
+	for _, level := range []string{"body", "transaction", "sub-transaction body"} {
+		for _, zeroKey := range []uint{3, 8} {
+			name := level + " lower bound"
+			if zeroKey == 3 {
+				name = level + " upper bound"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				fields := map[uint]any{0: []any{}, 1: []any{}}
+				if level != "sub-transaction body" {
+					fields[2] = uint64(0)
+				}
+				absentCbor, err := cbor.Encode(fields)
+				require.NoError(t, err)
+				fields[zeroKey] = uint64(0)
+				zeroCbor, err := cbor.Encode(fields)
+				require.NoError(t, err)
+
+				absent := decode(t, level, absentCbor)
+				for _, bound := range []func() (uint64, bool){
+					absent.ValidityIntervalLowerBound,
+					absent.ValidityIntervalUpperBound,
+				} {
+					slot, present := bound()
+					require.Zero(t, slot)
+					require.False(t, present)
+				}
+
+				zero := decode(t, level, zeroCbor)
+				lowerSlot, lowerPresent := zero.ValidityIntervalLowerBound()
+				upperSlot, upperPresent := zero.ValidityIntervalUpperBound()
+				require.Zero(t, lowerSlot)
+				require.Zero(t, upperSlot)
+				require.Equal(t, zeroKey == 8, lowerPresent)
+				require.Equal(t, zeroKey == 3, upperPresent)
+			})
+		}
+	}
+}
+
 func TestDijkstraCurrentTreasuryValueProductionRules(t *testing.T) {
 	providerErr := errors.New("treasury provider failed")
 	tests := []struct {
