@@ -1625,4 +1625,28 @@ func TestUtxoValidatePoolCertificatesReRegistrationAfterReap(t *testing.T) {
 		var target shelley.VrfKeyHashAlreadyRegisteredError
 		require.ErrorAs(t, validate(t, stateWith(&retiring)), &target)
 	})
+
+	t.Run("parameter change keeps the reaped pool's new VRF key hash", func(t *testing.T) {
+		t.Parallel()
+		retired := currentEpoch
+		other := poolKeyHash(0x04)
+		err := shelley.UtxoValidatePoolCertificates(
+			poolCertTx(
+				register(t),
+				poolRegCertWire(
+					t, pool, vrfKeyHash(0x05), 0, common.AddressNetworkMainnet,
+				),
+				poolRegCertWire(
+					t, other, newVrf, 0, common.AddressNetworkMainnet,
+				),
+			),
+			0,
+			stateWith(&retired),
+			pparams,
+		)
+		var target shelley.VrfKeyHashAlreadyRegisteredError
+		require.ErrorAs(t, err, &target)
+		assert.Equal(t, other, target.PoolKeyHash)
+		assert.Equal(t, pool, target.RegisteredBy)
+	})
 }
