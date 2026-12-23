@@ -24,7 +24,7 @@ func TestExtractAndSetTransactionCborAliasesInput(t *testing.T) {
 	t.Parallel()
 	// array(4): header, [body], [witness set], metadata
 	cborData := []byte{0x84, 0x01, 0x81, 0xa0, 0x81, 0xa0, 0xa0}
-	var body, witness, metadata []byte
+	body, witness, metadata := []byte{}, []byte{}, []byte{}
 	err := ExtractAndSetTransactionCbor(
 		cborData,
 		func(_ int, data []byte) { body = data },
@@ -35,6 +35,9 @@ func TestExtractAndSetTransactionCborAliasesInput(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, []byte{0xa0}, body)
+	require.Len(t, body, 1)
+	require.Len(t, witness, 1)
+	require.Len(t, metadata, 1)
 	require.Equal(t, []byte{0xa0}, witness)
 	require.Equal(t, []byte{0xa0}, metadata)
 	require.Same(t, &cborData[3], &body[0])
