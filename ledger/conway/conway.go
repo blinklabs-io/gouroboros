@@ -532,15 +532,22 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return fmt.Errorf("invalid Conway witness set: %w", err)
 	}
+	previous := *w
+	*w = ConwayTransactionWitnessSet{}
 	type tConwayTransactionWitnessSet ConwayTransactionWitnessSet
-	var tmp tConwayTransactionWitnessSet
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	if _, err := cbor.Decode(
+		cborData,
+		(*tConwayTransactionWitnessSet)(w),
+	); err != nil {
+		*w = previous
 		return err
 	}
-	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts.Items(), 5); err != nil {
+	if err := common.ValidateNativeScriptConstructors(w.WsNativeScripts.Items(), 5); err != nil {
+		*w = previous
 		return err
 	}
-	if err := tmp.WsRedeemers.validateTagLimit(common.RedeemerTagProposing); err != nil {
+	if err := w.WsRedeemers.validateTagLimit(common.RedeemerTagProposing); err != nil {
+		*w = previous
 		return fmt.Errorf("invalid Conway redeemers: %w", err)
 	}
 	// Conway (protocol versions 9-11) tolerates duplicate members in the
@@ -558,15 +565,15 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 		CheckForDuplicatesAlways() error
 	}
 	for _, c := range []duplicateChecker{
-		&tmp.WsPlutusV1Scripts,
-		&tmp.WsPlutusV2Scripts,
-		&tmp.WsPlutusV3Scripts,
+		&w.WsPlutusV1Scripts,
+		&w.WsPlutusV2Scripts,
+		&w.WsPlutusV3Scripts,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
+			*w = previous
 			return err
 		}
 	}
-	*w = ConwayTransactionWitnessSet(tmp)
 	w.SetCbor(cborData)
 	return nil
 }
