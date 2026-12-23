@@ -234,6 +234,26 @@ func (v *Value) unmarshalCBORWithBudget(
 			}
 			*keyItems -= items - 1
 		}
+		// A self-describe wrapper carries no meaning, so what it wraps is
+		// decoded as it would be bare. The items were counted above.
+		if wrapperLength := selfDescribeLength(data); wrapperLength > 0 {
+			retained := v.cborData
+			length, err := v.unmarshalCBORWithBudget(
+				data[wrapperLength:],
+				false,
+				mapKeyDigestOut,
+				nil,
+				depth,
+				duplicateKeyPolicy,
+				decMode,
+				budget,
+			)
+			if err != nil {
+				return 0, err
+			}
+			v.cborData = retained
+			return wrapperLength + length, nil
+		}
 		number, headerLength, ok := tagHeader(data)
 		if ok && number == CborTagSet {
 			return v.decodeSet(
@@ -322,6 +342,19 @@ func (v *Value) unmarshalCBORWithBudget(
 		v.value = tmpValue
 		setMapKeyDigest(mapKeyDigestOut, v.value)
 		return decodedLength, nil
+	}
+}
+
+// selfDescribeLength returns the length of the run of self-describe tags
+// (55799) that data starts with.
+func selfDescribeLength(data []byte) int {
+	total := 0
+	for {
+		number, length, ok := tagHeader(data[total:])
+		if !ok || number != CborTagSelfDescribe {
+			return total
+		}
+		total += length
 	}
 }
 

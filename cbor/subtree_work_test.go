@@ -94,7 +94,35 @@ func TestNestedSetDecodeDoesNotCopySubtreePerLevel(t *testing.T) {
 // Not t.Parallel: it measures process-wide allocation with testing.Benchmark.
 func TestNestedConstructorJSONDoesNotDecodeSubtreePerLevel(t *testing.T) {
 	// Tag 121 holding a one-element array, repeated.
-	header := []byte{0xd8, 0x79, 0x81}
+	requireDepthIndependentJSONBytes(t, []byte{0xd8, 0x79, 0x81})
+}
+
+// Not t.Parallel: it measures process-wide allocation with testing.Benchmark.
+func TestSelfDescribeWrappedConstructorJSONDoesNotDecodeSubtreePerLevel(
+	t *testing.T,
+) {
+	// The same chain with a self-describe tag before every constructor.
+	requireDepthIndependentJSONBytes(
+		t,
+		[]byte{0xd9, 0xd9, 0xf7, 0xd8, 0x79, 0x81},
+	)
+}
+
+// Not t.Parallel: it measures process-wide allocation with testing.Benchmark.
+func TestSelfDescribeWrappedSetDoesNotCopySubtreePerLevel(t *testing.T) {
+	requireDepthIndependentBytes(
+		t,
+		[]byte{0xd9, 0xd9, 0xf7, 0xd9, 0x01, 0x02, 0x81},
+		func(t *testing.T, data []byte) {
+			var v cbor.Value
+			_, err := cbor.Decode(data, &v)
+			require.NoError(t, err)
+		},
+	)
+}
+
+func requireDepthIndependentJSONBytes(t *testing.T, header []byte) {
+	t.Helper()
 	measure := func(depth int) int64 {
 		data := nestedWrapped(header, depth)
 		var v cbor.Value
@@ -117,6 +145,90 @@ func TestNestedConstructorJSONDoesNotDecodeSubtreePerLevel(t *testing.T) {
 		"rendering at depth %d (%d B/op) must not scale with depth against depth %d (%d B/op)",
 		subtreeDeepDepth, deep, subtreeShallowDepth, shallow,
 	)
+}
+
+// A self-describe tag carries no meaning, so a value wrapped in any number of
+// them decodes and renders as the bare value does.
+func TestSelfDescribeWrappedValueMatchesBare(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ wrapped, bare string }{
+		"set of byte strings": {
+			"d9d9f7d901028141aa", "d901028141aa",
+		},
+		"set with wrapped member": {
+			"d9d9f7d9010281d9d9f741aa", "d901028141aa",
+		},
+		"set nested in set": {
+			"d9d9f7d9010281d9d9f7d9010281d9d9f741aa",
+			"d9010281d901028141aa",
+		},
+		"set with map keyed by array": {
+			"d9d9f7d9010281a1810102", "d9010281a1810102",
+		},
+		"multiply wrapped set": {
+			"d9d9f7d9d9f7d9d9f7d901028141aa", "d901028141aa",
+		},
+		"constructor in constructor": {
+			"d87981d9d9f7d8668205d9d9f780", "d87981d8668205d9d9f780",
+		},
+		"wrapped constructor": {
+			"d9d9f7d87981d9d9f7d9d9f7d8668205d9d9f780",
+			"d87981d8668205d9d9f780",
+		},
+		"general constructor fields": {
+			"d8668205d9d9f781d8668205d9d9f780",
+			"d866820581d866820580",
+		},
+		"constructor in set": {
+			"d9d9f7d9010281d9d9f7d87981d9d9f740",
+			"d9010281d8798140",
+		},
+		"rational": {
+			"d9d9f7d9d9f7d81e820102", "d81e820102",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			decode := func(h string) (cbor.Value, error) {
+				data, err := hex.DecodeString(h)
+				require.NoError(t, err)
+				var v cbor.Value
+				_, err = cbor.Decode(data, &v)
+				return v, err
+			}
+			wrapped, wrappedErr := decode(tc.wrapped)
+			bare, bareErr := decode(tc.bare)
+			require.NoError(t, bareErr)
+			require.NoError(t, wrappedErr)
+			require.IsType(t, bare.Value(), wrapped.Value())
+			wrappedJSON, wrappedJSONErr := wrapped.MarshalJSON()
+			bareJSON, bareJSONErr := bare.MarshalJSON()
+			require.Equal(t, bareJSONErr == nil, wrappedJSONErr == nil)
+			if bareJSONErr != nil {
+				return
+			}
+			render := func(b []byte) any {
+				var out map[string]any
+				require.NoError(t, json.Unmarshal(b, &out))
+				return out["json"]
+			}
+			require.Equal(t, render(bareJSON), render(wrappedJSON))
+		})
+	}
+}
+
+// The set members keep the types the bare decode gives them.
+func TestSelfDescribeWrappedSetMembers(t *testing.T) {
+	t.Parallel()
+	data, err := hex.DecodeString("d9d9f7d901028141aa")
+	require.NoError(t, err)
+	var v cbor.Value
+	_, err = cbor.Decode(data, &v)
+	require.NoError(t, err)
+	set, ok := v.Value().(cbor.Set)
+	require.True(t, ok)
+	require.Len(t, set, 1)
+	require.IsType(t, cbor.ByteString{}, set[0])
 }
 
 func TestNestedConstructorJSONRendering(t *testing.T) {

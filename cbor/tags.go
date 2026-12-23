@@ -31,6 +31,10 @@ const (
 	CborTagSet      = 258
 	CborTagMap      = 259
 
+	// CborTagSelfDescribe is the self-describe wrapper, which carries no
+	// meaning of its own
+	CborTagSelfDescribe = 55799
+
 	// Tag ranges for "alternatives"
 	// https://www.ietf.org/archive/id/draft-bormann-cbor-notable-tags-07.html#name-enumerated-alternative-data
 	CborTagAlternative1Min = 121

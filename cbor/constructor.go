@@ -558,9 +558,11 @@ func expandConstructor(
 			)
 		}
 		cd.tag = uint(altNum)
-		fieldsData = rest
+		// The fields of a tag 102 content may carry self-describe tags.
+		wrapperLength := selfDescribeLength(rest)
+		fieldsData = rest[wrapperLength:]
 		indefinite = indef
-		consumed += len(content) - len(rest)
+		consumed += len(content) - len(fieldsData)
 	}
 	if len(fieldsData) == 0 || fieldsData[0]&CborTypeMask != CborTypeArray {
 		return cd, 0, errors.New("constructor fields are not a CBOR list")
