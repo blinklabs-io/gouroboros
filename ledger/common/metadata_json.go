@@ -666,6 +666,12 @@ func newParsedMetaMap(pairs []MetaPair) (MetaMap, error) {
 }
 
 func sortMetaMapPairs(pairs []MetaPair) ([]MetaPair, error) {
+	// A single pair has nothing to order or compare for duplicates. Skipping
+	// the key encoding keeps a chain of singleton maps nested through their
+	// keys from re-encoding the whole key subtree at every level.
+	if len(pairs) < 2 {
+		return pairs, nil
+	}
 	type keyedPair struct {
 		pair MetaPair
 		key  []byte

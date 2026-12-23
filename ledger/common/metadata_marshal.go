@@ -56,19 +56,54 @@ func (m MetaList) MarshalCBOR() ([]byte, error) {
 }
 
 func (m MetaMap) MarshalCBOR() ([]byte, error) {
+	return m.appendCBOR(nil)
+}
+
+// appendCBOR appends the encoding of m to dst. A singleton map is written
+// straight into dst, key and value included, so nesting singleton maps
+// through keys or values copies each level's bytes once rather than once per
+// enclosing level.
+func (m MetaMap) appendCBOR(dst []byte) ([]byte, error) {
 	if raw := m.Cbor(); len(raw) > 0 {
-		return raw, nil
+		return append(dst, raw...), nil
+	}
+	if len(m.Pairs) == 1 {
+		var err error
+		dst = appendCBORMapHeader(dst, 1)
+		dst, err = appendMetaDatumCBOR(dst, m.Pairs[0].Key)
+		if err != nil {
+			return nil, fmt.Errorf("encode metadata map key 0: %w", err)
+		}
+		dst, err = appendMetaDatumCBOR(dst, m.Pairs[0].Value)
+		if err != nil {
+			return nil, fmt.Errorf("encode metadata map value 0: %w", err)
+		}
+		return dst, nil
 	}
 	pairs, err := encodeMetaMapPairs(m.Pairs)
 	if err != nil {
 		return nil, err
 	}
-	ret := appendCBORMapHeader(nil, uint64(len(pairs)))
+	dst = appendCBORMapHeader(dst, uint64(len(pairs)))
 	for _, pair := range pairs {
-		ret = append(ret, pair.key...)
-		ret = append(ret, pair.value...)
+		dst = append(dst, pair.key...)
+		dst = append(dst, pair.value...)
 	}
-	return ret, nil
+	return dst, nil
+}
+
+func appendMetaDatumCBOR(
+	dst []byte,
+	datum TransactionMetadatum,
+) ([]byte, error) {
+	if m, ok := datum.(MetaMap); ok {
+		return m.appendCBOR(dst)
+	}
+	encoded, err := cbor.Encode(datum)
+	if err != nil {
+		return nil, err
+	}
+	return append(dst, encoded...), nil
 }
 
 type encodedMetaPair struct {
