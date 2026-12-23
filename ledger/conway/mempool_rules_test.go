@@ -164,3 +164,61 @@ func TestMempoolValidateUnelectedCommitteeVoters(t *testing.T) {
 func sameCredential(a, b common.Credential) bool {
 	return a.CredType == b.CredType && a.Credential == b.Credential
 }
+
+func TestMempoolValidateUnelectedCommitteeVotersNonCommitteeVoters(t *testing.T) {
+	t.Parallel()
+	hash := common.Blake2b224Hash([]byte("mempool-non-cc-voter"))
+	actionId := common.GovActionId{TransactionId: common.Blake2b256{0x72}}
+	pp := govOverlayPparams()
+	pp.ProtocolVersion.Major = 10
+	// A provider without committee credential or voting capabilities.
+	ls := mockledger.NewLedgerStateBuilder().Build()
+
+	tests := []struct {
+		name  string
+		voter common.Voter
+		// wantUnavailable is set for a committee voter, which needs the
+		// committee capabilities.
+		wantUnavailable bool
+	}{
+		{
+			name:  "DRep key voter",
+			voter: common.Voter{Type: common.VoterTypeDRepKeyHash, Hash: hash},
+		},
+		{
+			name: "DRep script voter",
+			voter: common.Voter{
+				Type: common.VoterTypeDRepScriptHash, Hash: hash,
+			},
+		},
+		{
+			name: "stake pool voter",
+			voter: common.Voter{
+				Type: common.VoterTypeStakingPoolKeyHash, Hash: hash,
+			},
+		},
+		{
+			name: "committee voter needs committee state",
+			voter: common.Voter{
+				Type: common.VoterTypeConstitutionalCommitteeHotKeyHash,
+				Hash: hash,
+			},
+			wantUnavailable: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tx := mkCertsAndVoteTx(nil, tt.voter, actionId)
+			err := common.VerifyTransaction(
+				tx, 0, ls, pp, conway.MempoolValidationRules,
+			)
+			if tt.wantUnavailable {
+				var unavailable conway.CommitteeStateUnavailableError
+				require.ErrorAs(t, err, &unavailable)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

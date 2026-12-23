@@ -4753,22 +4753,6 @@ func validateElectedCommitteeVoters(
 		return nil
 	}
 
-	committeeState, ok := common.CommitteeCredentialStateFor(ls)
-	if !ok {
-		return CommitteeStateUnavailableError{}
-	}
-	available, err := committeeState.CommitteeStateAvailable()
-	if err != nil {
-		return err
-	}
-	if !available {
-		return CommitteeStateUnavailableError{}
-	}
-	votingState, ok := common.CommitteeVotingStateFor(ls)
-	if !ok {
-		return CommitteeStateUnavailableError{}
-	}
-
 	voters := make([]*common.Voter, 0, len(votes))
 	for voter := range votes {
 		if voter == nil ||
@@ -4784,6 +4768,27 @@ func validateElectedCommitteeVoters(
 		}
 		return bytes.Compare(a.Hash[:], b.Hash[:])
 	})
+	// Only committee voters need committee state; DRep and stake pool voters
+	// must not require the capabilities.
+	if len(voters) == 0 {
+		return nil
+	}
+
+	committeeState, ok := common.CommitteeCredentialStateFor(ls)
+	if !ok {
+		return CommitteeStateUnavailableError{}
+	}
+	available, err := committeeState.CommitteeStateAvailable()
+	if err != nil {
+		return err
+	}
+	if !available {
+		return CommitteeStateUnavailableError{}
+	}
+	votingState, ok := common.CommitteeVotingStateFor(ls)
+	if !ok {
+		return CommitteeStateUnavailableError{}
+	}
 
 	for _, voter := range voters {
 		hotType := uint(common.CredentialTypeAddrKeyHash)
