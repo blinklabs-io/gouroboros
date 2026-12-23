@@ -337,3 +337,39 @@ func bytes32(b byte) []byte {
 	}
 	return out
 }
+
+// Seats 5 and 7 of this committee both win local sortition in round 15,
+// so swapping their VRF outputs keeps every seat count non-zero and only
+// the per-output linearization of the batch check can reject it.
+func TestVerifyCertificateRejectsSwappedProofs(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(
+		t,
+		[]int64{40, 30, 20, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+		5,
+		nil,
+	)
+	ctx := n.context()
+	cert := n.forge(t, 15, testBlock(), []uint16{0, 1, 2, 5, 7})
+	_, err := VerifyCertificate(ctx, cert)
+	require.NoError(t, err)
+
+	np := cert.Voters.NonPersistent
+	np[0], np[1] = np[1], np[0]
+	_, err = VerifyCertificate(ctx, cert)
+	assert.ErrorIs(t, err, ErrInvalidEligibilityProof)
+}
+
+// Seat 3 is the only non-persistent candidate and holds a tenth of the
+// stake, so each seat weighs 1/10. Local sortition grants it 12 seats in
+// round 5415, and its weight is clamped to 1 instead of 6/5.
+func TestVerifyCertificateClampsVoterWeight(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, []int64{40, 30, 20, 10}, 4, nil)
+	ctx := n.context()
+	ctx.StartRound, ctx.EndRound = 5415, 5416
+	cert := n.forge(t, 5415, testBlock(), []uint16{3})
+	weight, err := VerifyCertificate(ctx, cert)
+	require.NoError(t, err)
+	assert.Equal(t, 0, big.NewRat(1, 1).Cmp(weight), weight)
+}
