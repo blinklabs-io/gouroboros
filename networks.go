@@ -139,6 +139,39 @@ var (
 			},
 		},
 	}
+	// NetworkVectorMainnet and NetworkVectorTestnet share the Id and the
+	// NetworkMagic of NetworkCardanoMainnet for the same reason as
+	// NetworkPrimeMainnet.
+	NetworkVectorMainnet = Network{
+		Id:           common.AddressNetworkMainnet,
+		Name:         "vector-mainnet",
+		NetworkMagic: 764824073,
+		BootstrapPeers: []NetworkBootstrapPeer{
+			{
+				Address: "relay-0.vector.mainnet.apexfusion.org",
+				Port:    5521,
+			},
+			{
+				Address: "relay-1.vector.mainnet.apexfusion.org",
+				Port:    5521,
+			},
+		},
+	}
+	NetworkVectorTestnet = Network{
+		Id:           common.AddressNetworkMainnet,
+		Name:         "vector-testnet",
+		NetworkMagic: 764824073,
+		BootstrapPeers: []NetworkBootstrapPeer{
+			{
+				Address: "relay-0.vector.testnet.apexfusion.org",
+				Port:    5520,
+			},
+			{
+				Address: "relay-1.vector.testnet.apexfusion.org",
+				Port:    5520,
+			},
+		},
+	}
 	NetworkDevnet = Network{
 		Id:           common.AddressNetworkTestnet,
 		Name:         "devnet",
@@ -161,6 +194,8 @@ var networks = []Network{
 	NetworkCardanoMusashi,
 	NetworkPrimeMainnet,
 	NetworkPrimeTestnet,
+	NetworkVectorMainnet,
+	NetworkVectorTestnet,
 	NetworkDevnet,
 }
 
@@ -185,8 +220,8 @@ func NetworkById(id uint8) (Network, bool) {
 }
 
 // NetworkByNetworkMagic returns a predefined network by network magic
-// This will return NetworkCardanoMainnet and not NetworkPrimeMainnet
-// for magic 764824073
+// This will return NetworkCardanoMainnet and not NetworkPrimeMainnet,
+// NetworkVectorMainnet or NetworkVectorTestnet for magic 764824073
 func NetworkByNetworkMagic(networkMagic uint32) (Network, bool) {
 	for _, network := range networks {
 		if network.NetworkMagic == networkMagic {
