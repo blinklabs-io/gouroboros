@@ -1566,8 +1566,8 @@ func validatePoolMarginCBOR(data []byte, requireUintComponents bool) error {
 		}
 	}
 	// The components are untrusted and unbounded, so the unit-interval and
-	// Word64 checks run on the step-limited reduction before GenesisRat
-	// decodes them with big.Rat.SetFrac.
+	// Word64 checks run on the step-limited Word64 reduction before
+	// GenesisRat decodes them under its own, far wider bound.
 	numerator, err := rawCBORInteger(components[0])
 	if err != nil {
 		return fmt.Errorf(

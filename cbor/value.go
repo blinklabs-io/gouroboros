@@ -237,6 +237,55 @@ func (v *Value) unmarshalCBORWithBudget(
 			}
 			*keyItems -= items - 1
 		}
+		// A self-describe wrapper carries no meaning, so what it wraps is
+		// decoded as it would be bare. The items were counted above.
+		if wrapperLength := selfDescribeLength(data); wrapperLength > 0 {
+			retained := v.cborData
+			length, err := v.unmarshalCBORWithBudget(
+				data[wrapperLength:],
+				false,
+				mapKeyDigestOut,
+				nil,
+				depth,
+				duplicateKeyPolicy,
+				decMode,
+				budget,
+			)
+			if err != nil {
+				return 0, err
+			}
+			v.cborData = retained
+			return wrapperLength + length, nil
+		}
+		number, headerLength, ok := tagHeader(data)
+		if ok && number == CborTagSet {
+			return v.decodeSet(
+				data,
+				headerLength,
+				mapKeyDigestOut,
+				depth,
+				duplicateKeyPolicy,
+				decMode,
+				budget,
+			)
+		}
+		if ok && budget.expandConstructors && IsAlternativeTag(number) {
+			constr, length, err := expandConstructor(
+				data,
+				number,
+				headerLength,
+				depth,
+				duplicateKeyPolicy,
+				decMode,
+				budget,
+			)
+			if err != nil {
+				return 0, err
+			}
+			v.value = constr
+			setMapKeyDigest(mapKeyDigestOut, v.value)
+			return length, nil
+		}
 		// Parse as a raw tag to get number and nested CBOR data
 		tmpTag := RawTag{}
 		decodedLength, err := decodeWithMode(
@@ -260,29 +309,6 @@ func (v *Value) unmarshalCBORWithBudget(
 				return 0, err
 			}
 			v.value = tmpConstr
-		} else if tmpTag.Number == CborTagSet {
-			// The library decodes set members as interface values, which
-			// cannot hold a map keyed by an array or a map, so the members
-			// are walked here like any other list, spending the tree's
-			// budget.
-			var members Value
-			if _, err := members.unmarshalCBORWithBudget(
-				tmpTag.Content,
-				false,
-				nil,
-				nil,
-				depth+1,
-				duplicateKeyPolicy,
-				decMode,
-				budget,
-			); err != nil {
-				return 0, err
-			}
-			items, ok := members.value.([]any)
-			if !ok {
-				return 0, errors.New("CBOR set content is not a list")
-			}
-			v.value = Set(items)
 		} else {
 			// The library decodes this content into a tree of its own, so
 			// its collections are charged before anything is decoded.
@@ -322,6 +348,75 @@ func (v *Value) unmarshalCBORWithBudget(
 	}
 }
 
+// selfDescribeLength returns the length of the run of self-describe tags
+// (55799) that data starts with.
+func selfDescribeLength(data []byte) int {
+	total := 0
+	for {
+		number, length, ok := tagHeader(data[total:])
+		if !ok || number != CborTagSelfDescribe {
+			return total
+		}
+		total += length
+	}
+}
+
+// tagHeader returns the number of the tag that data starts with and the
+// length of its header, without reading the tag content.
+func tagHeader(data []byte) (number uint64, length int, ok bool) {
+	if len(data) == 0 || data[0]&CborTypeMask != CborTypeTag {
+		return 0, 0, false
+	}
+	number, ok = tagNumber(data)
+	if !ok {
+		return 0, 0, false
+	}
+	info := data[0] & 0x1f
+	if info < 24 {
+		return number, 1, true
+	}
+	return number, 1 + (1 << (info - 24)), true
+}
+
+// decodeSet decodes a tag 258 set whose header is headerLength bytes. The
+// members are read from data in place: decoding the tag into a RawTag first
+// would copy everything below it once for each nested set.
+//
+// The library decodes set members as interface values, which cannot hold a
+// map keyed by an array or a map, so the members are walked here like any
+// other list, spending the tree's budget.
+func (v *Value) decodeSet(
+	data []byte,
+	headerLength int,
+	mapKeyDigestOut *[sha256.Size]byte,
+	depth int,
+	duplicateKeyPolicy duplicateMapKeyPolicy,
+	decMode _cbor.DecMode,
+	budget *valueBudget,
+) (int, error) {
+	var members Value
+	memberLength, err := members.unmarshalCBORWithBudget(
+		data[headerLength:],
+		false,
+		nil,
+		nil,
+		depth+1,
+		duplicateKeyPolicy,
+		decMode,
+		budget,
+	)
+	if err != nil {
+		return 0, err
+	}
+	items, ok := members.value.([]any)
+	if !ok {
+		return 0, errors.New("CBOR set content is not a list")
+	}
+	v.value = Set(items)
+	setMapKeyDigest(mapKeyDigestOut, v.value)
+	return headerLength + memberLength, nil
+}
+
 // valueBudget bounds what one Value decode retains in total. The decode mode's
 // MaxArrayElements and MaxMapPairs limit each collection on its own, which
 // leaves a tree of many collections, each within its limit, free to retain far
@@ -333,6 +428,10 @@ type valueBudget struct {
 	mapPairs      int
 	maxArray      int
 	maxMap        int
+	// expandConstructors decodes the fields of every constructor reached
+	// into the tree, so that rendering reads each level once instead of
+	// decoding the remaining subtree again at every level.
+	expandConstructors bool
 }
 
 func newValueBudget(decMode _cbor.DecMode) *valueBudget {

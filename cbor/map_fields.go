@@ -49,7 +49,17 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 // with any leading self-described CBOR tags removed as DecodeRawMap does.
 // The caller must keep data immutable while using the returned map.
 func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
-	return decodeMapIncremental[K, RawMessage](data, nil, true)
+	return decodeMapIncremental[K, RawMessage](data, nil, true, nil)
+}
+
+// DecodeRawMapViewChecked is like DecodeRawMapView, but calls checkField
+// with each key and its original encoded value before storing the field.
+// The value includes any leading tags that the returned view may strip.
+func DecodeRawMapViewChecked[K RawMapKey](
+	data []byte,
+	checkField func(K, []byte) error,
+) (map[K]RawMessage, int, error) {
+	return decodeMapIncremental[K, RawMessage](data, nil, true, checkField)
 }
 
 // DecodeMapIncremental decodes the CBOR map at the start of data into a Go map
@@ -63,13 +73,14 @@ func DecodeMapIncremental[K comparable, V any](
 	data []byte,
 	checkKey func(K) error,
 ) (map[K]V, int, error) {
-	return decodeMapIncremental[K, V](data, checkKey, false)
+	return decodeMapIncremental[K, V](data, checkKey, false, nil)
 }
 
 func decodeMapIncremental[K comparable, V any](
 	data []byte,
 	checkKey func(K) error,
 	borrowRaw bool,
+	checkField func(K, []byte) error,
 ) (map[K]V, int, error) {
 	content := SkipTags(data)
 	tagsSize := len(data) - len(content)
@@ -115,9 +126,49 @@ func decodeMapIncremental[K comparable, V any](
 	}
 	fields := make(map[K]V, min(count, rawMapPresizePairs))
 	pos := tagsSize + int(headerSize)
+	var key, zeroKey K
+	if borrowRaw {
+		// Keep the raw value out of the address-taken V used by the copying
+		// path, and strip self-described tags as RawMessage decoding does.
+		for i := 0; indefinite || i < count; i++ {
+			if indefinite && data[pos] == 0xff {
+				break
+			}
+			key = zeroKey
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &key); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
+			if checkKey != nil {
+				if err := checkKey(key); err != nil {
+					return nil, 0, err
+				}
+			}
+			start := pos
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &item); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
+			if checkField != nil {
+				if err := checkField(key, data[start:pos]); err != nil {
+					return nil, 0, err
+				}
+			}
+			for start < pos && data[start]>>5 == CborTypeTag>>5 {
+				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
+					break
+				}
+				start += tagHeadSize(data[start])
+			}
+			if _, found := fields[key]; found {
+				return nil, 0, &_cbor.DupMapKeyError{Key: key, Index: i}
+			}
+			fields[key] = any(RawMessage(data[start:pos:pos])).(V)
+		}
+		return fields, n, nil
+	}
 	// Declared once: each pointer handed to UnmarshalFirst escapes, so
 	// per-pair variables would cost two heap allocations per pair.
-	var key, zeroKey K
 	var value, zeroValue V
 	for i := 0; indefinite || i < count; i++ {
 		if indefinite && data[pos] == 0xff {
@@ -133,32 +184,13 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 		}
-		if borrowRaw {
-			start := pos
-			if rest, err = decMode.UnmarshalFirst(data[pos:n], &item); err != nil {
-				return nil, 0, err
-			}
-			pos = n - len(rest)
-			// The copying decode drops every leading self-described tag
-			// from a RawMessage, whatever width its head is written in, so
-			// a borrowed value must as well. The item decoded above, so each
-			// head read here is complete.
-			for start < pos && data[start]>>5 == CborTypeTag>>5 {
-				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
-					break
-				}
-				start += tagHeadSize(data[start])
-			}
-			value = any(RawMessage(data[start:pos:pos])).(V)
-		} else {
-			// RawMessage decodes by appending to its receiver, so a value
-			// must start zeroed to avoid sharing the previous backing array.
-			value = zeroValue
-			if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
-				return nil, 0, err
-			}
-			pos = n - len(rest)
+		// RawMessage decodes by appending to its receiver, so a value
+		// must start zeroed to avoid sharing the previous backing array.
+		value = zeroValue
+		if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
+			return nil, 0, err
 		}
+		pos = n - len(rest)
 		if _, found := fields[key]; found {
 			return nil, 0, &_cbor.DupMapKeyError{Key: key, Index: i}
 		}

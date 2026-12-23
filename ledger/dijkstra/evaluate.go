@@ -42,7 +42,9 @@ type PlutusRedeemerEvaluation struct {
 // returned as a PlutusScriptLevelFailedError naming the failing level and
 // wrapping a conway.PlutusScriptFailedError that carries the messages traced
 // before it; the results of the scripts that succeeded before it are returned
-// with it. Evaluation stops at the first failure.
+// with it. Evaluation stops running scripts at the first failure, but every
+// level's script contexts are still built, so a context error at any level
+// takes precedence over a script failure.
 //
 // It applies the structural checks and runs the scripts exactly as
 // UtxoValidatePlutusScripts does, except that the declared units and the
@@ -93,13 +95,26 @@ func evaluateDijkstraPlutusLevels(
 	budget *common.ExUnits,
 ) ([]PlutusRedeemerEvaluation, error) {
 	var ret []PlutusRedeemerEvaluation
+	// The first script failure is held back so that every later level still
+	// builds its script contexts: the reference ledger translates every
+	// context before running any script, so a later translation error takes
+	// precedence over an earlier execution failure. Later levels get no
+	// budget and their results are discarded; a cost model with zero machine
+	// costs can still let such a script run, so the budget alone does not
+	// keep its result out.
+	var firstFailure error
 	for _, level := range levels {
+		held := firstFailure != nil
+		levelBudget := budget
+		if held {
+			levelBudget = &common.ExUnits{}
+		}
 		used, err := evaluateDijkstraPlutusLevel(
 			level,
 			available,
 			ls,
 			pp,
-			budget,
+			levelBudget,
 		)
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
@@ -113,7 +128,8 @@ func evaluateDijkstraPlutusLevels(
 				Err:                 err,
 			}
 		}
-		if wits := level.tx.Witnesses(); wits != nil && wits.Redeemers() != nil {
+		if wits := level.tx.Witnesses(); !held && wits != nil &&
+			wits.Redeemers() != nil {
 			for key := range wits.Redeemers().Iter() {
 				result, ok := used[key]
 				if !ok {
@@ -127,14 +143,11 @@ func evaluateDijkstraPlutusLevels(
 				})
 			}
 		}
-		if err != nil {
-			return ret, fmt.Errorf(
-				"evaluateDijkstraPlutusLevels: evaluate dijkstra plutus level: %w",
-				err,
-			)
+		if err != nil && firstFailure == nil {
+			firstFailure = err
 		}
 	}
-	return ret, nil
+	return ret, firstFailure
 }
 
 // evaluateDijkstraPlutusLevel runs one level's Plutus redeemers: V1-V3
@@ -169,11 +182,19 @@ func evaluateDijkstraPlutusLevel(
 		pp,
 		budget,
 	)
+	// A script failure is held while the guard and V4 contexts are built, so
+	// a context error there takes precedence over it. The scripts that follow
+	// are given no budget and their results are discarded.
+	var failure error
 	if err != nil {
-		return used, fmt.Errorf(
-			"evaluateDijkstraPlutusLevel: conway evaluate plutus scripts with logs: %w",
-			err,
-		)
+		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+			return used, fmt.Errorf(
+				"evaluateDijkstraPlutusLevel: conway evaluate plutus scripts with logs: %w",
+				err,
+			)
+		}
+		failure = err
+		budget = &common.ExUnits{}
 	}
 	if level.subTxIndex == nil {
 		guards, err := validateGuardingPlutusScripts(
@@ -184,12 +205,19 @@ func evaluateDijkstraPlutusLevel(
 			level.resolved,
 			budget,
 		)
-		maps.Copy(used, guards)
+		if failure == nil {
+			maps.Copy(used, guards)
+		}
 		if err != nil {
-			return used, fmt.Errorf(
-				"evaluateDijkstraPlutusLevel: validate guarding plutus scripts: %w",
-				err,
-			)
+			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+				return used, fmt.Errorf(
+					"evaluateDijkstraPlutusLevel: validate guarding plutus scripts: %w",
+					err,
+				)
+			}
+			if failure == nil {
+				failure = err
+			}
 		}
 	}
 	v4, err := validateDijkstraPlutusV4Scripts(
@@ -199,6 +227,19 @@ func evaluateDijkstraPlutusLevel(
 		v4Keys,
 		budget,
 	)
-	maps.Copy(used, v4)
-	return used, err
+	if failure == nil {
+		maps.Copy(used, v4)
+	}
+	if err != nil {
+		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
+			return used, fmt.Errorf(
+				"evaluateDijkstraPlutusLevel: validate dijkstra plutus v4 scripts: %w",
+				err,
+			)
+		}
+		if failure == nil {
+			failure = err
+		}
+	}
+	return used, failure
 }
