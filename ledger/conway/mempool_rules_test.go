@@ -15,6 +15,7 @@
 package conway_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -141,9 +142,12 @@ func TestMempoolValidateUnelectedCommitteeVoters(t *testing.T) {
 				tx, 0, ls, pp, conway.MempoolValidationRules,
 			)
 			if tt.wantErr {
-				var unelected conway.UnelectedCommitteeVoterError
-				require.ErrorAs(t, err, &unelected)
-				require.Equal(t, tt.voter, unelected.Voter)
+				var failure conway.MempoolFailureUnelectedCommitteeVoterError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, tt.voter, failure.Voter)
+				// The mempool failure is not the GOV failure.
+				var govErr conway.UnelectedCommitteeVoterError
+				require.False(t, errors.As(err, &govErr))
 			} else {
 				require.NoError(t, err)
 			}

@@ -37,7 +37,7 @@ var MempoolValidationRules = []common.UtxoValidationRuleFunc{
 
 // MempoolValidateUnelectedCommitteeVoters rejects a vote by a committee hot
 // credential that no member of the enacted committee authorizes, before
-// protocol version 11. From version 11 the GOV rule enforces this itself
+// protocol version 11, with MempoolFailureUnelectedCommitteeVoterError. From version 11 the GOV rule enforces this itself
 // (UtxoValidateUnelectedCommitteeVoters) and this rule does nothing.
 //
 // The reference evaluates it against the ledger state before the transaction,
@@ -58,5 +58,14 @@ func MempoolValidateUnelectedCommitteeVoters(
 	if conwayPp.ProtocolVersion.Major >= common.ProtocolVersionVanRossem {
 		return nil
 	}
-	return validateElectedCommitteeVoters(tx, ls, false)
+	err := validateElectedCommitteeVoters(tx, ls, false)
+	var unelected UnelectedCommitteeVoterError
+	if errors.As(err, &unelected) {
+		// The reference reports this check as ConwayMempoolFailure, not as
+		// the GOV failure.
+		return MempoolFailureUnelectedCommitteeVoterError{
+			Voter: unelected.Voter,
+		}
+	}
+	return err
 }
