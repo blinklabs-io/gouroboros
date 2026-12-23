@@ -68,6 +68,9 @@ type BabbageBlock struct {
 }
 
 func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	// Retain the wire type of the required invalid-transaction array.
 	type tmpBabbageBlock struct {
 		cbor.StructAsArray

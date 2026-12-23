@@ -62,6 +62,9 @@ type AllegraBlock struct {
 }
 
 func (b *AllegraBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	type tAllegraBlock AllegraBlock
 	var tmp tAllegraBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {

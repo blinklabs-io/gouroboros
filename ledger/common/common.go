@@ -3392,3 +3392,80 @@ func NewGenesisRat(num, denom int64) GenesisRat {
 	}
 	return r
 }
+
+// RejectNullBlockComponents rejects a segwit-layout block whose transaction
+// body or witness set arrays hold a CBOR null or undefined entry. Typed
+// decoding sizes its slices from the declared counts and would allocate a full
+// zero-valued struct for each one-byte null entry before the block is
+// rejected. Call it before decoding into the era block types. A null header
+// is not checked here: it allocates a single pointer and callers reject it
+// separately. Data that is not a block array is left for the typed decoder to
+// report.
+func RejectNullBlockComponents(cborData []byte) error {
+	count, headerSize, indefinite := cborArrayInfo(cborData)
+	if count < 0 && !indefinite {
+		return nil
+	}
+	cursor, err := cbor.NewImmutableCursor(cborData[headerSize:])
+	if err != nil {
+		return err
+	}
+	for field := 0; field < 3 && (indefinite || field < count); field++ {
+		offset, length, err := cursor.Skip()
+		if err != nil {
+			return fmt.Errorf("skip block component %d: %w", field, err)
+		}
+		if field == 0 {
+			continue
+		}
+		start := int(headerSize) + offset
+		item := cborData[start : start+length]
+		if err := rejectNullArrayItems(item, field); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isCborNullOrUndefined(data []byte) bool {
+	d := cbor.SkipTags(data)
+	return len(d) == 1 && (d[0] == 0xf6 || d[0] == 0xf7)
+}
+
+func rejectNullArrayItems(arrayData []byte, field int) error {
+	arrayData = cbor.SkipTags(arrayData)
+	count, headerSize, indefinite := cborArrayInfo(arrayData)
+	if count < 0 && !indefinite {
+		return nil
+	}
+	cursor, err := cbor.NewImmutableCursor(arrayData[headerSize:])
+	if err != nil {
+		return err
+	}
+	for idx := 0; indefinite || idx < count; idx++ {
+		if indefinite {
+			pos := int(headerSize) + cursor.Position()
+			if pos >= len(arrayData) || arrayData[pos] == 0xff {
+				return nil
+			}
+		}
+		offset, length, err := cursor.Skip()
+		if err != nil {
+			return fmt.Errorf(
+				"skip block component %d entry %d: %w",
+				field,
+				idx,
+				err,
+			)
+		}
+		start := int(headerSize) + offset
+		if isCborNullOrUndefined(arrayData[start : start+length]) {
+			return fmt.Errorf(
+				"block component %d entry %d is null or undefined",
+				field,
+				idx,
+			)
+		}
+	}
+	return nil
+}

@@ -65,6 +65,9 @@ type ShelleyBlock struct {
 }
 
 func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	// First, decode the block structure normally
 	type tShelleyBlock ShelleyBlock
 	var tmp tShelleyBlock

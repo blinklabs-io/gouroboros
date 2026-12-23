@@ -70,6 +70,9 @@ type ConwayBlock struct {
 }
 
 func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	// Retain the wire type of the required invalid-transaction array.
 	type tmpConwayBlock struct {
 		cbor.StructAsArray

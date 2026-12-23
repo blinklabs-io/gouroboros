@@ -69,6 +69,9 @@ type AlonzoBlock struct {
 }
 
 func (b *AlonzoBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	// Decode wire transaction indices into a fixed-width type before converting
 	// them to the platform type used by the block model.
 	type tmpAlonzoBlock struct {

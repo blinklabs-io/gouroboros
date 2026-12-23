@@ -65,6 +65,9 @@ type MaryBlock struct {
 }
 
 func (b *MaryBlock) UnmarshalCBOR(cborData []byte) error {
+	if err := common.RejectNullBlockComponents(cborData); err != nil {
+		return err
+	}
 	type tMaryBlock MaryBlock
 	var tmp tMaryBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
