@@ -1,0 +1,339 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package peras
+
+import (
+	"math/big"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The committee has seven pools with stakes 40, 30, 20, 5, 3, 1, 1 and a
+// target of four seats: seats 0 to 2 are persistent (90 percent of the
+// stake) and seat 3 is the only non-persistent seat that local sortition
+// grants a seat, one seat in round 12 and none in round 10.
+var verifyStakes = []int64{40, 30, 20, 5, 3, 1, 1}
+
+const verifyRound = 12
+
+func TestCommitteeSplitsPersistentSeats(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	assert.Equal(t, uint64(3), n.committee.persistentSize)
+	assert.Equal(t, uint64(1), n.committee.nonPersistentSize)
+	assert.Equal(t, big.NewRat(10, 1), n.committee.totalNonPersistentStake)
+	assert.Equal(t, big.NewRat(90, 1), n.committee.totalPersistentStake)
+}
+
+func TestCommitteeErrors(t *testing.T) {
+	t.Parallel()
+	_, err := NewCommittee(CommitteeInput{})
+	assert.ErrorIs(t, err, ErrEmptyStakeDistribution)
+
+	pub := newTestKey(1).public
+	key := pub.RawBytes()
+	_, err = NewCommittee(CommitteeInput{
+		TargetSize: 2,
+		Candidates: []Candidate{
+			{Stake: big.NewRat(1, 1), PublicKey: key[:]},
+		},
+	})
+	assert.ErrorIs(t, err, ErrNotEnoughPools)
+
+	_, err = NewCommittee(CommitteeInput{
+		TargetSize: 1,
+		Candidates: []Candidate{
+			{Stake: big.NewRat(1, 1), PublicKey: key[:]},
+			{Stake: big.NewRat(1, 1), PublicKey: key[:]},
+		},
+	})
+	assert.ErrorIs(t, err, ErrInvalidCandidate)
+}
+
+func TestVerifyCertificateAccepts(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	cases := map[string]struct {
+		seats  []uint16
+		weight *big.Rat
+	}{
+		"persistent voters": {[]uint16{0, 1, 2}, big.NewRat(9, 10)},
+		"with non-persistent voter": {
+			[]uint16{0, 1, 3}, big.NewRat(4, 5),
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cert := n.forge(t, verifyRound, testBlock(), tc.seats)
+			weight, err := VerifyCertificate(n.context(), cert)
+			require.NoError(t, err)
+			assert.Equal(t, 0, tc.weight.Cmp(weight), weight)
+		})
+	}
+}
+
+func TestVerifyCertificateAcceptsOriginAndSurvivesEncoding(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	cert := n.forge(t, verifyRound, BoostedBlock{IsOrigin: true},
+		[]uint16{0, 1, 3})
+	raw, err := cert.MarshalCBOR()
+	require.NoError(t, err)
+	decoded, err := DecodeCertificate(raw)
+	require.NoError(t, err)
+	_, err = VerifyCertificate(n.context(), decoded)
+	require.NoError(t, err)
+}
+
+func TestVerifyCertificateRejects(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	good := func(t *testing.T) *Certificate {
+		return n.forge(t, verifyRound, testBlock(), []uint16{0, 1, 2})
+	}
+	withProof := func(t *testing.T) *Certificate {
+		return n.forge(t, verifyRound, testBlock(), []uint16{0, 1, 3})
+	}
+	cases := []struct {
+		name   string
+		build  func(t *testing.T) *Certificate
+		mutate func(c *Certificate)
+		want   error
+	}{
+		{
+			name:   "wrong round",
+			build:  good,
+			mutate: func(c *Certificate) { c.RoundNo++ },
+			want:   ErrInvalidSignature,
+		},
+		{
+			name:   "wrong block hash",
+			build:  good,
+			mutate: func(c *Certificate) { c.BoostedBlock.Hash[0] ^= 1 },
+			want:   ErrInvalidSignature,
+		},
+		{
+			name:   "wrong block slot",
+			build:  good,
+			mutate: func(c *Certificate) { c.BoostedBlock.Slot++ },
+			want:   ErrInvalidSignature,
+		},
+		{
+			name:   "origin instead of block",
+			build:  good,
+			mutate: func(c *Certificate) { c.BoostedBlock = BoostedBlock{IsOrigin: true} },
+			want:   ErrInvalidSignature,
+		},
+		{
+			name:  "signature of fewer voters",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Signature = n.forge(t, verifyRound, testBlock(),
+					[]uint16{0, 1}).Signature
+			},
+			want: ErrInvalidSignature,
+		},
+		{
+			name:  "extra voter without signing",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Voters.Seats = []uint16{0, 1, 2}
+				c.Signature = n.forge(t, verifyRound, testBlock(),
+					[]uint16{0, 1}).Signature
+			},
+			want: ErrInvalidSignature,
+		},
+		{
+			name:  "insufficient stake",
+			build: func(t *testing.T) *Certificate { return n.forge(t, verifyRound, testBlock(), []uint16{0, 1}) },
+			want:  ErrQuorumNotReached,
+		},
+		{
+			name:  "persistent seat claimed without proof is non-persistent",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Voters.Seats = []uint16{0, 1, 5}
+			},
+			want: ErrNotPersistentMember,
+		},
+		{
+			name:  "persistent seat carrying a proof",
+			build: withProof,
+			mutate: func(c *Certificate) {
+				c.Voters.NonPersistent = append(
+					[]VRFOutput{c.Voters.NonPersistent[0]},
+					c.Voters.NonPersistent[0],
+				)
+			},
+			want: ErrNotNonPersistentMember,
+		},
+		{
+			name:  "seat outside the committee",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Voters.Seats = []uint16{0, 1, 2000}
+			},
+			want: ErrNotPersistentMember,
+		},
+		{
+			name:  "no voters",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Voters = Voters{}
+			},
+			want: ErrMalformedCertificate,
+		},
+		{
+			name:  "seats out of order",
+			build: good,
+			mutate: func(c *Certificate) {
+				c.Voters.Seats = []uint16{1, 0, 2}
+			},
+			want: ErrMalformedCertificate,
+		},
+		{
+			name:  "zero local sortition seats",
+			build: func(t *testing.T) *Certificate { return n.forge(t, 10, testBlock(), []uint16{0, 1, 3}) },
+			want:  ErrZeroSeats,
+		},
+		{
+			name:   "non-persistent proof from another round",
+			build:  withProof,
+			mutate: func(c *Certificate) { c.Voters.NonPersistent[0] = otherProof(t, n) },
+			want:   ErrInvalidEligibilityProof,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cert := tc.build(t)
+			if tc.mutate != nil {
+				tc.mutate(cert)
+			}
+			_, err := VerifyCertificate(n.context(), cert)
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+// otherProof is a valid VRF output of seat 3 for another round that still
+// grants seats.
+func otherProof(t *testing.T, n *testNetwork) VRFOutput {
+	t.Helper()
+	key := n.keyAt(3)
+	for round := uint64(100); round < 200; round++ {
+		var out VRFOutput
+		copy(out[:], key.sign(t, "VRF:PERAS/LEDGER:V0",
+			testVRFHash(round, n.nonce)))
+		c := n.committee
+		if numSeats(c.nonPersistentSize, c.totalNonPersistentStake,
+			c.seats[3].stake, vrfNormalized(out)) > 0 {
+			return out
+		}
+	}
+	t.Fatal("no proof found")
+	return VRFOutput{}
+}
+
+func TestVerifyCertificateRoundBounds(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	ctx := n.context()
+	for _, round := range []uint64{ctx.StartRound - 1, ctx.EndRound} {
+		cert := n.forge(t, round, testBlock(), []uint16{0, 1, 2})
+		_, err := VerifyCertificate(ctx, cert)
+		assert.ErrorIs(t, err, ErrRoundOutOfContext, round)
+	}
+	for _, round := range []uint64{ctx.StartRound, ctx.EndRound - 1} {
+		cert := n.forge(t, round, testBlock(), []uint16{0, 1, 2})
+		_, err := VerifyCertificate(ctx, cert)
+		assert.NoError(t, err, round)
+	}
+}
+
+// The weight of persistent voters is 9/10: a quorum of exactly that is
+// met, one above is not.
+func TestVerifyCertificateQuorumBoundary(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	cert := n.forge(t, verifyRound, testBlock(), []uint16{0, 1, 2})
+	for _, tc := range []struct {
+		margin *big.Rat
+		ok     bool
+	}{
+		{big.NewRat(3, 20), true},
+		{big.NewRat(31, 200), false},
+		{big.NewRat(14, 100), true},
+	} {
+		ctx := n.context()
+		ctx.SafetyMargin = tc.margin
+		_, err := VerifyCertificate(ctx, cert)
+		if tc.ok {
+			assert.NoError(t, err, tc.margin)
+		} else {
+			assert.ErrorIs(t, err, ErrQuorumNotReached, tc.margin)
+		}
+	}
+}
+
+func TestVerifyCertificateRequiresContext(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	cert := n.forge(t, verifyRound, testBlock(), []uint16{0, 1, 2})
+	_, err := VerifyCertificate(nil, cert)
+	assert.ErrorIs(t, err, ErrInvalidContext)
+}
+
+// With a non-neutral epoch nonce the VRF input includes the nonce, so a
+// proof made for the neutral nonce does not verify.
+func TestVerifyCertificateEpochNonce(t *testing.T) {
+	t.Parallel()
+	nonce := bytes32(0x42)
+	n := newTestNetwork(t, verifyStakes, 4, nonce)
+	c := n.committee
+	var round uint64
+	for r := uint64(10); r < 20; r++ {
+		var out VRFOutput
+		copy(out[:], n.keyAt(3).sign(t, "VRF:PERAS/LEDGER:V0",
+			testVRFHash(r, nonce)))
+		if numSeats(c.nonPersistentSize, c.totalNonPersistentStake,
+			c.seats[3].stake, vrfNormalized(out)) > 0 {
+			round = r
+			break
+		}
+	}
+	require.NotZero(t, round, "no round grants seat 3 a seat")
+
+	cert := n.forge(t, round, testBlock(), []uint16{0, 1, 3})
+	_, err := VerifyCertificate(n.context(), cert)
+	require.NoError(t, err)
+
+	neutral := newTestNetwork(t, verifyStakes, 4, nil)
+	wrong := neutral.forge(t, round, testBlock(), []uint16{0, 1, 3})
+	_, err = VerifyCertificate(n.context(), wrong)
+	require.Error(t, err)
+}
+
+func bytes32(b byte) []byte {
+	out := make([]byte, 32)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}
