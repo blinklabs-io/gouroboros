@@ -134,15 +134,9 @@ func (r *Rat) UnmarshalCBOR(cborData []byte) error {
 	// an integer or a bignum and rejects anything else from its header.
 	// Decoding them as any would build an item that is an array before its
 	// type is checked.
-	tmpRat := []RawMessage{}
+	var tmpRat [2]RawMessage
 	if _, err := Decode(content, &tmpRat); err != nil {
 		return err
-	}
-	if len(tmpRat) != 2 {
-		return fmt.Errorf(
-			"invalid cbor.Rat: expected exactly 2 elements [numerator, denominator], got %d elements",
-			len(tmpRat),
-		)
 	}
 	tmpNum, err := decodeRatInt(tmpRat[0], "numerator")
 	if err != nil {
@@ -293,12 +287,14 @@ func (t *SetType[T]) UnmarshalCBOR(data []byte) error {
 	// This is mostly needed so we can remember whether it was Set-wrapped for CBOR encoding
 	var tmpTag RawTag
 	t.useTag = false
-	if _, err := Decode(data, &tmpTag); err == nil {
-		if tmpTag.Number != CborTagSet {
-			return errors.New("unexpected tag type")
+	if len(data) == 0 || data[0]&CborTypeMask != CborTypeArray {
+		if _, err := Decode(data, &tmpTag); err == nil {
+			if tmpTag.Number != CborTagSet {
+				return errors.New("unexpected tag type")
+			}
+			data = []byte(tmpTag.Content)
+			t.useTag = true
 		}
-		data = []byte(tmpTag.Content)
-		t.useTag = true
 	}
 	var tmpData []T
 	if _, err := Decode(data, &tmpData); err != nil {

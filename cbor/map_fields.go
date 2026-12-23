@@ -45,7 +45,8 @@ func DecodeRawMap[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return DecodeMapIncremental[K, RawMessage](data, nil)
 }
 
-// DecodeRawMapView is like DecodeRawMap, but values reference data directly.
+// DecodeRawMapView is like DecodeRawMap, but values reference data directly,
+// with any leading self-described CBOR tags removed as DecodeRawMap does.
 // The caller must keep data immutable while using the returned map.
 func DecodeRawMapView[K RawMapKey](data []byte) (map[K]RawMessage, int, error) {
 	return decodeMapIncremental[K, RawMessage](data, nil, true)
@@ -114,9 +115,44 @@ func decodeMapIncremental[K comparable, V any](
 	}
 	fields := make(map[K]V, min(count, rawMapPresizePairs))
 	pos := tagsSize + int(headerSize)
+	var key, zeroKey K
+	if borrowRaw {
+		// Keep the raw value out of the address-taken V used by the copying
+		// path, and strip self-described tags as RawMessage decoding does.
+		for i := 0; indefinite || i < count; i++ {
+			if indefinite && data[pos] == 0xff {
+				break
+			}
+			key = zeroKey
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &key); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
+			if checkKey != nil {
+				if err := checkKey(key); err != nil {
+					return nil, 0, err
+				}
+			}
+			start := pos
+			if rest, err = decMode.UnmarshalFirst(data[pos:n], &item); err != nil {
+				return nil, 0, err
+			}
+			pos = n - len(rest)
+			for start < pos && data[start]>>5 == CborTypeTag>>5 {
+				if number, _ := tagNumber(data[start:pos]); number != selfDescribedTag {
+					break
+				}
+				start += tagHeadSize(data[start])
+			}
+			if _, found := fields[key]; found {
+				return nil, 0, &_cbor.DupMapKeyError{Key: key, Index: i}
+			}
+			fields[key] = any(RawMessage(data[start:pos:pos])).(V)
+		}
+		return fields, n, nil
+	}
 	// Declared once: each pointer handed to UnmarshalFirst escapes, so
 	// per-pair variables would cost two heap allocations per pair.
-	var key, zeroKey K
 	var value, zeroValue V
 	for i := 0; indefinite || i < count; i++ {
 		if indefinite && data[pos] == 0xff {
@@ -132,28 +168,30 @@ func decodeMapIncremental[K comparable, V any](
 				return nil, 0, err
 			}
 		}
-		if borrowRaw {
-			start := pos
-			if rest, err = decMode.UnmarshalFirst(data[pos:n], &item); err != nil {
-				return nil, 0, err
-			}
-			pos = n - len(rest)
-			value = any(RawMessage(data[start:pos:pos])).(V)
-		} else {
-			// RawMessage decodes by appending to its receiver, so a value
-			// must start zeroed to avoid sharing the previous backing array.
-			value = zeroValue
-			if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
-				return nil, 0, err
-			}
-			pos = n - len(rest)
+		// RawMessage decodes by appending to its receiver, so a value
+		// must start zeroed to avoid sharing the previous backing array.
+		value = zeroValue
+		if rest, err = decMode.UnmarshalFirst(data[pos:n], &value); err != nil {
+			return nil, 0, err
 		}
+		pos = n - len(rest)
 		if _, found := fields[key]; found {
 			return nil, 0, &_cbor.DupMapKeyError{Key: key, Index: i}
 		}
 		fields[key] = value
 	}
 	return fields, n, nil
+}
+
+// selfDescribedTag is the CBOR tag number the decoder strips before a value.
+const selfDescribedTag = 55799
+
+// tagHeadSize returns the size of the tag head that begins with first.
+func tagHeadSize(first byte) int {
+	if info := first & 0x1f; info >= 24 {
+		return 1 + 1<<(info-24)
+	}
+	return 1
 }
 
 // ValidateMapFields checks required integer keys and rejects explicitly empty
@@ -163,7 +201,7 @@ func ValidateMapFields(
 	requiredKeys []uint64,
 	nonEmptyKeys []uint64,
 ) error {
-	fields, _, err := DecodeRawMap[uint64](data)
+	fields, _, err := DecodeRawMapView[uint64](data)
 	if err != nil {
 		return fmt.Errorf("decode CBOR integer-keyed map: %w", err)
 	}

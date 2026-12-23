@@ -622,12 +622,14 @@ func (s *ConwayTransactionInputSet) UnmarshalCBOR(data []byte) error {
 	// This is mostly needed so we can remember whether it was Set-wrapped for CBOR encoding
 	var tmpTag cbor.RawTag
 	s.useSet = false
-	if _, err := cbor.Decode(data, &tmpTag); err == nil {
-		if tmpTag.Number != cbor.CborTagSet {
-			return errors.New("unexpected tag type")
+	if len(data) == 0 || data[0]&cbor.CborTypeMask != cbor.CborTypeArray {
+		if _, err := cbor.Decode(data, &tmpTag); err == nil {
+			if tmpTag.Number != cbor.CborTagSet {
+				return errors.New("unexpected tag type")
+			}
+			data = []byte(tmpTag.Content)
+			s.useSet = true
 		}
-		data = []byte(tmpTag.Content)
-		s.useSet = true
 	}
 	var tmpData []shelley.ShelleyTransactionInput
 	if _, err := cbor.Decode(data, &tmpData); err != nil {
@@ -871,8 +873,29 @@ func conwayTransactionBodyHasField(cborData []byte, wanted int) (bool, error) {
 		if field == wanted {
 			return true, nil
 		}
+		// The borrowed map view strips self-described tags to match the
+		// copying decoder. These fields require their type on the wire, so
+		// remember the original value head before advancing past it.
+		pos := decoder.Position()
 		if _, _, err := decoder.Skip(); err != nil {
 			return false, err
+		}
+		if pos < len(cborData) && cborData[pos]>>5 == 6 {
+			switch field {
+			case 3, 8, 15, 17, 21:
+				return false, fmt.Errorf(
+					"transaction body field %d must be an unsigned integer",
+					field,
+				)
+			case 7, 11:
+				return false, fmt.Errorf(
+					"transaction body field %d must be a byte string", field,
+				)
+			case 16:
+				return false, fmt.Errorf(
+					"transaction body field %d must be an array or map", field,
+				)
+			}
 		}
 	}
 	return false, nil

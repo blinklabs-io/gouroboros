@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"sync"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -89,6 +90,104 @@ func TestProveAndVerify(t *testing.T) {
 
 	if !bytes.Equal(output, verifiedOutput) {
 		t.Error("output mismatch between Prove and VerifyAndHash")
+	}
+}
+
+func TestPreparedProverMatchesStandaloneProof(t *testing.T) {
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	defer prover.Destroy()
+	inputs := [][]byte{
+		nil,
+		[]byte("test input message"),
+		bytes.Repeat([]byte{0x42}, 256),
+	}
+	for _, alpha := range inputs {
+		wantProof, wantOutput, err := Prove(testSeed, alpha)
+		require.NoError(t, err)
+		proof, output, err := prover.Prove(alpha)
+		require.NoError(t, err)
+		require.Equal(t, wantProof, proof)
+		require.Equal(t, wantOutput, output)
+		verified, err := VerifyAndHash(prover.PublicKey(), proof, alpha)
+		require.NoError(t, err)
+		require.Equal(t, output, verified)
+	}
+}
+
+func TestPreparedProverDestroyPreservesSignerBehavior(t *testing.T) {
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	publicKey := prover.PublicKey()
+	publicKey[0] ^= 0xff
+	require.NotEqual(t, publicKey, prover.PublicKey())
+	prover.Destroy()
+	for _, v := range prover.state.secretKey {
+		require.Zero(t, v)
+	}
+	proof, output, err := prover.Prove([]byte("after destroy"))
+	require.NoError(t, err)
+	wantProof, wantOutput, err := Prove(make([]byte, SeedSize), []byte("after destroy"))
+	require.NoError(t, err)
+	require.Equal(t, wantProof, proof)
+	require.Equal(t, wantOutput, output)
+}
+
+func TestPreparedProverCopyObservesDestroy(t *testing.T) {
+	t.Parallel()
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	clone := *prover
+	prover.Destroy()
+	alpha := []byte("after destroy")
+	wantProof, wantOutput, err := Prove(make([]byte, SeedSize), alpha)
+	require.NoError(t, err)
+	proof, output, err := clone.Prove(alpha)
+	require.NoError(t, err)
+	require.Equal(t, wantProof, proof)
+	require.Equal(t, wantOutput, output)
+}
+
+func TestPreparedProverPublicKeyNeverNil(t *testing.T) {
+	t.Parallel()
+	var nilProver *PreparedProver
+	require.NotNil(t, nilProver.PublicKey())
+	require.NotNil(t, (&PreparedProver{}).PublicKey())
+}
+
+// Run with -race: the race detector reports an unsynchronized Destroy.
+func TestPreparedProverConcurrentProveAndDestroy(t *testing.T) {
+	t.Parallel()
+	prover, err := NewPreparedProver(testSeed)
+	require.NoError(t, err)
+	alpha := []byte("concurrent")
+	liveProof, _, err := Prove(testSeed, alpha)
+	require.NoError(t, err)
+	zeroProof, _, err := Prove(make([]byte, SeedSize), alpha)
+	require.NoError(t, err)
+	const provers = 8
+	start := make(chan struct{})
+	proofs := make([][]byte, provers)
+	errs := make([]error, provers)
+	var wg sync.WaitGroup
+	for i := range provers {
+		wg.Go(func() {
+			<-start
+			proofs[i], _, errs[i] = prover.Prove(alpha)
+		})
+	}
+	wg.Go(func() {
+		<-start
+		prover.Destroy()
+	})
+	close(start)
+	wg.Wait()
+	for i := range provers {
+		require.NoError(t, errs[i])
+		require.Condition(t, func() bool {
+			return bytes.Equal(proofs[i], liveProof) ||
+				bytes.Equal(proofs[i], zeroProof)
+		}, "proof %d is neither the live nor the destroyed signer's proof", i)
 	}
 }
 

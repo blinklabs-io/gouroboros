@@ -54,6 +54,8 @@ var boundedRatioCases = []boundedRatioCase{
 	{"three halves (no upper bound below Word64)", "d81e820302", true, true},
 	{"unreduced two quarters", "d81e820204", true, true},
 	{"indefinite list", "d81e9f0102ff", true, true},
+	{"indefinite one component", "d81e9f01ff", false, false},
+	{"indefinite three components", "d81e9f010203ff", false, false},
 	{"non-shortest numerator head", "d81e82180102", true, true},
 	{
 		"maxBound Word64 numerator",

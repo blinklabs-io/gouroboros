@@ -20,11 +20,48 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol"
 )
 
-// shelleyQueryVersionRange bounds the node-to-client versions that carry a
-// Shelley query: first is the earliest, last (when non-zero) the latest.
-type shelleyQueryVersionRange struct {
+// queryVersionRange bounds the node-to-client versions that carry a query:
+// first is the earliest, last (when non-zero) the latest.
+type queryVersionRange struct {
 	first uint16
 	last  uint16
+}
+
+// contains reports whether the node-to-client protocol version (with its
+// handshake offset) lies in the range.
+func (r queryVersionRange) contains(version uint16) bool {
+	// Wraps for an unset version, which the version flags elsewhere in this
+	// package also read as "newest".
+	v := version - protocol.ProtocolVersionNtCOffset
+	if v < r.first {
+		return false
+	}
+	return r.last == 0 || v <= r.last
+}
+
+// topLevelQueryVersionRanges follows queryIsSupportedOnNodeToClientVersion
+// and nodeToClientVersionToQueryVersion in ouroboros-consensus:
+// DebugLedgerConfig needs QueryVersion3, which node-to-client version 20
+// introduced. Top-level queries not listed are carried by every version
+// this package negotiates.
+var topLevelQueryVersionRanges = map[int]queryVersionRange{
+	QueryTypeDebugLedgerConfig: {first: 20},
+}
+
+// topLevelQuerySupported reports whether the node-to-client protocol version
+// (with its handshake offset) carries the top-level query type.
+func topLevelQuerySupported(queryType int, version uint16) bool {
+	r, ok := topLevelQueryVersionRanges[queryType]
+	return !ok || r.contains(version)
+}
+
+// topLevelQueryType returns the top-level query type of a decoded query
+// wrapper, if it holds one whose availability depends on the version.
+func topLevelQueryType(w QueryWrapper) (int, bool) {
+	if _, ok := w.Query.(*DebugLedgerConfigQuery); ok {
+		return QueryTypeDebugLedgerConfig, true
+	}
+	return 0, false
 }
 
 // shelleyQueryVersionRanges follows blockQueryIsSupportedOnVersion in
@@ -33,7 +70,7 @@ type shelleyQueryVersionRange struct {
 // 16 on 24).
 // A node does not decode a query outside its range: it fails the
 // whole connection rather than replying, so the query must not be sent.
-var shelleyQueryVersionRanges = map[int]shelleyQueryVersionRange{
+var shelleyQueryVersionRanges = map[int]queryVersionRange{
 	QueryTypeShelleyProposedProtocolParamsUpdates: {last: 19},
 	QueryTypeShelleyStakeDistribution:             {last: 20},
 	QueryTypeShelleyPoolDistr:                     {last: 20},
@@ -50,16 +87,7 @@ var shelleyQueryVersionRanges = map[int]shelleyQueryVersionRange{
 // (with its handshake offset) carries the Shelley query type.
 func shelleyQuerySupported(queryType int, version uint16) bool {
 	r, ok := shelleyQueryVersionRanges[queryType]
-	if !ok {
-		return true
-	}
-	// Wraps for an unset version, which the version flags elsewhere in this
-	// package also read as "newest".
-	v := version - protocol.ProtocolVersionNtCOffset
-	if v < r.first {
-		return false
-	}
-	return r.last == 0 || v <= r.last
+	return !ok || r.contains(version)
 }
 
 func unsupportedQueryError(name string, version uint16) error {
