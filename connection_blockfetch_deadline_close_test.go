@@ -80,7 +80,7 @@ func TestConnectionCloseWaitsForBlockFetchDeadlineCallback(t *testing.T) {
 			finished.Store(true)
 		},
 	)
-	var releaseOnce = func() {
+	releaseOnce := func() {
 		select {
 		case <-release:
 		default:
