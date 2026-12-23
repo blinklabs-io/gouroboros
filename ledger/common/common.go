@@ -3479,7 +3479,7 @@ func decodeBlockEntries[T any](
 		return nil, nil
 	}
 	count, headerSize, indefinite := cborArrayInfo(raw)
-	if count < 0 && !indefinite {
+	if len(raw) == 0 || (count < 0 && !indefinite) {
 		return nil, fmt.Errorf("%s array is not a CBOR array", name)
 	}
 	if !indefinite && limit >= 0 && count != limit {
