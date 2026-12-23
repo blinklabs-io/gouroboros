@@ -462,3 +462,52 @@ func TestLocalMessageNotificationCallbackClosesConnection(t *testing.T) {
 	}()
 	requireClosedFromCallback(t, cc, server)
 }
+
+// An invalid LeiosVotes config must fail the dial and tear the connection
+// down, not leave it holding its protocol setup lock.
+func TestInvalidLeiosVotesConfigFailsConnection(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	clientSide, serverSide := net.Pipe()
+	serverDone := make(chan *ouroboros.Connection, 1)
+	go func() {
+		opts := append(
+			[]ouroboros.ConnectionOptionFunc{
+				ouroboros.WithConnection(serverSide),
+				ouroboros.WithServer(true),
+				ouroboros.WithNetworkMagic(callbackCloseMagic),
+			},
+			nodeToNode()...,
+		)
+		conn, _ := ouroboros.NewConnection(opts...)
+		serverDone <- conn
+	}()
+	clientDone := make(chan error, 1)
+	go func() {
+		opts := append(
+			[]ouroboros.ConnectionOptionFunc{
+				ouroboros.WithConnection(clientSide),
+				ouroboros.WithNetworkMagic(callbackCloseMagic),
+				ouroboros.WithLeiosVotesConfig(
+					leiosvotes.Config{PipelineLimit: -1},
+				),
+			},
+			nodeToNode()...,
+		)
+		_, err := ouroboros.NewConnection(opts...)
+		clientDone <- err
+	}()
+	select {
+	case err := <-clientDone:
+		require.Error(t, err)
+	case <-time.After(callbackCloseTimeout):
+		t.Fatal("NewConnection did not return for an invalid LeiosVotes config")
+	}
+	select {
+	case conn := <-serverDone:
+		if conn != nil {
+			_ = conn.Close(context.Background())
+		}
+	case <-time.After(callbackCloseTimeout):
+		t.Fatal("server side did not finish")
+	}
+}

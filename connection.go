@@ -1136,6 +1136,10 @@ func (c *Connection) setupConnection() error {
 				c.leiosVotesConfig,
 			)
 			if err != nil {
+				// Release the setup lock first: Close takes it to stop
+				// the protocols.
+				c.protocolMu.Unlock()
+				_ = c.Close(context.Background())
 				return fmt.Errorf("create LeiosVotes protocol: %w", err)
 			}
 			c.leiosVotes = leiosVotes
