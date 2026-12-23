@@ -15,6 +15,7 @@
 package common_test
 
 import (
+	"math/big"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -89,7 +90,16 @@ func TestRewardServiceIntegration(t *testing.T) {
 		WithRewardSnapshot(snapshot).
 		Build()
 
-	rewardService := common.NewRewardService(mockState)
+	rewardService := common.NewRewardService(&epochParamsState{
+		LedgerState: mockState,
+		epoch:       100,
+		params: common.RewardParameters{
+			DesiredPools:      500,
+			MonetaryExpansion: 3000,
+			TreasuryGrowth:    2000,
+			PoolInfluence:     big.NewRat(1, 1),
+		},
+	})
 
 	result, err := rewardService.CalculateEpochRewards(100)
 	require.NoError(t, err)

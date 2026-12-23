@@ -183,6 +183,15 @@ type RewardState interface {
 	RewardAccountBalance(Credential) (*uint64, error)
 }
 
+// RewardParametersState is an optional capability of a LedgerState that
+// supplies the reward parameters in force for an epoch's reward calculation,
+// including the protocol version that selects the reward rules.
+// RewardService requires it: it refuses to calculate rewards with assumed
+// parameters.
+type RewardParametersState interface {
+	GetRewardParameters(epoch uint64) (RewardParameters, error)
+}
+
 // LedgerState defines the interface for querying the ledger
 type LedgerState interface {
 	UtxoState
