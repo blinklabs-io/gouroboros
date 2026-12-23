@@ -134,7 +134,7 @@ func (c *Client) RequestObjectIDs(
 		return nil, errors.New("context must not be nil")
 	}
 	if err := c.lockOp(ctx); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.RequestObjectIDs: lock op: %w", err)
 	}
 	defer c.unlockOp()
 	return c.requestObjectIDs(ctx, blocking, ackCount, requestCount)
@@ -154,7 +154,10 @@ func (c *Client) requestObjectIDs(
 		ctx,
 		NewMsgRequestObjectIDs(blocking, ackCount, requestCount),
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.requestObjectIDs: send message context: %w",
+			err,
+		)
 	}
 	select {
 	case result := <-c.objectIDsChan:
@@ -179,7 +182,7 @@ func (c *Client) RequestObjects(
 		return nil, errors.New("context must not be nil")
 	}
 	if err := c.lockOp(ctx); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.RequestObjects: lock op: %w", err)
 	}
 	defer c.unlockOp()
 	return c.requestObjects(ctx, ids)
@@ -195,7 +198,10 @@ func (c *Client) requestObjects(
 		)
 	}
 	if err := c.SendMessageContext(ctx, NewMsgRequestObjects(ids)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.requestObjects: send message context: %w",
+			err,
+		)
 	}
 	select {
 	case result := <-c.objectsChan:
@@ -227,7 +233,7 @@ func (c *Client) Sync(ctx context.Context) error {
 		return errors.New("context must not be nil")
 	}
 	if err := c.lockOp(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Sync: lock op: %w", err)
 	}
 	defer c.unlockOp()
 	var ackCount uint16
@@ -239,7 +245,7 @@ func (c *Client) Sync(ctx context.Context) error {
 			c.config.MaxObjectsUnacknowledged,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf("Client.Sync: request object ids: %w", err)
 		}
 		if len(ids) == 0 {
 			// MsgServerIdle: the request's acknowledgement was applied, and
@@ -249,13 +255,13 @@ func (c *Client) Sync(ctx context.Context) error {
 		}
 		objects, err := c.requestObjects(ctx, ids)
 		if err != nil {
-			return err
+			return fmt.Errorf("Client.Sync: request objects: %w", err)
 		}
 		for _, object := range objects {
 			id, err := object.VoteID()
 			if err != nil {
 				_ = c.Protocol.Stop(ctx)
-				return err
+				return fmt.Errorf("Client.Sync: vote id: %w", err)
 			}
 			if err := c.callVoteFunc(id, object); err != nil {
 				_ = c.Protocol.Stop(ctx)
@@ -273,7 +279,7 @@ func (c *Client) Done(ctx context.Context) error {
 		return errors.New("context must not be nil")
 	}
 	if err := c.lockOp(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Done: lock op: %w", err)
 	}
 	defer c.unlockOp()
 	return c.SendMessageContextAndWait(ctx, NewMsgDone())

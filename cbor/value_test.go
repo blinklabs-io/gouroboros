@@ -413,7 +413,7 @@ func TestLazyValueDecode(t *testing.T) {
 		newObj, err := tmpValue.Decode()
 		if err != nil {
 			if testDef.expectedDecodeError != nil {
-				if err.Error() != testDef.expectedDecodeError.Error() {
+				if !strings.Contains(err.Error(), testDef.expectedDecodeError.Error()) {
 					t.Fatalf(
 						"did not receive expected decode error, got:    %s, wanted: %s",
 						err,

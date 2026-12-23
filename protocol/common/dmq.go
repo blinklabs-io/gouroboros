@@ -101,7 +101,10 @@ func (p *DmqMessagePayload) UnmarshalCBOR(data []byte) error {
 	}
 	if _, err := cbor.Decode(data, &current); err == nil {
 		if err := checkMessageBodySize(current.MessageBody); err != nil {
-			return err
+			return fmt.Errorf(
+				"DmqMessagePayload.UnmarshalCBOR: check message body size: %w",
+				err,
+			)
 		}
 		p.MessageID = nil
 		p.MessageBody = current.MessageBody
@@ -119,10 +122,16 @@ func (p *DmqMessagePayload) UnmarshalCBOR(data []byte) error {
 		ExpiresAt   uint32
 	}
 	if _, err := cbor.Decode(data, &legacy); err != nil {
-		return err
+		return fmt.Errorf(
+			"DmqMessagePayload.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	if err := checkMessageBodySize(legacy.MessageBody); err != nil {
-		return err
+		return fmt.Errorf(
+			"DmqMessagePayload.UnmarshalCBOR: check message body size: %w",
+			err,
+		)
 	}
 	p.MessageID = legacy.MessageID
 	p.MessageBody = legacy.MessageBody
@@ -160,7 +169,10 @@ func (m DmqMessage) MarshalCBOR() ([]byte, error) {
 		var err error
 		msgID, err = ComputeDmqMessageID(m.Payload)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"DmqMessage.MarshalCBOR: compute dmq message id: %w",
+				err,
+			)
 		}
 	}
 	return cbor.Encode([]any{
@@ -186,6 +198,9 @@ func (m *DmqMessage) UnmarshalCBOR(data []byte) error {
 	}
 	_, err := cbor.Decode(data, &current)
 	if errors.Is(err, ErrMessageBodySize) {
+		if err != nil {
+			err = fmt.Errorf("DmqMessage.UnmarshalCBOR: cbor decode: %w", err)
+		}
 		return err
 	}
 	if err == nil {
@@ -206,7 +221,7 @@ func (m *DmqMessage) UnmarshalCBOR(data []byte) error {
 		ColdVerificationKey    []byte
 	}
 	if _, err := cbor.Decode(data, &legacy); err != nil {
-		return err
+		return fmt.Errorf("DmqMessage.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	m.MessageID = legacy.Payload.MessageID
 	m.Payload = legacy.Payload
@@ -234,7 +249,10 @@ func (m *DmqMessage) SetMessageID(messageID []byte) {
 func (m *DmqMessage) SetComputedMessageID() error {
 	messageID, err := ComputeDmqMessageID(m.Payload)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"DmqMessage.SetComputedMessageID: compute dmq message id: %w",
+			err,
+		)
 	}
 	m.SetMessageID(messageID)
 	return nil
@@ -246,7 +264,10 @@ func ComputeDmqMessageID(payload DmqMessagePayload) ([]byte, error) {
 	payload.MessageID = nil
 	payloadCbor, err := cbor.Encode(payload)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ComputeDmqMessageID: encode DmqMessagePayload: %w",
+			err,
+		)
 	}
 	sum := blake2b.Sum256(payloadCbor)
 	return cloneBytes(sum[:]), nil
@@ -446,7 +467,10 @@ func (r *RejectReasonData) UnmarshalCBOR(data []byte) error {
 	// peer-declared count cannot size an allocation.
 	items, err := cborpreflight.ArrayItems(data, 2, "RejectReasonData")
 	if err != nil {
-		return fmt.Errorf("failed to decode RejectReasonData: %w", err)
+		return fmt.Errorf(
+			"RejectReasonData.UnmarshalCBOR: failed to decode RejectReasonData: %w",
+			err,
+		)
 	}
 	if len(items) < 1 {
 		return fmt.Errorf(
@@ -463,7 +487,10 @@ func (r *RejectReasonData) UnmarshalCBOR(data []byte) error {
 	}
 	var typeVal uint64
 	if _, err := cbor.Decode(items[0], &typeVal); err != nil {
-		return fmt.Errorf("failed to decode RejectReasonData type: %w", err)
+		return fmt.Errorf(
+			"RejectReasonData.UnmarshalCBOR: failed to decode RejectReasonData type: %w",
+			err,
+		)
 	}
 	if typeVal > 3 {
 		return fmt.Errorf("RejectReasonData type out of range: %d", typeVal)

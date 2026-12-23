@@ -126,6 +126,9 @@ func (s *ApplyStage) Name() string {
 // The actual apply error is stored in the item and sent to the error channel.
 func (s *ApplyStage) Process(ctx context.Context, item *BlockItem) error {
 	_, err := s.ProcessWithStatus(ctx, item)
+	if err != nil {
+		err = fmt.Errorf("ApplyStage.Process: process with status: %w", err)
+	}
 	return err
 }
 
@@ -141,6 +144,9 @@ func (s *ApplyStage) ProcessWithStatus(
 	item *BlockItem,
 ) ([]*BlockItem, error) {
 	processed, _, err := s.processWithStatus(ctx, item)
+	if err != nil {
+		err = fmt.Errorf("ApplyStage.ProcessWithStatus: process item: %w", err)
+	}
 	return processed, err
 }
 
@@ -161,7 +167,10 @@ func (s *ApplyStage) processWithStatus(
 		s.nextSequence++
 		s.mu.Unlock()
 		if err := s.maybeApply(ctx, item); err != nil {
-			return nil, item, err
+			return nil, item, fmt.Errorf(
+				"ApplyStage.processWithStatus: maybe apply: %w",
+				err,
+			)
 		}
 		// Try to apply any buffered items that are now in order
 		buffered, rejected, err := s.applyPending(ctx)
@@ -169,7 +178,10 @@ func (s *ApplyStage) processWithStatus(
 		processed = append(processed, item)
 		processed = append(processed, buffered...)
 		if err != nil {
-			return processed, rejected, err
+			return processed, rejected, fmt.Errorf(
+				"ApplyStage.processWithStatus: apply pending: %w",
+				err,
+			)
 		}
 		// Return the input item plus any buffered items
 		return processed, nil, nil
@@ -339,7 +351,10 @@ func (s *ApplyStage) applyPending(
 
 		// Apply if valid, otherwise just advance (sequence already incremented)
 		if err := s.maybeApply(ctx, item); err != nil {
-			return processed, item, err
+			return processed, item, fmt.Errorf(
+				"ApplyStage.applyPending: maybe apply: %w",
+				err,
+			)
 		}
 
 		processed = append(processed, item)

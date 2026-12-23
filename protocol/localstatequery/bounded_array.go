@@ -15,6 +15,8 @@
 package localstatequery
 
 import (
+	"fmt"
+
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/protocol/internal/cborpreflight"
 )
@@ -34,11 +36,11 @@ func decodeBoundedArray(
 	label string,
 ) ([]cbor.RawMessage, error) {
 	if err := boundArray(data, maxCount, label); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeBoundedArray: bound array: %w", err)
 	}
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(data, &items); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeBoundedArray: decode CBOR array: %w", err)
 	}
 	return items, nil
 }

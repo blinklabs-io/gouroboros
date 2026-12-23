@@ -324,7 +324,10 @@ func ValidateCertificateSet(certificates []CertificateWrapper) error {
 		}
 		key, err := certificateLogicalKey(certificate.Certificate)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"ValidateCertificateSet: certificate logical key: %w",
+				err,
+			)
 		}
 		if _, ok := seen[key]; ok {
 			return DuplicateCertificateError{

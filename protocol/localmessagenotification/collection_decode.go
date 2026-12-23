@@ -42,7 +42,10 @@ func validateReplyCollection(msgType uint, data []byte, maxMessages int) error {
 		"local message notification reply",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"validateReplyCollection: cborpreflight array items: %w",
+			err,
+		)
 	}
 	expectedFields := 2
 	if msgType == MessageTypeReplyMessagesNonBlocking {
@@ -60,7 +63,10 @@ func validateReplyCollection(msgType uint, data []byte, maxMessages int) error {
 		0,
 		"local message notification reply type",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateReplyCollection: cborpreflight validate item depth: %w",
+			err,
+		)
 	}
 	if err := cborpreflight.ValidateArray(
 		fields[1],
@@ -74,7 +80,10 @@ func validateReplyCollection(msgType uint, data []byte, maxMessages int) error {
 			)
 		},
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateReplyCollection: cborpreflight validate array: %w",
+			err,
+		)
 	}
 	return cborpreflight.ValidateItemDepth(
 		data,

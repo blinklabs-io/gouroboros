@@ -65,27 +65,49 @@ type MaryBlock struct {
 }
 
 func (b *MaryBlock) UnmarshalCBOR(cborData []byte) error {
-	type tMaryBlock MaryBlock
-	var tmp tMaryBlock
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	parts, err := common.DecodeBlockTransactionParts[MaryBlockHeader, MaryTransactionBody, shelley.ShelleyTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
 		return err
 	}
+	type tmpMaryBlock struct {
+		cbor.StructAsArray
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
+		TransactionMetadataSet common.TransactionMetadataSet
+	}
+	var tmp tmpMaryBlock
+	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+		return fmt.Errorf("MaryBlock.UnmarshalCBOR: decode tMaryBlock: %w", err)
+	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
-		return err
+		return fmt.Errorf("MaryBlock.UnmarshalCBOR: validate indices: %w", err)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraMary,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryBlock.UnmarshalCBOR: validate auxiliary data for era: %w",
+			err,
+		)
 	}
-	for _, witnessSet := range tmp.TransactionWitnessSets {
+	for _, witnessSet := range parts.Witnesses {
 		if err := common.ValidateNativeScriptConstructors(witnessSet.WsNativeScripts, 5); err != nil {
-			return err
+			return fmt.Errorf(
+				"MaryBlock.UnmarshalCBOR: common validate native script constructors: %w",
+				err,
+			)
 		}
 	}
-	*b = MaryBlock(tmp)
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
+	b.TransactionMetadataSet = tmp.TransactionMetadataSet
 	b.SetCbor(cborData)
 
 	// Extract and store CBOR for each component
@@ -97,7 +119,10 @@ func (b *MaryBlock) UnmarshalCBOR(cborData []byte) error {
 		len(b.TransactionBodies),
 		len(b.TransactionWitnessSets),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryBlock.UnmarshalCBOR: common extract and set transaction cbor: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -195,7 +220,7 @@ func (b *MaryBlock) Utxorpc() (*utxorpc.Block, error) {
 	for _, t := range tmpTxs {
 		tx, err := t.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("MaryBlock.Utxorpc: transaction: %w", err)
 		}
 		txs = append(txs, tx)
 	}
@@ -239,7 +264,10 @@ func (u *MaryTransactionPparamUpdate) UnmarshalCBOR(data []byte) error {
 		data,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionPparamUpdate.UnmarshalCBOR: common decode protocol parameter update proposals: %w",
+			err,
+		)
 	}
 	u.ProtocolParamUpdates = updates
 	u.Epoch = epoch
@@ -267,21 +295,33 @@ func (b *MaryTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		Withdrawals common.PreConwayWithdrawals `cbor:"5,keyasint,omitempty"`
 	}
 	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionBody.UnmarshalCBOR: cbor decode ledger map: %w",
+			err,
+		)
 	}
 	tmp.TxWithdrawals = tmp.Withdrawals
 	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidatePreConwayCertificateTypes(tmp.TxCertificates); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionBody.UnmarshalCBOR: common validate pre conway certificate types: %w",
+			err,
+		)
 	}
 	if err := tmp.TxMint.ValidateMintQuantities(); err != nil {
 		return fmt.Errorf("mint: %w", err)
 	}
 	*b = MaryTransactionBody(tmp.tMaryTransactionBody)
 	if err := b.DecodeValidityIntervalUpperBoundPresence(cborData, b.Ttl); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionBody.UnmarshalCBOR: decode MaryTransactionBody: %w",
+			err,
+		)
 	}
 	b.SetCborReference(cborData)
 	return nil
@@ -432,11 +472,17 @@ func (t *MaryTransaction) UnmarshalCBOR(cborData []byte) error {
 	}
 	dec, err := cbor.NewStreamDecoder(cborData)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransaction.UnmarshalCBOR: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	var txArray []cbor.RawMessage
 	if _, _, err := dec.Decode(&txArray); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransaction.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 
 	// Ensure we have 3 components (body, witness_set, metadata)
@@ -457,7 +503,10 @@ func (t *MaryTransaction) UnmarshalCBOR(cborData []byte) error {
 		return fmt.Errorf("failed to decode transaction witness set: %w", err)
 	}
 	if err := common.ValidateNativeScriptConstructors(t.WitnessSet.WsNativeScripts, 5); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransaction.UnmarshalCBOR: common validate native script constructors: %w",
+			err,
+		)
 	}
 
 	// Handle metadata (component 3, index 2) - always present, but may be CBOR nil
@@ -698,11 +747,17 @@ func (o *MaryTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 		OutputAmount  MaryTransactionOutputValue
 	}
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionOutput.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	address, err := common.NewAddressFromBytesLenient(tmp.OutputAddress)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionOutput.UnmarshalCBOR: common new address from bytes lenient: %w",
+			err,
+		)
 	}
 	o.OutputAddress = address
 	o.OutputAmount = tmp.OutputAmount
@@ -854,7 +909,10 @@ func (v *MaryTransactionOutputValue) UnmarshalCBOR(data []byte) error {
 			)
 		}
 		if _, err := cbor.DecodeExact(data, &v.Amount); err != nil {
-			return err
+			return fmt.Errorf(
+				"MaryTransactionOutputValue.UnmarshalCBOR: cbor decode exact: %w",
+				err,
+			)
 		}
 		v.Assets = nil
 		return nil
@@ -864,13 +922,19 @@ func (v *MaryTransactionOutputValue) UnmarshalCBOR(data []byte) error {
 		2,
 		"Mary transaction output value",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionOutputValue.UnmarshalCBOR: common validate definite cbor array length: %w",
+			err,
+		)
 	}
 	// The pair's coin is a plain unsigned integer like a bare coin: the
 	// library would read a tag 2 bignum that fits a uint64 into Amount.
 	var parts []cbor.RawMessage
 	if _, err := cbor.Decode(data, &parts); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionOutputValue.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(parts) != 2 || len(parts[0]) == 0 ||
 		parts[0][0]&cbor.CborTypeMask != 0 {
@@ -881,7 +945,10 @@ func (v *MaryTransactionOutputValue) UnmarshalCBOR(data []byte) error {
 	type tMaryTransactionOutputValue MaryTransactionOutputValue
 	var tmp tMaryTransactionOutputValue
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MaryTransactionOutputValue.UnmarshalCBOR: decode tMaryTransactionOutputValue: %w",
+			err,
+		)
 	}
 	if err := tmp.Assets.ValidateOutputQuantities(); err != nil {
 		return fmt.Errorf("multiasset value: %w", err)
@@ -909,7 +976,10 @@ func (v *MaryTransactionOutputValue) LedgerSerializedSize() (int, error) {
 	}
 	assetsSize, err := v.Assets.EncodedSize()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf(
+			"MaryTransactionOutputValue.LedgerSerializedSize: encoded size: %w",
+			err,
+		)
 	}
 	// A two-element array head, the coin, then the multi-asset map.
 	return 1 + amountSize + assetsSize +
@@ -958,7 +1028,10 @@ func NewMaryBlockFromCbor(
 			EraNameMary,
 			4, // Mary has 4 elements: header, txs, witnesses, aux
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"NewMaryBlockFromCbor: common validate block body hash: %w",
+				err,
+			)
 		}
 	}
 

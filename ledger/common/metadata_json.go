@@ -137,7 +137,10 @@ func parseCardanoCLIMetadataJSON(
 ) (TransactionMetadatum, error) {
 	root, err := decodeMetadataJSON(data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"parseCardanoCLIMetadataJSON: decode metadata json: %w",
+			err,
+		)
 	}
 	if root.kind != metadataJSONObject {
 		return nil, errors.New(
@@ -149,7 +152,10 @@ func parseCardanoCLIMetadataJSON(
 	for _, member := range root.object {
 		label, err := parseMetadataJSONLabel(member.key)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"parseCardanoCLIMetadataJSON: parse metadata json label: %w",
+				err,
+			)
 		}
 		if _, ok := seenLabels[label]; ok {
 			return nil, fmt.Errorf("duplicate metadata label %d", label)
@@ -185,7 +191,10 @@ func decodeMetadataJSON(data []byte) (metadataJSONValue, error) {
 	decoder.UseNumber()
 	value, err := readMetadataJSONValue(decoder, 0)
 	if err != nil {
-		return metadataJSONValue{}, err
+		return metadataJSONValue{}, fmt.Errorf(
+			"decodeMetadataJSON: read metadata json value: %w",
+			err,
+		)
 	}
 	if token, err := decoder.Token(); err != io.EOF {
 		if err != nil {
@@ -315,7 +324,7 @@ func readMetadataJSONArray(
 func readMetadataJSONEnd(decoder *json.Decoder, want json.Delim) error {
 	token, err := decoder.Token()
 	if err != nil {
-		return err
+		return fmt.Errorf("readMetadataJSONEnd: token: %w", err)
 	}
 	delim, ok := token.(json.Delim)
 	if !ok || delim != want {
@@ -718,7 +727,10 @@ func newParsedMetaMap(
 ) (TransactionMetadatum, int, error) {
 	sorted, err := sortMetaMapPairs(pairs)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf(
+			"newParsedMetaMap: sort meta map pairs: %w",
+			err,
+		)
 	}
 	total := cborHeaderLen(uint64(len(pairs)))
 	for _, pair := range pairs {

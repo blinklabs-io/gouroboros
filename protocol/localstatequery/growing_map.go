@@ -58,7 +58,7 @@ func (m *growingMap[K, V]) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("UnmarshalCBOR: cborpreflight validate map: %w", err)
 	}
 	*m = entries
 	return nil
@@ -73,7 +73,7 @@ func decodeGrowingMap[M ~map[K]V, K comparable, V any](
 ) error {
 	var m growingMap[K, V]
 	if _, err := cbor.Decode(data, &m); err != nil {
-		return err
+		return fmt.Errorf("decode growingMap[K, V]: %w", err)
 	}
 	*out = M(m)
 	return nil

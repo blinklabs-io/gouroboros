@@ -78,7 +78,14 @@ func (m MetaList) appendCBOR(dst []byte) ([]byte, error) {
 }
 
 func (m MetaMap) MarshalCBOR() ([]byte, error) {
-	return m.appendCBOR(nil)
+	ret, err := m.appendCBOR(nil)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"MetaMap.MarshalCBOR: encode CBOR map: %w",
+			err,
+		)
+	}
+	return ret, nil
 }
 
 // appendCBOR appends the encoding of m to dst. Keys and values are written

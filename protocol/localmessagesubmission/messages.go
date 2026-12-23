@@ -72,7 +72,10 @@ func NewMsgRejectMessage(
 ) (*MsgRejectMessage, error) {
 	reasonData, err := pcommon.ToRejectReasonData(reason)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewMsgRejectMessage: pcommon to reject reason data: %w",
+			err,
+		)
 	}
 	return &MsgRejectMessage{
 		MessageBase: protocol.MessageBase{

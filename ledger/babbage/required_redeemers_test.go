@@ -271,3 +271,53 @@ func TestBabbageUtxoValidateRequiredRedeemersDuplicateCertificates(
 		require.Equal(t, uint32(1), missingErr.Index)
 	})
 }
+
+// Script witness validation must index duplicate certificates as the
+// required-redeemer rule does: the duplicate shares the first one's index.
+func TestBabbageScriptWitnessesDuplicateCertificates(t *testing.T) {
+	t.Parallel()
+
+	v2 := common.PlutusV2Script{0x04, 0x05, 0x06}
+	cert := common.CertificateWrapper{
+		Type: 2,
+		Certificate: &common.StakeDelegationCertificate{
+			StakeCredential: &common.Credential{
+				CredType:   common.CredentialTypeScriptHash,
+				Credential: common.Blake2b224(v2.Hash()),
+			},
+		},
+	}
+	ls := mockledger.NewLedgerStateBuilder().Build()
+	newTx := func(indexes ...uint32) *babbage.BabbageTransaction {
+		redeemers := make([]alonzo.AlonzoRedeemer, 0, len(indexes))
+		for _, index := range indexes {
+			redeemers = append(redeemers, alonzo.AlonzoRedeemer{
+				Tag:     common.RedeemerTagCert,
+				Index:   index,
+				ExUnits: common.ExUnits{Steps: 1, Memory: 1},
+			})
+		}
+		return &babbage.BabbageTransaction{
+			Body: babbage.BabbageTransactionBody{
+				TxCertificates: []common.CertificateWrapper{cert, cert},
+			},
+			WitnessSet: babbage.BabbageTransactionWitnessSet{
+				WsPlutusV2Scripts: []common.PlutusV2Script{v2},
+				WsRedeemers: alonzo.AlonzoRedeemers{
+					Redeemers: redeemers,
+				},
+			},
+			TxIsValid: true,
+		}
+	}
+
+	require.NoError(t, common.ValidateScriptWitnesses(newTx(0), ls))
+
+	var extraErr common.ExtraneousRedeemerError
+	require.ErrorAs(
+		t,
+		common.ValidateExactExtraneousRedeemers(newTx(0, 1), ls),
+		&extraErr,
+	)
+	require.Equal(t, uint32(1), extraErr.RedeemerKey.Index)
+}

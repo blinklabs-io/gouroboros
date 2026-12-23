@@ -150,7 +150,10 @@ func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 	// Determine cert type
 	certType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"CertificateWrapper.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	if certType < 0 {
 		return fmt.Errorf("invalid certificate type: %d", certType)
@@ -200,7 +203,10 @@ func (c *CertificateWrapper) UnmarshalCBOR(data []byte) error {
 	}
 	// Decode cert
 	if _, err := cbor.Decode(data, tmpCert); err != nil {
-		return err
+		return fmt.Errorf(
+			"CertificateWrapper.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	// certType is known within uint range
 	c.Type = uint(certType) // #nosec G115
@@ -257,14 +263,14 @@ func (d *Drep) UnmarshalCBOR(data []byte) error {
 	}
 	var tmpItems []cbor.RawMessage
 	if _, err := cbor.Decode(data, &tmpItems); err != nil {
-		return err
+		return fmt.Errorf("Drep.UnmarshalCBOR: decode CBOR array: %w", err)
 	}
 	if len(tmpItems) == 0 {
 		return errors.New("drep is an empty list")
 	}
 	var drepType int
 	if _, err := cbor.Decode(tmpItems[0], &drepType); err != nil {
-		return err
+		return fmt.Errorf("Drep.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	switch drepType {
 	case DrepTypeAddrKeyHash, DrepTypeScriptHash:
@@ -426,12 +432,18 @@ func (c *StakeRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypeStakeRegistration,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeRegistrationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeRegistrationCertificate StakeRegistrationCertificate
 	var tmp tStakeRegistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeRegistrationCertificate.UnmarshalCBOR: decode tStakeRegistrationCertificate: %w",
+			err,
+		)
 	}
 	*c = StakeRegistrationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -441,7 +453,10 @@ func (c *StakeRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 func (c StakeRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeRegistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_StakeRegistration{
@@ -468,12 +483,18 @@ func (c *StakeDeregistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypeStakeDeregistration,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDeregistrationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeDeregistrationCertificate StakeDeregistrationCertificate
 	var tmp tStakeDeregistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDeregistrationCertificate.UnmarshalCBOR: decode tStakeDeregistrationCertificate: %w",
+			err,
+		)
 	}
 	*c = StakeDeregistrationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -483,7 +504,10 @@ func (c *StakeDeregistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 func (c StakeDeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeDeReg, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeDeregistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 
 	return &utxorpc.Certificate{
@@ -513,12 +537,18 @@ func (c *StakeDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypeStakeDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeDelegationCertificate StakeDelegationCertificate
 	var tmp tStakeDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeDelegationCertificate.UnmarshalCBOR: decode tStakeDelegationCertificate: %w",
+			err,
+		)
 	}
 	if tmp.StakeCredential == nil {
 		return errors.New("stake delegation contains a nil credential")
@@ -531,7 +561,10 @@ func (c *StakeDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 func (c StakeDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 			Certificate: &utxorpc.Certificate_StakeDelegation{
@@ -588,7 +621,10 @@ func (h PoolMetadataHash) MarshalText() ([]byte, error) {
 func (h *PoolMetadataHash) UnmarshalText(text []byte) error {
 	decoded, err := hex.DecodeString(string(text))
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolMetadataHash.UnmarshalText: hex decode string: %w",
+			err,
+		)
 	}
 	*h = PoolMetadataHash(decoded)
 	return nil
@@ -674,10 +710,10 @@ func (k *LeiosKey) UnmarshalCBOR(data []byte) error {
 	type tmpLeiosKey LeiosKey
 	var tmp tmpLeiosKey
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("LeiosKey.UnmarshalCBOR: decode tmpLeiosKey: %w", err)
 	}
 	if err := LeiosKey(tmp).validate(); err != nil {
-		return err
+		return fmt.Errorf("LeiosKey.UnmarshalCBOR: validate: %w", err)
 	}
 	*k = LeiosKey(tmp)
 	return nil
@@ -687,10 +723,10 @@ func (k *LeiosKey) UnmarshalJSON(data []byte) error {
 	type tmpLeiosKey LeiosKey
 	var tmp tmpLeiosKey
 	if err := json.Unmarshal(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("LeiosKey.UnmarshalJSON: decode tmpLeiosKey: %w", err)
 	}
 	if err := LeiosKey(tmp).validate(); err != nil {
-		return err
+		return fmt.Errorf("LeiosKey.UnmarshalJSON: validate: %w", err)
 	}
 	*k = LeiosKey(tmp)
 	return nil
@@ -788,11 +824,17 @@ func (p *PoolMetadata) UnmarshalCBOR(data []byte) error {
 	type poolMetadata PoolMetadata
 	var tmp poolMetadata
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolMetadata.UnmarshalCBOR: decode poolMetadata: %w",
+			err,
+		)
 	}
 	metadata := PoolMetadata(tmp)
 	if err := ValidatePoolMetadata(&metadata); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolMetadata.UnmarshalCBOR: validate pool metadata: %w",
+			err,
+		)
 	}
 	*p = metadata
 	return nil
@@ -800,7 +842,10 @@ func (p *PoolMetadata) UnmarshalCBOR(data []byte) error {
 
 func (p PoolMetadata) MarshalCBOR() ([]byte, error) {
 	if err := ValidatePoolMetadata(&p); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolMetadata.MarshalCBOR: validate pool metadata: %w",
+			err,
+		)
 	}
 	return cbor.Encode([]any{p.Url, p.Hash})
 }
@@ -814,7 +859,7 @@ func (p *PoolMetadata) UnmarshalJSON(data []byte) error {
 		Hash PoolMetadataHash `json:"hash"`
 	}
 	if err := json.Unmarshal(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf("PoolMetadata.UnmarshalJSON: json unmarshal: %w", err)
 	}
 	metadata := PoolMetadata{
 		Url:  tmp.Url,
@@ -839,7 +884,10 @@ func (p *PoolMetadata) Utxorpc() (*utxorpc.PoolMetadata, error) {
 		return nil, nil
 	}
 	if err := ValidatePoolMetadata(p); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolMetadata.Utxorpc: validate pool metadata: %w",
+			err,
+		)
 	}
 	return &utxorpc.PoolMetadata{
 			Url:  p.Url,
@@ -895,7 +943,7 @@ func (p *PoolRelay) UnmarshalJSON(data []byte) error {
 	type flatPoolRelay PoolRelay
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
+		return fmt.Errorf("PoolRelay.UnmarshalJSON: decode CBOR map: %w", err)
 	}
 	if raw, ok := fields["single host address"]; ok {
 		var relay struct {
@@ -904,7 +952,10 @@ func (p *PoolRelay) UnmarshalJSON(data []byte) error {
 			Ipv6 *net.IP `json:"IPv6"`
 		}
 		if err := json.Unmarshal(raw, &relay); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalJSON: json unmarshal: %w",
+				err,
+			)
 		}
 		*p = PoolRelay{
 			Type: PoolRelayTypeSingleHostAddress,
@@ -920,7 +971,10 @@ func (p *PoolRelay) UnmarshalJSON(data []byte) error {
 			Hostname string  `json:"dnsName"`
 		}
 		if err := json.Unmarshal(raw, &relay); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalJSON: json unmarshal: %w",
+				err,
+			)
 		}
 		*p = PoolRelay{
 			Type:     PoolRelayTypeSingleHostName,
@@ -934,7 +988,10 @@ func (p *PoolRelay) UnmarshalJSON(data []byte) error {
 			Hostname string `json:"dnsName"`
 		}
 		if err := json.Unmarshal(raw, &relay); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalJSON: json unmarshal: %w",
+				err,
+			)
 		}
 		*p = PoolRelay{
 			Type:     PoolRelayTypeMultiHostName,
@@ -945,7 +1002,10 @@ func (p *PoolRelay) UnmarshalJSON(data []byte) error {
 
 	var relay flatPoolRelay
 	if err := json.Unmarshal(data, &relay); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRelay.UnmarshalJSON: decode flatPoolRelay: %w",
+			err,
+		)
 	}
 	*p = PoolRelay(relay)
 	return p.validateCBORBounds()
@@ -1057,7 +1117,7 @@ func decodePoolRelayHostname(raw cbor.RawMessage) (string, error) {
 	}
 	var hostname string
 	if _, err := cbor.Decode(raw, &hostname); err != nil {
-		return "", err
+		return "", fmt.Errorf("decodePoolRelayHostname: cbor decode: %w", err)
 	}
 	return hostname, nil
 }
@@ -1065,7 +1125,10 @@ func decodePoolRelayHostname(raw cbor.RawMessage) (string, error) {
 func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 	tmpId, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRelay.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	p.Type = tmpId
 	if tmpId == PoolRelayTypeSingleHostAddress ||
@@ -1077,11 +1140,17 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 			expected = 3
 		}
 		if err := ValidateCBORArrayLength(data, expected, "pool relay"); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: validate cbor array length: %w",
+				err,
+			)
 		}
 		var elements []cbor.RawMessage
 		if _, err := cbor.Decode(data, &elements); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: decode CBOR array: %w",
+				err,
+			)
 		}
 		if len(elements) > 1 && isCBORSimple(elements[1], 0xf7) {
 			return errors.New("pool relay port cannot be CBOR undefined")
@@ -1097,19 +1166,28 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 			Ipv6 cbor.RawMessage
 		}
 		if _, err := cbor.Decode(data, &tmpData); err != nil {
-			return err
+			return fmt.Errorf("PoolRelay.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		p.Port = tmpData.Port
 		p.Ipv4, err = decodeOptionalRelayAddress(tmpData.Ipv4, "IPv4 address")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: decode optional relay address: %w",
+				err,
+			)
 		}
 		p.Ipv6, err = decodeOptionalRelayAddress(tmpData.Ipv6, "IPv6 address")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: decode optional relay address: %w",
+				err,
+			)
 		}
 		if err := p.validateDecodedAddressWidths(); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: validate decoded address widths: %w",
+				err,
+			)
 		}
 		if p.Ipv6 != nil {
 			standard := PoolRelayIpv6WireOrder(*p.Ipv6)
@@ -1123,7 +1201,7 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 			Hostname cbor.RawMessage
 		}
 		if _, err := cbor.Decode(data, &tmpData); err != nil {
-			return err
+			return fmt.Errorf("PoolRelay.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		if len(tmpData.Hostname) == 0 || tmpData.Hostname[0] == 0xf6 ||
 			tmpData.Hostname[0] == 0xf7 {
@@ -1131,7 +1209,10 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 		}
 		hostname, err := decodePoolRelayHostname(tmpData.Hostname)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: decode pool relay hostname: %w",
+				err,
+			)
 		}
 		p.Port = tmpData.Port
 		p.Hostname = &hostname
@@ -1142,7 +1223,7 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 			Hostname cbor.RawMessage
 		}
 		if _, err := cbor.Decode(data, &tmpData); err != nil {
-			return err
+			return fmt.Errorf("PoolRelay.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		if len(tmpData.Hostname) == 0 || tmpData.Hostname[0] == 0xf6 ||
 			tmpData.Hostname[0] == 0xf7 {
@@ -1150,7 +1231,10 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 		}
 		hostname, err := decodePoolRelayHostname(tmpData.Hostname)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRelay.UnmarshalCBOR: decode pool relay hostname: %w",
+				err,
+			)
 		}
 		p.Hostname = &hostname
 	default:
@@ -1161,7 +1245,10 @@ func (p *PoolRelay) UnmarshalCBOR(data []byte) error {
 
 func (p PoolRelay) MarshalCBOR() ([]byte, error) {
 	if err := p.validateCBORBounds(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolRelay.MarshalCBOR: validate cbor bounds: %w",
+			err,
+		)
 	}
 	switch p.Type {
 	case PoolRelayTypeSingleHostAddress:
@@ -1379,7 +1466,10 @@ func ValidatePoolMargin(margin GenesisRat) error {
 
 func validatePoolMarginComponents(numerator, denominator *big.Int) error {
 	if err := validatePoolMarginInterval(numerator, denominator); err != nil {
-		return err
+		return fmt.Errorf(
+			"validatePoolMarginComponents: validate pool margin interval: %w",
+			err,
+		)
 	}
 	if !numerator.IsUint64() {
 		return fmt.Errorf(
@@ -1550,38 +1640,59 @@ func ParsePoolMarginJSON(data []byte) (GenesisRat, error) {
 			Denominator json.RawMessage `json:"denominator"`
 		}
 		if err := json.Unmarshal(data, &components); err != nil {
-			return margin, err
+			return margin, fmt.Errorf(
+				"ParsePoolMarginJSON: json unmarshal: %w",
+				err,
+			)
 		}
 		numerator, err := parsePoolMarginJSONInteger(
 			components.Numerator,
 			"numerator",
 		)
 		if err != nil {
-			return margin, err
+			return margin, fmt.Errorf(
+				"ParsePoolMarginJSON: parse pool margin json integer: %w",
+				err,
+			)
 		}
 		denominator, err := parsePoolMarginJSONInteger(
 			components.Denominator,
 			"denominator",
 		)
 		if err != nil {
-			return margin, err
+			return margin, fmt.Errorf(
+				"ParsePoolMarginJSON: parse pool margin json integer: %w",
+				err,
+			)
 		}
 		// Preserve the encoded-component sign rules while applying the Word64
 		// bound to the normalized rational, as cardano-ledger does.
 		if err := validatePoolMarginInterval(numerator, denominator); err != nil {
-			return margin, err
+			return margin, fmt.Errorf(
+				"ParsePoolMarginJSON: validate pool margin interval: %w",
+				err,
+			)
 		}
 		margin.Rat = new(big.Rat).SetFrac(numerator, denominator)
 		if err := ValidatePoolMargin(margin); err != nil {
-			return margin, err
+			return margin, fmt.Errorf(
+				"ParsePoolMarginJSON: validate pool margin: %w",
+				err,
+			)
 		}
 		return margin, nil
 	}
 	if err := margin.UnmarshalJSON(data); err != nil {
-		return margin, err
+		return margin, fmt.Errorf(
+			"ParsePoolMarginJSON: decode GenesisRat: %w",
+			err,
+		)
 	}
 	if err := ValidatePoolMargin(margin); err != nil {
-		return margin, err
+		return margin, fmt.Errorf(
+			"ParsePoolMarginJSON: validate pool margin: %w",
+			err,
+		)
 	}
 	return margin, nil
 }
@@ -1693,7 +1804,10 @@ func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 	if p.LeiosKey == nil && tmp.BlsKey != nil {
 		leiosKey, err := tmp.BlsKey.leiosKey()
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalJSON: leios key: %w",
+				err,
+			)
 		}
 		p.LeiosKey = leiosKey
 	}
@@ -1715,7 +1829,10 @@ func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 			tmp.RewardAccount,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalJSON: decode pool reward account json: %w",
+				err,
+			)
 		}
 		p.RewardAccount = AddrKeyHash(credential.Credential)
 		if networkKnown {
@@ -1723,7 +1840,10 @@ func (p *PoolRegistrationCertificate) UnmarshalJSON(data []byte) error {
 				credential,
 				networkId,
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"PoolRegistrationCertificate.UnmarshalJSON: set reward account credential: %w",
+					err,
+				)
 			}
 		}
 	}
@@ -1870,7 +1990,10 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypePoolRegistration,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRegistrationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type legacyPoolRegistrationCertificate struct {
 		cbor.StructAsArray
@@ -1907,7 +2030,10 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRegistrationCertificate.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	ownersIndex := 7
 	if len(fields) == 11 {
@@ -1930,10 +2056,16 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 	}
 	if len(fields) > pledgeIndex+1 {
 		if err := requireUnsignedCBOR(fields[pledgeIndex], "pool pledge"); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalCBOR: require unsigned cbor: %w",
+				err,
+			)
 		}
 		if err := requireUnsignedCBOR(fields[pledgeIndex+1], "pool cost"); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalCBOR: require unsigned cbor: %w",
+				err,
+			)
 		}
 	}
 	switch len(fields) {
@@ -1943,7 +2075,10 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		}
 		var tmp legacyPoolRegistrationCertificate
 		if _, err := cbor.Decode(cborData, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalCBOR: decode legacyPoolRegistrationCertificate: %w",
+				err,
+			)
 		}
 		c.CertType = tmp.CertType
 		c.Operator = tmp.Operator
@@ -1968,7 +2103,10 @@ func (c *PoolRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 		}
 		var tmp leiosPoolRegistrationCertificate
 		if _, err := cbor.Decode(cborData, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"PoolRegistrationCertificate.UnmarshalCBOR: decode leiosPoolRegistrationCertificate: %w",
+				err,
+			)
 		}
 		c.CertType = tmp.CertType
 		c.Operator = tmp.Operator
@@ -2052,7 +2190,10 @@ func (c *PoolRegistrationCertificate) marshalCBOR(
 	}
 	rewardAccount, err := c.rewardAccountBytes()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolRegistrationCertificate.marshalCBOR: reward account bytes: %w",
+			err,
+		)
 	}
 	poolOwners := append([]AddrKeyHash(nil), c.PoolOwners...)
 	sort.Slice(poolOwners, func(i, j int) bool {
@@ -2125,11 +2266,17 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	margin, err := poolMarginUtxorpc(c.Margin)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolRegistrationCertificate.Utxorpc: pool margin utxorpc: %w",
+			err,
+		)
 	}
 	rewardAccount, err := c.rewardAccountBytes()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolRegistrationCertificate.Utxorpc: reward account bytes: %w",
+			err,
+		)
 	}
 	tmpPoolOwners := make([][]byte, len(c.PoolOwners))
 	for i, owner := range c.PoolOwners {
@@ -2199,12 +2346,18 @@ func (c *PoolRetirementCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypePoolRetirement,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRetirementCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tPoolRetirementCertificate PoolRetirementCertificate
 	var tmp tPoolRetirementCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolRetirementCertificate.UnmarshalCBOR: decode tPoolRetirementCertificate: %w",
+			err,
+		)
 	}
 	*c = PoolRetirementCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2242,12 +2395,18 @@ func (c *GenesisKeyDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 		cborData,
 		CertificateTypeGenesisKeyDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"GenesisKeyDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tGenesisKeyDelegationCertificate GenesisKeyDelegationCertificate
 	var tmp tGenesisKeyDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"GenesisKeyDelegationCertificate.UnmarshalCBOR: decode tGenesisKeyDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = GenesisKeyDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2321,7 +2480,10 @@ func (r MoveInstantaneousRewardsCertificateReward) MarshalCBOR() ([]byte, error)
 		)
 	}
 	if err := validateCredentialMapKeys(r.Rewards, "instantaneous rewards"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"MoveInstantaneousRewardsCertificateReward.MarshalCBOR: validate credential map keys: %w",
+			err,
+		)
 	}
 	for credential, delta := range r.Rewards {
 		if credential.CredType > CredentialTypeScriptHash {
@@ -2347,7 +2509,10 @@ func (r *MoveInstantaneousRewardsCertificateReward) UnmarshalCBOR(
 		)
 	}
 	if _, err := cbor.Decode(data, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"MoveInstantaneousRewardsCertificateReward.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return errors.New(
@@ -2400,7 +2565,10 @@ func (r *MoveInstantaneousRewardsCertificateReward) UnmarshalCBOR(
 			tmpMapData.Rewards,
 			"instantaneous rewards",
 		); err != nil {
-			return err
+			return fmt.Errorf(
+				"MoveInstantaneousRewardsCertificateReward.UnmarshalCBOR: validate credential map keys: %w",
+				err,
+			)
 		}
 		if tmpMapData.Source > 1 {
 			return fmt.Errorf("invalid MIR source pot: %d", tmpMapData.Source)
@@ -2447,12 +2615,18 @@ func (c *MoveInstantaneousRewardsCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeMoveInstantaneousRewards,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"MoveInstantaneousRewardsCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tMoveInstantaneousRewardsCertificate MoveInstantaneousRewardsCertificate
 	var tmp tMoveInstantaneousRewardsCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MoveInstantaneousRewardsCertificate.UnmarshalCBOR: decode tMoveInstantaneousRewardsCertificate: %w",
+			err,
+		)
 	}
 	*c = MoveInstantaneousRewardsCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2462,13 +2636,19 @@ func (c *MoveInstantaneousRewardsCertificate) UnmarshalCBOR(
 func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	from, err := mirSourceToUtxorpc(c.Reward.Source)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"MoveInstantaneousRewardsCertificate.Utxorpc: mir source to utxorpc: %w",
+			err,
+		)
 	}
 	tmpMirTargets := []*utxorpc.MirTarget{}
 	for stakeCred, deltaCoin := range c.Reward.Rewards {
 		stakeCr, err := stakeCred.Utxorpc()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"MoveInstantaneousRewardsCertificate.Utxorpc: stake credential: %w",
+				err,
+			)
 		}
 		tmpMirTargets = append(
 			tmpMirTargets,
@@ -2537,12 +2717,18 @@ func (c *RegistrationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeRegistration,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"RegistrationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tRegistrationCertificate RegistrationCertificate
 	var tmp tRegistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"RegistrationCertificate.UnmarshalCBOR: decode tRegistrationCertificate: %w",
+			err,
+		)
 	}
 	*c = RegistrationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2552,7 +2738,10 @@ func (c *RegistrationCertificate) UnmarshalCBOR(
 func (c RegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"RegistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_RegCert{
@@ -2590,12 +2779,18 @@ func (c *DeregistrationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeDeregistration,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tDeregistrationCertificate DeregistrationCertificate
 	var tmp tDeregistrationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationCertificate.UnmarshalCBOR: decode tDeregistrationCertificate: %w",
+			err,
+		)
 	}
 	*c = DeregistrationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2605,7 +2800,10 @@ func (c *DeregistrationCertificate) UnmarshalCBOR(
 func (c DeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DeregistrationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UnregCert{
@@ -2643,12 +2841,18 @@ func (c *VoteDelegationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeVoteDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VoteDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tVoteDelegationCertificate VoteDelegationCertificate
 	var tmp tVoteDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"VoteDelegationCertificate.UnmarshalCBOR: decode tVoteDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = VoteDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2662,7 +2866,10 @@ func (c VoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"VoteDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_VoteDelegCert{
@@ -2696,12 +2903,18 @@ func (c *StakeVoteDelegationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeStakeVoteDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeVoteDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeVoteDelegationCertificate StakeVoteDelegationCertificate
 	var tmp tStakeVoteDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeVoteDelegationCertificate.UnmarshalCBOR: decode tStakeVoteDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = StakeVoteDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2716,7 +2929,10 @@ func (c StakeVoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 	}
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeVoteDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_StakeVoteDelegCert{
@@ -2751,12 +2967,18 @@ func (c *StakeRegistrationDelegationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeStakeRegistrationDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeRegistrationDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeRegistrationDelegationCertificate StakeRegistrationDelegationCertificate
 	var tmp tStakeRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeRegistrationDelegationCertificate.UnmarshalCBOR: decode tStakeRegistrationDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = StakeRegistrationDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2766,7 +2988,10 @@ func (c *StakeRegistrationDelegationCertificate) UnmarshalCBOR(
 func (c StakeRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_StakeRegDelegCert{
@@ -2806,12 +3031,18 @@ func (c *VoteRegistrationDelegationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeVoteRegistrationDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"VoteRegistrationDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tVoteRegistrationDelegationCertificate VoteRegistrationDelegationCertificate
 	var tmp tVoteRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"VoteRegistrationDelegationCertificate.UnmarshalCBOR: decode tVoteRegistrationDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = VoteRegistrationDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2826,7 +3057,10 @@ func (c VoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, 
 	}
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"VoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_VoteRegDelegCert{
@@ -2867,12 +3101,18 @@ func (c *StakeVoteRegistrationDelegationCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeStakeVoteRegistrationDelegation,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeVoteRegistrationDelegationCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tStakeVoteRegistrationDelegationCertificate StakeVoteRegistrationDelegationCertificate
 	var tmp tStakeVoteRegistrationDelegationCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"StakeVoteRegistrationDelegationCertificate.UnmarshalCBOR: decode tStakeVoteRegistrationDelegationCertificate: %w",
+			err,
+		)
 	}
 	*c = StakeVoteRegistrationDelegationCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2888,7 +3128,10 @@ func (c StakeVoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certific
 
 	stakeCred, err := c.StakeCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"StakeVoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_StakeVoteRegDelegCert{
@@ -2928,12 +3171,18 @@ func (c *AuthCommitteeHotCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeAuthCommitteeHot,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"AuthCommitteeHotCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tAuthCommitteeHotCertificate AuthCommitteeHotCertificate
 	var tmp tAuthCommitteeHotCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"AuthCommitteeHotCertificate.UnmarshalCBOR: decode tAuthCommitteeHotCertificate: %w",
+			err,
+		)
 	}
 	*c = AuthCommitteeHotCertificate(tmp)
 	c.SetCbor(cborData)
@@ -2943,11 +3192,17 @@ func (c *AuthCommitteeHotCertificate) UnmarshalCBOR(
 func (c AuthCommitteeHotCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	coldCred, err := c.ColdCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"AuthCommitteeHotCertificate.Utxorpc: cold credential: %w",
+			err,
+		)
 	}
 	hotCred, err := c.HotCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"AuthCommitteeHotCertificate.Utxorpc: hot credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_AuthCommitteeHotCert{
@@ -2980,12 +3235,18 @@ func (c *ResignCommitteeColdCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeResignCommitteeCold,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ResignCommitteeColdCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tResignCommitteeColdCertificate ResignCommitteeColdCertificate
 	var tmp tResignCommitteeColdCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"ResignCommitteeColdCertificate.UnmarshalCBOR: decode tResignCommitteeColdCertificate: %w",
+			err,
+		)
 	}
 	*c = ResignCommitteeColdCertificate(tmp)
 	c.SetCbor(cborData)
@@ -3002,7 +3263,10 @@ func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 	}
 	coldCred, err := c.ColdCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ResignCommitteeColdCertificate.Utxorpc: cold credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_ResignCommitteeColdCert{
@@ -3036,12 +3300,18 @@ func (c *RegistrationDrepCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeRegistrationDrep,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"RegistrationDrepCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tRegistrationDrepCertificate RegistrationDrepCertificate
 	var tmp tRegistrationDrepCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"RegistrationDrepCertificate.UnmarshalCBOR: decode tRegistrationDrepCertificate: %w",
+			err,
+		)
 	}
 	*c = RegistrationDrepCertificate(tmp)
 	c.SetCbor(cborData)
@@ -3059,7 +3329,10 @@ func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"RegistrationDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_RegDrepCert{
@@ -3099,11 +3372,17 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 		3,
 		"DRep deregistration certificate",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationDrepCertificate.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.DecodeExact(cborData, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationDrepCertificate.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return errors.New("invalid DRep deregistration certificate array")
@@ -3117,12 +3396,18 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeDeregistrationDrep,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationDrepCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tDeregistrationDrepCertificate DeregistrationDrepCertificate
 	var tmp tDeregistrationDrepCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"DeregistrationDrepCertificate.UnmarshalCBOR: decode tDeregistrationDrepCertificate: %w",
+			err,
+		)
 	}
 	*c = DeregistrationDrepCertificate(tmp)
 	c.SetCbor(cborData)
@@ -3132,7 +3417,10 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 func (c DeregistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"DeregistrationDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UnregDrepCert{
@@ -3171,11 +3459,17 @@ func (c *UpdateDrepCertificate) UnmarshalCBOR(
 		3,
 		"DRep update certificate",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"UpdateDrepCertificate.UnmarshalCBOR: validate cbor array length: %w",
+			err,
+		)
 	}
 	var fields []cbor.RawMessage
 	if _, err := cbor.DecodeExact(cborData, &fields); err != nil {
-		return err
+		return fmt.Errorf(
+			"UpdateDrepCertificate.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(fields) != 3 {
 		return errors.New("invalid DRep update certificate array")
@@ -3187,12 +3481,18 @@ func (c *UpdateDrepCertificate) UnmarshalCBOR(
 		cborData,
 		CertificateTypeUpdateDrep,
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"UpdateDrepCertificate.UnmarshalCBOR: validate certificate simple values: %w",
+			err,
+		)
 	}
 	type tUpdateDrepCertificate UpdateDrepCertificate
 	var tmp tUpdateDrepCertificate
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"UpdateDrepCertificate.UnmarshalCBOR: decode tUpdateDrepCertificate: %w",
+			err,
+		)
 	}
 	*c = UpdateDrepCertificate(tmp)
 	c.SetCbor(cborData)
@@ -3209,7 +3509,10 @@ func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	drepCred, err := c.DrepCredential.Utxorpc()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"UpdateDrepCertificate.Utxorpc: drep credential: %w",
+			err,
+		)
 	}
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_UpdateDrepCert{

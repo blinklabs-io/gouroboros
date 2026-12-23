@@ -29,10 +29,15 @@ import (
 // with entries that decode.
 type growingArray[T any] []T
 
+func isNullOrUndefined(data []byte) bool {
+	d := cbor.SkipTags(data)
+	return len(d) == 1 && (d[0] == 0xf6 || d[0] == 0xf7)
+}
+
 func (a *growingArray[T]) UnmarshalCBOR(data []byte) error {
 	// A null or undefined, tagged or not, decodes to a nil slice, as it does
 	// for a plain []T.
-	if d := cbor.SkipTags(data); len(d) == 1 && (d[0] == 0xf6 || d[0] == 0xf7) {
+	if isNullOrUndefined(data) {
 		*a = nil
 		return nil
 	}
@@ -42,6 +47,11 @@ func (a *growingArray[T]) UnmarshalCBOR(data []byte) error {
 		math.MaxInt,
 		"array",
 		func(idx int, raw []byte) error {
+			// A null entry is not a value of T. Decoding it would append a
+			// zero-valued T for every one-byte entry.
+			if isNullOrUndefined(raw) {
+				return fmt.Errorf("array item %d is null or undefined", idx)
+			}
 			var item T
 			if _, err := cbor.Decode(raw, &item); err != nil {
 				return fmt.Errorf("decode array item %d: %w", idx, err)
@@ -51,7 +61,10 @@ func (a *growingArray[T]) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"growingArray.UnmarshalCBOR: cborpreflight visit array: %w",
+			err,
+		)
 	}
 	*a = items
 	return nil

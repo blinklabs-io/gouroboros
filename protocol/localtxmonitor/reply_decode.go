@@ -16,6 +16,7 @@ package localtxmonitor
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 )
@@ -68,7 +69,7 @@ func (c *replyCursor) skipTags() error {
 			return errors.New("transaction reply tag nesting limit")
 		}
 		if _, _, err := c.header(0xc0); err != nil {
-			return err
+			return fmt.Errorf("replyCursor.skipTags: header: %w", err)
 		}
 	}
 	return nil
@@ -77,7 +78,7 @@ func (c *replyCursor) skipTags() error {
 func (c *replyCursor) bytes() error {
 	length, indefinite, err := c.header(0x40)
 	if err != nil {
-		return err
+		return fmt.Errorf("replyCursor.bytes: header: %w", err)
 	}
 	if !indefinite {
 		// #nosec G115 -- pos is within data, so the remainder is non-negative.
@@ -98,7 +99,7 @@ func (c *replyCursor) bytes() error {
 		}
 		length, chunkIndefinite, err := c.header(0x40)
 		if err != nil {
-			return err
+			return fmt.Errorf("replyCursor.bytes: header: %w", err)
 		}
 		if chunkIndefinite {
 			return errors.New("indefinite transaction reply chunk")
@@ -115,18 +116,18 @@ func (c *replyCursor) bytes() error {
 func validateReplyNextTx(data []byte) error {
 	c := replyCursor{data: data}
 	if err := c.skipTags(); err != nil {
-		return err
+		return fmt.Errorf("validateReplyNextTx: skip tags: %w", err)
 	}
 	count, indefinite, err := c.header(0x80)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateReplyNextTx: header: %w", err)
 	}
 	if !indefinite && count != 1 && count != 2 {
 		return errors.New("transaction reply must have one or two fields")
 	}
 	kind, _, err := c.header(0)
 	if err != nil {
-		return err
+		return fmt.Errorf("validateReplyNextTx: header: %w", err)
 	}
 	if kind > 255 {
 		return errors.New("message type integer overflow")
@@ -136,34 +137,34 @@ func validateReplyNextTx(data []byte) error {
 	if !absent {
 		count, wrapperIndefinite, err := c.header(0x80)
 		if err != nil {
-			return err
+			return fmt.Errorf("validateReplyNextTx: header: %w", err)
 		}
 		if !wrapperIndefinite && count != 2 {
 			return errors.New("transaction wrapper must have two fields")
 		}
 		era, _, err := c.header(0)
 		if err != nil {
-			return err
+			return fmt.Errorf("validateReplyNextTx: header: %w", err)
 		}
 		if era > 255 {
 			return errors.New("era id integer overflow")
 		}
 		tag, _, err := c.header(0xc0)
 		if err != nil {
-			return err
+			return fmt.Errorf("validateReplyNextTx: header: %w", err)
 		}
 		if tag != 24 {
 			return errors.New("transaction bytes must use tag 24")
 		}
 		if err := c.bytes(); err != nil {
-			return err
+			return fmt.Errorf("validateReplyNextTx: bytes: %w", err)
 		}
 		if err := c.end(wrapperIndefinite); err != nil {
-			return err
+			return fmt.Errorf("validateReplyNextTx: end: %w", err)
 		}
 	}
 	if err := c.end(indefinite); err != nil {
-		return err
+		return fmt.Errorf("validateReplyNextTx: end: %w", err)
 	}
 	if c.pos != len(data) {
 		return errors.New("trailing transaction reply data")

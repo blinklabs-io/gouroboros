@@ -2601,13 +2601,6 @@ func conwayValidateValueConserved(
 	}
 	consumedValue.Add(consumedValue, certificateRefunds)
 	seenPoolRegistrations := make(map[common.PoolKeyHash]struct{})
-	// Add minted/burned ADA
-	if tx.AssetMint() != nil {
-		mintedAda := tx.AssetMint().Asset(common.Blake2b224{}, []byte{})
-		if mintedAda != nil {
-			consumedValue.Add(consumedValue, mintedAda)
-		}
-	}
 	// Calculate produced value
 	// produced = value from output(s) + fee + deposits
 	producedValue := new(big.Int)
@@ -2698,9 +2691,6 @@ func conwayValidateValueConserved(
 			assetName []byte,
 			amount common.MultiAssetTypeMint,
 		) bool {
-			if policy == (common.Blake2b224{}) && len(assetName) == 0 {
-				return true
-			}
 			if amount == nil {
 				return true
 			}

@@ -113,7 +113,10 @@ func acknowledgeMessageIDs(
 	limit int,
 ) ([][]byte, error) {
 	if err := validateMessageIDRequest(outstanding, request, limit); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"acknowledgeMessageIDs: validate message id request: %w",
+			err,
+		)
 	}
 	if !request.blocking {
 		return nil, invalidMessageSubmissionMessage(
@@ -135,7 +138,10 @@ func reconcileMessageIDs(
 	limit int,
 ) ([][]byte, error) {
 	if err := validateMessageIDRequest(outstanding, request, limit); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"reconcileMessageIDs: validate message id request: %w",
+			err,
+		)
 	}
 	if len(reply) > request.requested {
 		return nil, fmt.Errorf(
@@ -162,7 +168,10 @@ func reconcileMessageIDs(
 	}
 	for _, item := range reply {
 		if err := validateMessageID(item.MessageID); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"reconcileMessageIDs: validate message id: %w",
+				err,
+			)
 		}
 		key := string(item.MessageID)
 		if _, ok := seen[key]; ok {
@@ -202,7 +211,10 @@ func requestedMessagesAreOutstanding(
 	ids := make(map[string]struct{}, len(requested))
 	for _, id := range requested {
 		if err := validateMessageID(id); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"requestedMessagesAreOutstanding: validate message id: %w",
+				err,
+			)
 		}
 		key := string(id)
 		if _, ok := ids[key]; ok {
@@ -286,7 +298,10 @@ func validateMessageReply(
 	for _, message := range messages {
 		id := message.ID()
 		if err := validateMessageID(id); err != nil {
-			return err
+			return fmt.Errorf(
+				"validateMessageReply: validate message id: %w",
+				err,
+			)
 		}
 		key := string(id)
 		if _, ok := request.ids[key]; !ok {

@@ -62,7 +62,10 @@ func validateMessageSubmissionCollection(
 			)
 		},
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateMessageSubmissionCollection: cborpreflight validate second field array: %w",
+			err,
+		)
 	}
 	return cborpreflight.ValidateItemDepth(
 		data,

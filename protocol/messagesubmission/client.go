@@ -191,7 +191,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		c.stopErr = stopping.SendDone(ctx, c.Protocol, msg)
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return c.stopErr
 }
@@ -206,7 +206,7 @@ func (c *Client) Init() error {
 	}
 	msg := NewMsgInit()
 	if err := c.SendMessage(msg); err != nil {
-		return err
+		return fmt.Errorf("Client.Init: send message: %w", err)
 	}
 	return nil
 }
@@ -228,7 +228,10 @@ func (c *Client) ReplyMessageIds(messages []pcommon.MessageIDAndSize) error {
 	)
 	if err != nil {
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.ReplyMessageIds: reconcile message ids: %w",
+			err,
+		)
 	}
 	generation := c.requestGeneration
 	previousRequested := c.requestedIDs
@@ -252,7 +255,7 @@ func (c *Client) ReplyMessageIds(messages []pcommon.MessageIDAndSize) error {
 			c.pendingIDRequest = request
 		}
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf("Client.ReplyMessageIds: send message: %w", err)
 	}
 	if c.testReplyEnqueued != nil {
 		c.testReplyEnqueued()
@@ -284,7 +287,10 @@ func (c *Client) ReplyNoMessageIds() error {
 	)
 	if err != nil {
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.ReplyNoMessageIds: acknowledge message ids: %w",
+			err,
+		)
 	}
 	previous := c.pendingMessageIDs
 	generation := c.requestGeneration
@@ -306,7 +312,7 @@ func (c *Client) ReplyNoMessageIds() error {
 			c.pendingIDRequest = request
 		}
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf("Client.ReplyNoMessageIds: send message: %w", err)
 	}
 	return nil
 }
@@ -321,7 +327,10 @@ func (c *Client) ReplyMessages(messages []pcommon.DmqMessage) error {
 	}
 	if err := validateMessageReply(request, messages); err != nil {
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.ReplyMessages: validate message reply: %w",
+			err,
+		)
 	}
 	generation := c.requestGeneration
 	c.pendingMsgRequest = nil
@@ -339,7 +348,7 @@ func (c *Client) ReplyMessages(messages []pcommon.DmqMessage) error {
 			c.pendingMsgRequest = request
 		}
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf("Client.ReplyMessages: send message: %w", err)
 	}
 	if c.testReplyEnqueued != nil {
 		c.testReplyEnqueued()
@@ -421,7 +430,10 @@ func (c *Client) handleRequestMessageIds(msg protocol.Message) error {
 		c.config.MaxUnacknowledgedMessageIDs,
 	); err != nil {
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestMessageIds: validate message id request: %w",
+			err,
+		)
 	}
 	c.pendingIDRequest = request
 	c.requestGeneration++
@@ -474,7 +486,10 @@ func (c *Client) handleRequestMessages(msg protocol.Message) error {
 	)
 	if err != nil {
 		c.lock.Unlock()
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestMessages: requested messages are outstanding: %w",
+			err,
+		)
 	}
 	c.requestedIDs = withRequestedIDs(c.requestedIDs, request)
 	c.pendingMsgRequest = request

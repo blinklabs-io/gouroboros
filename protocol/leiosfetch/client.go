@@ -249,7 +249,7 @@ func (s *requestSlot) deliverRange(
 	terminal bool,
 ) (bool, error) {
 	if err := s.validate(msg); err != nil {
-		return false, err
+		return false, fmt.Errorf("requestSlot.deliverRange: validate: %w", err)
 	}
 	s.mu.Lock()
 	w := s.waiter
@@ -322,7 +322,10 @@ func (s *requestSlot) decodeRangeResponse(
 		remainingBytes,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"requestSlot.decodeRangeResponse: decode block and txs in range: %w",
+			err,
+		)
 	}
 	s.rangeReplies++
 	s.rangeBytes += len(data)
@@ -407,7 +410,7 @@ func (s *requestSlot) validate(msg protocol.Message) error {
 	}
 	rangeBlock, err := validateResponse(request, msg)
 	if err != nil {
-		return err
+		return fmt.Errorf("requestSlot.validate: validate response: %w", err)
 	}
 	if rangeBlock == nil {
 		return nil
@@ -441,7 +444,7 @@ func (s *requestSlot) deliver(
 	terminal bool,
 ) (bool, error) {
 	if err := s.validate(msg); err != nil {
-		return false, err
+		return false, fmt.Errorf("requestSlot.deliver: validate: %w", err)
 	}
 	s.mu.Lock()
 	w := s.waiter
@@ -565,7 +568,10 @@ func (c *Client) messageFromCbor(
 		c.blockRequestSlot.mu.Unlock()
 		msg := &MsgBlockTxs{}
 		if err := msg.unmarshalCBORWithLimit(data, maxCount); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.messageFromCbor: decode MsgBlockTxs: %w",
+				err,
+			)
 		}
 		if len(msg.TxsRaw) != maxCount {
 			return nil, fmt.Errorf(
@@ -598,7 +604,10 @@ func (c *Client) messageFromCbor(
 			maxCount,
 			MaxVotesMessageBytes,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"Client.messageFromCbor: decode MsgVotes: %w",
+				err,
+			)
 		}
 		return msg, nil
 	}
@@ -641,7 +650,7 @@ func (c *Client) Stop(ctx context.Context) error {
 		err = stopping.SendDone(ctx, c.Protocol, msg)
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.Stop: stop protocol: %w", err)
 	}
 	return err
 }
@@ -742,11 +751,14 @@ func (c *Client) BlockRequest(
 	msg := NewMsgBlockRequest(point)
 	w, err := c.acquireSlot(ctx, &c.blockRequestSlot, StateBlock, msg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.BlockRequest: acquire slot: %w", err)
 	}
 	if err := c.SendMessageContext(ctx, msg); err != nil {
 		c.blockRequestSlot.release(w)
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.BlockRequest: send message context: %w",
+			err,
+		)
 	}
 	select {
 	case resp := <-w:
@@ -794,7 +806,7 @@ func (c *Client) BlockTxsRequest(
 	msg := NewMsgBlockTxsRequest(point, bitmaps)
 	w, err := c.acquireSlot(ctx, &c.blockRequestSlot, StateBlockTxs, msg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.BlockTxsRequest: acquire slot: %w", err)
 	}
 	maxTxs := bitmapTxCount(bitmaps)
 	c.blockRequestSlot.mu.Lock()
@@ -802,7 +814,10 @@ func (c *Client) BlockTxsRequest(
 	c.blockRequestSlot.mu.Unlock()
 	if err := c.SendMessageContext(ctx, msg); err != nil {
 		c.blockRequestSlot.release(w)
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.BlockTxsRequest: send message context: %w",
+			err,
+		)
 	}
 	select {
 	case resp := <-w:
@@ -848,14 +863,17 @@ func (c *Client) VotesRequest(
 	msg := NewMsgVotesRequest(voteIds)
 	w, err := c.acquireSlot(ctx, &c.blockRequestSlot, StateVotes, msg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Client.VotesRequest: acquire slot: %w", err)
 	}
 	c.blockRequestSlot.mu.Lock()
 	c.blockRequestSlot.maxVotes = len(voteIds)
 	c.blockRequestSlot.mu.Unlock()
 	if err := c.SendMessageContext(ctx, msg); err != nil {
 		c.blockRequestSlot.release(w)
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.VotesRequest: send message context: %w",
+			err,
+		)
 	}
 	select {
 	case resp, ok := <-w:
@@ -886,11 +904,17 @@ func (c *Client) BlockRangeRequest(
 	msg := NewMsgBlockRangeRequest(start, end)
 	w, err := c.acquireBlockRangeSlot(ctx, msg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.BlockRangeRequest: acquire block range slot: %w",
+			err,
+		)
 	}
 	if err := c.SendMessageContext(ctx, msg); err != nil {
 		c.blockRequestSlot.release(w)
-		return nil, err
+		return nil, fmt.Errorf(
+			"Client.BlockRangeRequest: send message context: %w",
+			err,
+		)
 	}
 	ret := make([]protocol.Message, 0, 20)
 	for {
@@ -960,7 +984,7 @@ func (c *Client) logDroppedResponse(msg protocol.Message) {
 func (c *Client) deliverResponse(msg protocol.Message) error {
 	delivered, err := c.blockRequestSlot.deliver(msg, true)
 	if err != nil {
-		return err
+		return fmt.Errorf("Client.deliverResponse: deliver: %w", err)
 	}
 	if !delivered {
 		c.logDroppedResponse(msg)
@@ -974,7 +998,7 @@ func (c *Client) deliverRangeResponse(
 ) error {
 	delivered, err := c.blockRequestSlot.deliverRange(msg, terminal)
 	if err != nil {
-		return err
+		return fmt.Errorf("Client.deliverRangeResponse: deliver range: %w", err)
 	}
 	if !delivered {
 		c.logDroppedResponse(msg)
