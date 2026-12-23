@@ -496,11 +496,16 @@ func ScriptPurposes(
 			return bytes.Compare(a.Bytes(), b.Bytes())
 		})
 		for idx, policy := range policies {
-			add(
-				lcommon.RedeemerTagMint,
-				uint32(idx), // #nosec G115 -- policy count is bounded
-				ScriptPurposeMinting{PolicyId: policy},
-			)
+			// The all-zero hash is a sentinel for "no script credential" in the
+			// other purposes, but a mint policy is always a script hash, so
+			// it is never dropped here.
+			ret = append(ret, NeededScriptPurpose{
+				Key: lcommon.RedeemerKey{
+					Tag:   lcommon.RedeemerTagMint,
+					Index: uint32(idx), // #nosec G115 -- policy count is bounded
+				},
+				Purpose: ScriptPurposeMinting{PolicyId: policy},
+			})
 		}
 	}
 	for _, purpose := range certifyingPurposes(body.Certificates()) {

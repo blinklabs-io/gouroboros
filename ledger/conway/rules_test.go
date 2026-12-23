@@ -2085,10 +2085,19 @@ func TestUtxoValidateValueNotConservedUtxo(t *testing.T) {
 	t.Run(
 		"minting",
 		func(t *testing.T) {
+			// The mint field carries native assets only, so a minted asset is
+			// balanced by the same asset in an output, not by lovelace.
+			policy := common.Blake2b224{1}
+			assetName := cbor.NewByteString([]byte("tok"))
 			mintData := map[common.Blake2b224]map[cbor.ByteString]common.MultiAssetTypeMint{
-				{}: {cbor.ByteString{}: big.NewInt(7000000)},
+				policy: {assetName: big.NewInt(7000000)},
 			}
 			mint := common.NewMultiAsset[common.MultiAssetTypeMint](mintData)
+			outAssets := common.NewMultiAsset[common.MultiAssetTypeOutput](
+				map[common.Blake2b224]map[cbor.ByteString]common.MultiAssetTypeOutput{
+					policy: {assetName: new(big.Int).SetUint64(7000000)},
+				},
+			)
 			mintTx := &conway.ConwayTransaction{
 				Body: conway.ConwayTransactionBody{
 					TxInputs: conway.NewConwayTransactionInputSet(
@@ -2097,7 +2106,8 @@ func TestUtxoValidateValueNotConservedUtxo(t *testing.T) {
 					TxOutputs: []babbage.BabbageTransactionOutput{
 						{
 							OutputAmount: mary.MaryTransactionOutputValue{
-								Amount: 7000000,
+								Amount: 0,
+								Assets: &outAssets,
 							},
 						},
 					},
