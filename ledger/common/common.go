@@ -1381,7 +1381,7 @@ func ExtractAndSetTransactionCbor(
 		return fmt.Errorf("failed to skip block header: %w", err)
 	}
 
-	_, txBodiesRaw, err := blockDecoder.DecodeRaw(new(cbor.RawMessage))
+	_, txBodiesRaw, err := blockDecoder.DecodeRawView()
 	if err != nil {
 		return fmt.Errorf(
 			"failed to extract transaction bodies from block: %w",
@@ -1389,7 +1389,7 @@ func ExtractAndSetTransactionCbor(
 		)
 	}
 
-	_, txWitnessesRaw, err := blockDecoder.DecodeRaw(new(cbor.RawMessage))
+	_, txWitnessesRaw, err := blockDecoder.DecodeRawView()
 	if err != nil {
 		return fmt.Errorf(
 			"failed to extract transaction witnesses from block: %w",
