@@ -561,6 +561,29 @@ func (BlockBodySizeTooBigError) Is(target error) bool {
 	return target == ErrBlockBodySizeTooBig
 }
 
+// BlockSizeTooBigError indicates a block's serialized size exceeds the
+// protocol's maximum block size. Byron limits the whole block (ppMaxBlockSize)
+// rather than a body.
+type BlockSizeTooBigError struct {
+	BlockSize    uint64
+	MaxBlockSize uint64
+}
+
+func (e BlockSizeTooBigError) Error() string {
+	return fmt.Sprintf(
+		"block size too big: size %d, max %d",
+		e.BlockSize,
+		e.MaxBlockSize,
+	)
+}
+
+// Sentinel error for block size too big so callers can use errors.Is
+var ErrBlockSizeTooBig = errors.New("block size too big")
+
+func (BlockSizeTooBigError) Is(target error) bool {
+	return target == ErrBlockSizeTooBig
+}
+
 // BlockBodySizeMismatchError indicates that a block's serialized body size
 // differs from the size committed to by its signed header.
 type BlockBodySizeMismatchError struct {

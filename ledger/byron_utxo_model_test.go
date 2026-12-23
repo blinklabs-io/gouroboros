@@ -262,7 +262,7 @@ func TestByronUtxoModelTable(t *testing.T) {
 				duplicate := len(ins) == 2 && ins[0] == ins[1]
 				ref := byronRefAccepts(utxos, tx, policy)
 				want := ref && !duplicate && wits == len(ins)
-				err := tx.ValidateAgainstUtxo(byronStateProtocolMagic, state, &policy)
+				err := tx.ValidateAgainstUtxo(byronStateProtocolMagic, state, &policy, &byronStateSizeLimits)
 				name := fmt.Sprintf("ins=%v outs=%v wits=%d", ins, outs, wits)
 				if want {
 					require.NoError(t, err, name)

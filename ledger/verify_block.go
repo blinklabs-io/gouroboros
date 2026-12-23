@@ -1539,6 +1539,70 @@ func verifyByronBlockLocal(
 	return true, "", block.BlockNumber(), block.SlotNumber(), nil
 }
 
+// verifyByronBlockSize enforces ppMaxBlockSize and ppMaxHeaderSize on a Byron
+// main block (Cardano.Chain.Block.Validation updateBody and updateHeader).
+func verifyByronBlockSize(
+	block *byron.ByronMainBlock,
+	limits *common.ByronSizeLimits,
+	slot, blockNo uint64,
+) error {
+	blockSize := uint64(len(block.Cbor()))
+	var headerSize uint64
+	if block.BlockHeader != nil {
+		headerSize = uint64(len(block.BlockHeader.Cbor()))
+	}
+	if blockSize == 0 && headerSize == 0 {
+		return nil
+	}
+	if limits == nil {
+		return common.NewValidationError(
+			common.ValidationErrorTypeConfiguration,
+			"Byron size limits are required for block-wide limits",
+			map[string]any{
+				"block_slot":   slot,
+				"block_number": blockNo,
+				"era":          byron.EraByron,
+			},
+			nil,
+		)
+	}
+	if headerSize > limits.MaxHeaderSize {
+		return common.NewValidationError(
+			common.ValidationErrorTypeProtocol,
+			"block header size exceeds protocol maximum",
+			map[string]any{
+				"block_slot":      slot,
+				"block_number":    blockNo,
+				"era":             byron.EraByron,
+				"header_size":     headerSize,
+				"max_header_size": limits.MaxHeaderSize,
+			},
+			common.BlockHeaderSizeTooBigError{
+				HeaderSize:         headerSize,
+				MaxBlockHeaderSize: limits.MaxHeaderSize,
+			},
+		)
+	}
+	if blockSize > limits.MaxBlockSize {
+		return common.NewValidationError(
+			common.ValidationErrorTypeProtocol,
+			"block size exceeds protocol maximum",
+			map[string]any{
+				"block_slot":     slot,
+				"block_number":   blockNo,
+				"era":            byron.EraByron,
+				"block_size":     blockSize,
+				"max_block_size": limits.MaxBlockSize,
+			},
+			common.BlockSizeTooBigError{
+				BlockSize:    blockSize,
+				MaxBlockSize: limits.MaxBlockSize,
+			},
+		)
+	}
+	return nil
+}
+
 // VerifyBlockState checks the Dijkstra header rules, certificates, block
 // limits and transactions against current ledger state, and the issuer against
 // the active leader distribution supplied by config.LeaderPoolVrfKeyHash. For a
@@ -1803,6 +1867,20 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 		}
 	}
 
+	// Byron limits the whole block and its header, each as the exact size of
+	// its serialized bytes, against the adopted protocol parameters.
+	if mainBlock, ok := block.(*byron.ByronMainBlock); ok &&
+		!config.SkipBlockLimitsValidation {
+		if err := verifyByronBlockSize(
+			mainBlock,
+			config.ByronSizeLimits,
+			slot,
+			blockNo,
+		); err != nil {
+			return err
+		}
+	}
+
 	// Verify transactions (can be skipped via config)
 	// Byron requires LedgerState; Shelley-family eras require LedgerState and
 	// ProtocolParameters.
@@ -1830,6 +1908,7 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 					mainBlock.BlockHeader.ProtocolMagic,
 					blockState,
 					config.ByronTxFeePolicy,
+					config.ByronSizeLimits,
 				); err != nil {
 					return common.NewValidationError(
 						common.ValidationErrorTypeTransaction,
