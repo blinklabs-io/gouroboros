@@ -103,6 +103,10 @@ func TestShelleyTransactionAndBlockAcceptSignedNativeScriptNofK(
 	}
 }
 
+// nativeScriptConstructorError is the rejection raised by the pre-Allegra
+// native-script constructor check.
+const nativeScriptConstructorError = "is not supported in this era"
+
 func TestShelleyTransactionAndBlockRejectPostShelleyConstructors(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -133,22 +137,33 @@ func TestShelleyTransactionAndBlockRejectPostShelleyConstructors(t *testing.T) {
 
 			for _, rawScript := range [][]byte{scriptCbor, allWithChild} {
 				witnessSet := map[uint]any{1: []cbor.RawMessage{rawScript}}
+				body := map[uint]any{
+					0: []any{}, 1: []any{}, 2: uint64(0), 3: uint64(500),
+				}
 				transactionCbor, err := cbor.Encode([]any{
-					map[uint]any{3: uint64(500)}, witnessSet, nil,
+					body, witnessSet, nil,
 				})
 				require.NoError(t, err)
 				var transaction shelley.ShelleyTransaction
-				require.Error(t, transaction.UnmarshalCBOR(transactionCbor))
+				require.ErrorContains(
+					t,
+					transaction.UnmarshalCBOR(transactionCbor),
+					nativeScriptConstructorError,
+				)
 
 				blockCbor, err := cbor.Encode([]any{
 					nil,
-					[]any{map[uint]any{3: uint64(500)}},
+					[]any{body},
 					[]any{witnessSet},
 					map[uint]any{},
 				})
 				require.NoError(t, err)
 				var block shelley.ShelleyBlock
-				require.Error(t, block.UnmarshalCBOR(blockCbor))
+				require.ErrorContains(
+					t,
+					block.UnmarshalCBOR(blockCbor),
+					nativeScriptConstructorError,
+				)
 			}
 		})
 	}
