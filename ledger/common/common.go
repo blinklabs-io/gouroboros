@@ -3485,3 +3485,159 @@ func NewGenesisRat(num, denom int64) GenesisRat {
 	}
 	return r
 }
+
+// BlockTransactionParts holds the header, transaction bodies and witness sets
+// of a segwit-layout block.
+type BlockTransactionParts[H, B, W any] struct {
+	Header    *H
+	Bodies    []B
+	Witnesses []W
+}
+
+// DecodeBlockTransactionParts decodes the header, transaction body array and
+// witness set array of a segwit-layout block. The header is decoded first,
+// then each array entry by entry with incremental growth, so a malformed
+// member is rejected before further slice space is committed. Null and
+// undefined entries are rejected, and each transaction body must be a map
+// holding requiredBodyFields before it is decoded into its typed struct, so an
+// empty or near-empty one-byte body cannot expand into a full body struct.
+// The witness set array may not hold more
+// entries than the body array. A null header decodes to a nil Header, which
+// callers reject separately.
+func DecodeBlockTransactionParts[H, B, W any](
+	cborData []byte,
+	requiredBodyFields []uint64,
+) (BlockTransactionParts[H, B, W], error) {
+	var parts BlockTransactionParts[H, B, W]
+	count, headerSize, indefinite := cborArrayInfo(cborData)
+	if count < 0 && !indefinite {
+		return parts, errors.New("block must be a CBOR array")
+	}
+	if !indefinite && count < 3 {
+		return parts, fmt.Errorf(
+			"block must have at least 3 components, got %d",
+			count,
+		)
+	}
+	dec, err := cbor.NewStreamDecoder(cborData[headerSize:])
+	if err != nil {
+		return parts, err
+	}
+	start, length, err := dec.Skip()
+	if err != nil {
+		return parts, fmt.Errorf("skip block header: %w", err)
+	}
+	if _, err := cbor.Decode(dec.RawBytes(start, length), &parts.Header); err != nil {
+		return parts, err
+	}
+	start, length, err = dec.Skip()
+	if err != nil {
+		return parts, fmt.Errorf("skip block transaction bodies: %w", err)
+	}
+	parts.Bodies, err = decodeBlockEntries[B](
+		dec.RawBytes(start, length),
+		"transaction body",
+		-1,
+		requiredBodyFields,
+	)
+	if err != nil {
+		return parts, err
+	}
+	start, length, err = dec.Skip()
+	if err != nil {
+		return parts, fmt.Errorf("skip block witness sets: %w", err)
+	}
+	parts.Witnesses, err = decodeBlockEntries[W](
+		dec.RawBytes(start, length),
+		"transaction witness set",
+		len(parts.Bodies),
+		nil,
+	)
+	if err != nil {
+		return parts, err
+	}
+	return parts, nil
+}
+
+// decodeBlockEntries decodes an array one entry at a time. A limit of zero or
+// more is the required entry count; a negative limit is unbounded.
+func decodeBlockEntries[T any](
+	raw []byte,
+	name string,
+	limit int,
+	requiredFields []uint64,
+) ([]T, error) {
+	raw = cbor.SkipTags(raw)
+	if isCborNullOrUndefined(raw) {
+		return nil, nil
+	}
+	count, headerSize, indefinite := cborArrayInfo(raw)
+	if len(raw) == 0 || (count < 0 && !indefinite) {
+		return nil, fmt.Errorf("%s array is not a CBOR array", name)
+	}
+	if !indefinite && limit >= 0 && count != limit {
+		return nil, fmt.Errorf(
+			"transaction body and witness set counts do not match: "+
+				"body count %d, witness set count %d",
+			limit,
+			count,
+		)
+	}
+	entries := raw[headerSize:]
+	dec, err := cbor.NewStreamDecoder(entries)
+	if err != nil {
+		return nil, err
+	}
+	var out []T
+	for idx := 0; indefinite || idx < count; idx++ {
+		if indefinite {
+			pos := dec.Position()
+			if pos >= len(entries) {
+				return nil, fmt.Errorf("%s array: missing break", name)
+			}
+			if entries[pos] == 0xff {
+				break
+			}
+			if limit >= 0 && idx >= limit {
+				return nil, fmt.Errorf(
+					"transaction body and witness set counts do not match: "+
+						"body count %d, witness set count exceeds it",
+					limit,
+				)
+			}
+		}
+		start, length, err := dec.Skip()
+		if err != nil {
+			return nil, fmt.Errorf("decode %s %d: %w", name, idx, err)
+		}
+		item := dec.RawBytes(start, length)
+		if isCborNullOrUndefined(item) {
+			return nil, fmt.Errorf("%s %d is null or undefined", name, idx)
+		}
+		if len(requiredFields) > 0 {
+			fields, _, err := cbor.DecodeRawMapView[uint64](item)
+			if err == nil {
+				err = ValidateDecodedMapFields(
+					fields,
+					requiredFields,
+					nil,
+					nil,
+				)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("decode %s %d: %w", name, idx, err)
+			}
+		}
+		var v T
+		if _, err := cbor.Decode(item, &v); err != nil {
+			return nil, fmt.Errorf("decode %s %d: %w", name, idx, err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func isCborNullOrUndefined(data []byte) bool {
+	d := cbor.SkipTags(data)
+	return len(d) == 1 && (d[0] == 0xf6 || d[0] == 0xf7)
+}

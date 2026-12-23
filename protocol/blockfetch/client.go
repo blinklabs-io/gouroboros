@@ -498,25 +498,18 @@ func (c *Client) Start() {
 			c.startingDone = ch
 
 			oldProto := c.Protocol
-			oldProtoStarted := c.protoStarted
 			var oldGroup *goroutineGroup
 			if prevState == clientStateStopped {
 				oldGroup = c.goroutines
 			}
-			var oldDone <-chan struct{}
-			// Only wait for old protocol if it was actually started.
-			// If Stop() was called during clientStateStarting before Protocol.Start(),
-			// the protocol's DoneChan will never close.
-			if prevState == clientStateStopped && oldProto != nil &&
-				oldProtoStarted {
-				oldDone = oldProto.DoneChan()
-			}
+			replacing := prevState == clientStateStopped && oldProto != nil
 			c.lifecycleMutex.Unlock()
 
-			// If we were stopped, ensure the old instance is fully stopped before re-registering.
-			if oldDone != nil {
+			// If we were stopped, ensure the old instance is fully stopped
+			// before re-registering. Stop joins the loops of a never-started
+			// instance too, which may be running range deadline callbacks.
+			if replacing {
 				_ = oldProto.Stop(context.Background())
-				<-oldDone
 			}
 			// A Stop whose context ended, or one still joining on another
 			// goroutine, can leave a range deadline watcher of the old
@@ -704,12 +697,8 @@ func (c *Client) stop(ctx context.Context) error {
 			// watcher that is resolving the ranges.
 			return nil
 		}
-		if started {
-			if err := c.joinProtocol(ctx, proto, group); err != nil {
-				return fmt.Errorf("client.stop: join protocol: %w", err)
-			}
-		} else if err := group.closeAndWait(ctx); err != nil {
-			return fmt.Errorf("client.stop: close and wait: %w", err)
+		if err := c.joinProtocol(ctx, proto, group); err != nil {
+			return fmt.Errorf("client.stop: join protocol: %w", err)
 		}
 		c.failOutstandingAfterDelivery(proto, protocol.ErrProtocolShuttingDown)
 		return nil
@@ -1370,9 +1359,12 @@ func (c *Client) sendRequestRange(
 		c.shutdownResolvedDone()
 		return req, nil
 	}
-	// A refusal means the protocol is done and Stop is past waiting for it;
-	// the shutdown watcher retires the request.
-	group.Go(func() { c.watchRangeDeadline(req) })
+	// A loop of the protocol instance, so that Stop and Connection.Close
+	// join the deadline callbacks it runs. A refusal means the protocol is
+	// stopping and the shutdown watcher retires the request.
+	req.protocol.RunLoop("range deadline watcher", func() {
+		c.watchRangeDeadline(req)
+	})
 	return req, nil
 }
 

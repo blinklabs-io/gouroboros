@@ -65,9 +65,22 @@ type ShelleyBlock struct {
 }
 
 func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
+	parts, err := common.DecodeBlockTransactionParts[ShelleyBlockHeader, ShelleyTransactionBody, ShelleyTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
+		return err
+	}
 	// First, decode the block structure normally
-	type tShelleyBlock ShelleyBlock
-	var tmp tShelleyBlock
+	type tmpShelleyBlock struct {
+		cbor.StructAsArray
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
+		TransactionMetadataSet common.TransactionMetadataSet
+	}
+	var tmp tmpShelleyBlock
 	if _, err := cbor.Decode(cborData, &tmp); err != nil {
 		return fmt.Errorf(
 			"ShelleyBlock.UnmarshalCBOR: decode tShelleyBlock: %w",
@@ -75,7 +88,7 @@ func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
 		)
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
 		return fmt.Errorf(
 			"ShelleyBlock.UnmarshalCBOR: validate indices: %w",
@@ -90,7 +103,7 @@ func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
-	for _, witnessSet := range tmp.TransactionWitnessSets {
+	for _, witnessSet := range parts.Witnesses {
 		if err := common.ValidatePreAllegraNativeScripts(
 			witnessSet.WsNativeScripts,
 		); err != nil {
@@ -100,7 +113,10 @@ func (b *ShelleyBlock) UnmarshalCBOR(cborData []byte) error {
 			)
 		}
 	}
-	*b = ShelleyBlock(tmp)
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
+	b.TransactionMetadataSet = tmp.TransactionMetadataSet
 	b.SetCbor(cborData)
 
 	// Extract and store CBOR for each component (bodies, witnesses, metadata)

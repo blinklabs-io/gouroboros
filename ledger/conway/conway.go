@@ -70,12 +70,19 @@ type ConwayBlock struct {
 }
 
 func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
+	parts, err := common.DecodeBlockTransactionParts[ConwayBlockHeader, ConwayTransactionBody, ConwayTransactionWitnessSet](
+		cborData,
+		[]uint64{0, 1, 2},
+	)
+	if err != nil {
+		return err
+	}
 	// Retain the wire type of the required invalid-transaction array.
 	type tmpConwayBlock struct {
 		cbor.StructAsArray
-		BlockHeader            *ConwayBlockHeader
-		TransactionBodies      []ConwayTransactionBody
-		TransactionWitnessSets []ConwayTransactionWitnessSet
+		BlockHeader            cbor.RawMessage
+		TransactionBodies      cbor.RawMessage
+		TransactionWitnessSets cbor.RawMessage
 		TransactionMetadataSet common.TransactionMetadataSet
 		InvalidTransactions    cbor.RawMessage
 	}
@@ -110,11 +117,11 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	// Convert the wire indices to the platform type without discarding values.
 	result := make([]uint, 0, len(invalidTransactions))
 	for _, val := range invalidTransactions {
-		if val >= uint64(len(tmp.TransactionBodies)) {
+		if val >= uint64(len(parts.Bodies)) {
 			return fmt.Errorf(
 				"invalid transaction index %d outside transaction list length %d",
 				val,
-				len(tmp.TransactionBodies),
+				len(parts.Bodies),
 			)
 		}
 		converted := uint(val)
@@ -132,7 +139,7 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 		b.InvalidTransactions = result
 	}
 	if err := tmp.TransactionMetadataSet.ValidateIndices(
-		len(tmp.TransactionBodies),
+		len(parts.Bodies),
 	); err != nil {
 		return fmt.Errorf(
 			"ConwayBlock.UnmarshalCBOR: validate indices: %w",
@@ -141,9 +148,9 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	}
 
 	// Assign the other fields
-	b.BlockHeader = tmp.BlockHeader
-	b.TransactionBodies = tmp.TransactionBodies
-	b.TransactionWitnessSets = tmp.TransactionWitnessSets
+	b.BlockHeader = parts.Header
+	b.TransactionBodies = parts.Bodies
+	b.TransactionWitnessSets = parts.Witnesses
 	b.TransactionMetadataSet = tmp.TransactionMetadataSet
 
 	b.SetCbor(cborData)
@@ -562,21 +569,28 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return fmt.Errorf("invalid Conway witness set: %w", err)
 	}
+	previous := *w
+	*w = ConwayTransactionWitnessSet{}
 	type tConwayTransactionWitnessSet ConwayTransactionWitnessSet
-	var tmp tConwayTransactionWitnessSet
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	if _, err := cbor.Decode(
+		cborData,
+		(*tConwayTransactionWitnessSet)(w),
+	); err != nil {
+		*w = previous
 		return fmt.Errorf(
 			"ConwayTransactionWitnessSet.UnmarshalCBOR: decode tConwayTransactionWitnessSet: %w",
 			err,
 		)
 	}
-	if err := common.ValidateNativeScriptConstructors(tmp.WsNativeScripts.Items(), 5); err != nil {
+	if err := common.ValidateNativeScriptConstructors(w.WsNativeScripts.Items(), 5); err != nil {
+		*w = previous
 		return fmt.Errorf(
 			"ConwayTransactionWitnessSet.UnmarshalCBOR: common validate native script constructors: %w",
 			err,
 		)
 	}
-	if err := tmp.WsRedeemers.validateTagLimit(common.RedeemerTagProposing); err != nil {
+	if err := w.WsRedeemers.validateTagLimit(common.RedeemerTagProposing); err != nil {
+		*w = previous
 		return fmt.Errorf("invalid Conway redeemers: %w", err)
 	}
 	// Conway (protocol versions 9-11) tolerates duplicate members in the
@@ -594,18 +608,18 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 		CheckForDuplicatesAlways() error
 	}
 	for _, c := range []duplicateChecker{
-		&tmp.WsPlutusV1Scripts,
-		&tmp.WsPlutusV2Scripts,
-		&tmp.WsPlutusV3Scripts,
+		&w.WsPlutusV1Scripts,
+		&w.WsPlutusV2Scripts,
+		&w.WsPlutusV3Scripts,
 	} {
 		if err := c.CheckForDuplicatesAlways(); err != nil {
+			*w = previous
 			return fmt.Errorf(
 				"ConwayTransactionWitnessSet.UnmarshalCBOR: check for duplicates always: %w",
 				err,
 			)
 		}
 	}
-	*w = ConwayTransactionWitnessSet(tmp)
 	w.SetCbor(cborData)
 	return nil
 }
@@ -856,21 +870,28 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	// Reject duplicate members in every Conway set encoding, including
 	// untagged arrays.
-	type duplicateChecker interface {
-		CheckForDuplicatesAlways() error
+	if err := tmp.TxInputs.CheckForDuplicatesAlways(); err != nil {
+		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: check for duplicates always: %w", err)
 	}
-	for _, c := range []duplicateChecker{
-		&tmp.TxInputs,
-		&tmp.TxCollateral,
-		&tmp.TxRequiredSigners,
-		&tmp.TxReferenceInputs,
-	} {
-		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return fmt.Errorf(
-				"ConwayTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
-				err,
-			)
-		}
+	// Fixed-width input and signer values have injective CBOR encodings, so
+	// value equality gives the same duplicate verdict without re-encoding.
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxCollateral); err != nil {
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxCollateral members: %w",
+			err,
+		)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxRequiredSigners); err != nil {
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxRequiredSigners members: %w",
+			err,
+		)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxReferenceInputs); err != nil {
+		return fmt.Errorf(
+			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxReferenceInputs members: %w",
+			err,
+		)
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
 		return fmt.Errorf(

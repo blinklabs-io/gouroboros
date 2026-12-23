@@ -445,6 +445,74 @@ type MsgReplyGetMeasures struct {
 	Measures map[string]MeasureSizeAndCapacity
 }
 
+// UnmarshalCBOR implements cbor.Unmarshaler.
+func (m *MsgReplyGetMeasures) UnmarshalCBOR(data []byte) error {
+	type tMsgReplyGetMeasures struct {
+		protocol.MessageBase
+		TxCount  uint32
+		Measures measuresMap
+	}
+	var tmp tMsgReplyGetMeasures
+	if _, err := cbor.Decode(data, &tmp); err != nil {
+		return err
+	}
+	m.MessageBase = tmp.MessageBase
+	m.TxCount = tmp.TxCount
+	m.Measures = tmp.Measures
+	return nil
+}
+
+// measuresMap decodes one pair at a time. Decoding straight into a Go map sizes
+// it from the peer-declared pair count before any key or value is checked.
+type measuresMap map[string]MeasureSizeAndCapacity
+
+func (m *measuresMap) UnmarshalCBOR(data []byte) error {
+	measures, _, err := cbor.DecodeMapIncremental[string, measureValue](
+		data,
+		// A null key decodes to the empty string, which names no measure.
+		func(name string) error {
+			if name == "" {
+				return errors.New("measure name is null or empty")
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+	if measures == nil {
+		*m = nil
+		return nil
+	}
+	ret := make(measuresMap, len(measures))
+	for name, measure := range measures {
+		ret[name] = MeasureSizeAndCapacity(measure)
+	}
+	*m = ret
+	return nil
+}
+
+// measureValue is a MeasureSizeAndCapacity that refuses null, which would
+// otherwise decode as a zero measure.
+type measureValue MeasureSizeAndCapacity
+
+func (v *measureValue) UnmarshalCBOR(data []byte) error {
+	var pair struct {
+		cbor.StructAsArray
+		Size     *uint64
+		Capacity *uint64
+	}
+	if _, err := cbor.Decode(data, &pair); err != nil {
+		return err
+	}
+	if pair.Size == nil || pair.Capacity == nil {
+		return errors.New("measure must be [size, capacity]")
+	}
+	v.Size = *pair.Size
+	v.Capacity = *pair.Capacity
+	return nil
+}
+
 func NewMsgReplyGetMeasures(
 	txCount uint32,
 	measures map[string]MeasureSizeAndCapacity,

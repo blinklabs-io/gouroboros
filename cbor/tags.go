@@ -441,6 +441,25 @@ func CheckForDuplicateCBORMembers[T any](items []T) error {
 	return nil
 }
 
+// CheckForDuplicateComparableSetMembers checks a decoded set whose members
+// have distinct canonical CBOR encodings exactly when their Go values differ.
+// It reads the set without copying its items or re-encoding each member.
+func CheckForDuplicateComparableSetMembers[T comparable](
+	set *SetType[T],
+) error {
+	if len(set.items) < 2 {
+		return nil
+	}
+	seen := make(map[T]struct{}, len(set.items))
+	for _, item := range set.items {
+		if _, exists := seen[item]; exists {
+			return errors.New("duplicate member in set")
+		}
+		seen[item] = struct{}{}
+	}
+	return nil
+}
+
 func (t SetType[T]) MarshalJSON() ([]byte, error) {
 	if t.items == nil {
 		return []byte("[]"), nil

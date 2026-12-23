@@ -27,6 +27,24 @@ func babbageOutputRequiredKeysFixtures() (addr, value []byte) {
 	return addr, value
 }
 
+var benchmarkBabbageOutput *BabbageTransactionOutput
+
+func BenchmarkBabbageTransactionOutputMapDecode(b *testing.B) {
+	addr, value := babbageOutputRequiredKeysFixtures()
+	encoded := append([]byte{0xa2, 0x00}, addr...)
+	encoded = append(encoded, 0x01)
+	encoded = append(encoded, value...)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var err error
+		benchmarkBabbageOutput, err = NewBabbageTransactionOutputFromCbor(encoded)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestBabbageTransactionOutputMapRequiresAddressAndValue(t *testing.T) {
 	t.Parallel()
 	addr, value := babbageOutputRequiredKeysFixtures()
@@ -142,6 +160,41 @@ func TestBabbageTransactionOutputMapOtherMalformedForms(t *testing.T) {
 			t.Parallel()
 			_, err := NewBabbageTransactionOutputFromCbor(tt.cbor)
 			require.Error(t, err)
+		})
+	}
+}
+
+func TestBabbageTransactionOutputMapAcceptsNonMinimalIntegerKeys(t *testing.T) {
+	t.Parallel()
+	addr, value := babbageOutputRequiredKeysFixtures()
+	join := func(parts ...[]byte) []byte {
+		return bytes.Join(parts, nil)
+	}
+	minimal, err := NewBabbageTransactionOutputFromCbor(
+		join([]byte{0xa2, 0x00}, addr, []byte{0x01}, value),
+	)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		addrKey  []byte
+		valueKey []byte
+	}{
+		{"one-byte argument keys", []byte{0x18, 0x00}, []byte{0x18, 0x01}},
+		{"two-byte argument keys", []byte{0x19, 0x00, 0x00}, []byte{0x19, 0x00, 0x01}},
+		{"non-minimal address key only", []byte{0x18, 0x00}, []byte{0x01}},
+		{"non-minimal value key only", []byte{0x00}, []byte{0x18, 0x01}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := NewBabbageTransactionOutputFromCbor(
+				join([]byte{0xa2}, tt.addrKey, addr, tt.valueKey, value),
+			)
+			require.NoError(t, err)
+			require.Equal(t, minimal.Address(), out.Address())
+			require.Equal(t, minimal.Amount(), out.Amount())
+			require.Equal(t, minimal.Assets(), out.Assets())
 		})
 	}
 }
