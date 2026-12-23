@@ -1531,3 +1531,98 @@ func TestUtxoValidatePoolCertificatesMetadataHashTooBig(t *testing.T) {
 		})
 	}
 }
+
+// epochFutureLedgerState provides both the epoch and the future pool
+// parameter capabilities the POOL rule reads.
+type epochFutureLedgerState struct {
+	common.LedgerState
+	epoch uint64
+}
+
+func (s epochFutureLedgerState) EpochForSlot(uint64) (uint64, error) {
+	return s.epoch, nil
+}
+
+func (epochFutureLedgerState) IsFutureVrfKeyInUse(
+	common.Blake2b256,
+) (bool, common.PoolKeyHash, error) {
+	return false, common.PoolKeyHash{}, nil
+}
+
+// TestUtxoValidatePoolCertificatesReRegistrationAfterReap covers POOL
+// registration of a pool whose retirement POOLREAP has already applied. The
+// reference treats it as a new pool, so its first registration is current at
+// once and a later registration in the same transaction may repeat that VRF
+// key hash.
+func TestUtxoValidatePoolCertificatesReRegistrationAfterReap(t *testing.T) {
+	t.Parallel()
+	pool := poolKeyHash(0x01)
+	oldVrf := vrfKeyHash(0x02)
+	newVrf := vrfKeyHash(0x03)
+	const currentEpoch = uint64(10)
+	pparams := conwayPparams(common.ProtocolVersionVanRossem, 0)
+
+	stateWith := func(retirement *uint64) common.LedgerState {
+		old := &common.PoolRegistrationCertificate{
+			CertType:   uint(common.CertificateTypePoolRegistration),
+			Operator:   pool,
+			VrfKeyHash: oldVrf,
+			Margin:     common.NewGenesisRat(0, 1),
+		}
+		return epochFutureLedgerState{
+			LedgerState: mockledger.NewLedgerStateBuilder().
+				WithNetworkId(common.AddressNetworkMainnet).
+				WithPoolCurrentState(func(
+					operator common.PoolKeyHash,
+				) (*common.PoolRegistrationCertificate, *uint64, error) {
+					if operator == pool {
+						return old, retirement, nil
+					}
+					return nil, nil, nil
+				}).
+				WithVrfKeyInUseFunc(func(
+					hash common.Blake2b256,
+				) (bool, common.PoolKeyHash, error) {
+					if hash == oldVrf {
+						return true, pool, nil
+					}
+					return false, common.PoolKeyHash{}, nil
+				}).
+				Build(),
+			epoch: currentEpoch,
+		}
+	}
+	register := func(t *testing.T) *common.PoolRegistrationCertificate {
+		return poolRegCertWire(
+			t, pool, newVrf, 0, common.AddressNetworkMainnet,
+		)
+	}
+	validate := func(t *testing.T, ls common.LedgerState) error {
+		return shelley.UtxoValidatePoolCertificates(
+			poolCertTx(register(t), register(t)),
+			0,
+			ls,
+			pparams,
+		)
+	}
+
+	t.Run("reaped pool registers as new", func(t *testing.T) {
+		t.Parallel()
+		retired := currentEpoch
+		require.NoError(t, validate(t, stateWith(&retired)))
+	})
+
+	t.Run("live pool keeps its current VRF key hash", func(t *testing.T) {
+		t.Parallel()
+		var target shelley.VrfKeyHashAlreadyRegisteredError
+		require.ErrorAs(t, validate(t, stateWith(nil)), &target)
+		assert.Equal(t, pool, target.RegisteredBy)
+	})
+
+	t.Run("pending retirement keeps its current VRF key hash", func(t *testing.T) {
+		t.Parallel()
+		retiring := currentEpoch + 1
+		var target shelley.VrfKeyHashAlreadyRegisteredError
+		require.ErrorAs(t, validate(t, stateWith(&retiring)), &target)
+	})
+}
