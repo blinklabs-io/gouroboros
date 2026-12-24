@@ -273,7 +273,9 @@ func PreverifySignatures(tx Transaction) *PreverifiedSignatures {
 	}
 }
 
-// Both callers return this error verbatim, so the wrapped text stays the same.
+// validateWitnessSignatures verifies tx's vkey and bootstrap witness
+// signatures and wraps a failure as UtxoValidateSignatures reports it, so a
+// preverified failure and an inline one are indistinguishable.
 func validateWitnessSignatures(tx Transaction) error {
 	if err := ValidateVKeyWitnesses(tx); err != nil {
 		return fmt.Errorf(
@@ -312,10 +314,8 @@ func UtxoValidateSignatures(
 		if cached.signatures.err != nil {
 			return cached.signatures.err
 		}
-	} else {
-		if err := validateWitnessSignatures(tx); err != nil {
-			return err
-		}
+	} else if err := validateWitnessSignatures(tx); err != nil {
+		return err
 	}
 	if err := ValidateInputVKeyWitnesses(tx, ls); err != nil {
 		return fmt.Errorf(

@@ -39,6 +39,24 @@ func NewImmutableCursor(data []byte) (*ImmutableCursor, error) {
 	return &ImmutableCursor{data: data, mode: mode}, nil
 }
 
+// NewImmutableArrayItemCursor creates a cursor for items inside an array
+// whose header was already consumed. The array still counts toward the
+// configured nesting limit.
+func NewImmutableArrayItemCursor(data []byte) (*ImmutableCursor, error) {
+	mode, err := getDecMode()
+	if err != nil {
+		return nil, err
+	}
+	if mode == nil {
+		return nil, errors.New("CBOR decoder mode not initialized")
+	}
+	itemMode, err := arrayItemDecMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	return &ImmutableCursor{data: data, mode: itemMode}, nil
+}
+
 // Position returns the offset of the next item.
 func (c *ImmutableCursor) Position() int { return c.pos }
 
@@ -111,4 +129,17 @@ func (c *ImmutableCursor) DecodeRaw(dest any) (int, []byte, error) {
 		return 0, nil, err
 	}
 	return start, c.data[start : start+n : start+n], nil
+}
+
+// DecodeRawView validates the next item and returns a view without copying it.
+func (c *ImmutableCursor) DecodeRawView() (int, []byte, error) {
+	start := c.pos
+	rest, err := c.mode.UnmarshalFirst(c.data[start:], &listItem{})
+	if err != nil {
+		// Match DecodeRaw's error and position for malformed input.
+		var discarded RawMessage
+		return c.DecodeRaw(&discarded)
+	}
+	c.pos = len(c.data) - len(rest)
+	return start, c.data[start:c.pos:c.pos], nil
 }

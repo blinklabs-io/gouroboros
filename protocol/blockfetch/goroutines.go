@@ -27,6 +27,7 @@ import (
 // already be waiting, and WaitGroup forbids an Add from zero during a Wait.
 // Instead the group is closed before the wait, and Go then refuses.
 type goroutineGroup struct {
+	// mu guards running, closed and idle.
 	mu      sync.Mutex
 	running int
 	closed  bool

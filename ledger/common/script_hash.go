@@ -36,6 +36,7 @@ const scriptHashMemoMaxBytes = 16 << 20
 // same bytes, so the memo spares all but the first. A hash is a function of
 // the bytes it is keyed on, so an entry is never stale.
 var scriptHashMemo = struct {
+	// RWMutex guards hashes and bytes.
 	sync.RWMutex
 	hashes map[byte]map[string]ScriptHash
 	bytes  int

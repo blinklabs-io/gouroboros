@@ -100,6 +100,58 @@ func TestImmutableCursorAdvance(t *testing.T) {
 	require.Equal(t, 2, cursor.Position())
 }
 
+func TestImmutableCursorDecodeRawView(t *testing.T) {
+	wire := []byte{0x82, 0x01, 0x02, 0x07}
+	cur, err := cbor.NewImmutableCursor(wire)
+	require.NoError(t, err)
+	start, raw, err := cur.DecodeRawView()
+	require.NoError(t, err)
+	require.Equal(t, 0, start)
+	require.Equal(t, wire[:3], raw)
+	require.Same(t, &wire[0], &raw[0])
+	require.Equal(t, 3, cur.Position())
+	var next uint64
+	_, _, err = cur.Decode(&next)
+	require.NoError(t, err)
+	require.Equal(t, uint64(7), next)
+
+	truncated := []byte{0x82, 0x01}
+	view, err := cbor.NewImmutableCursor(truncated)
+	require.NoError(t, err)
+	copying, err := cbor.NewImmutableCursor(truncated)
+	require.NoError(t, err)
+	_, _, viewErr := view.DecodeRawView()
+	var discarded cbor.RawMessage
+	_, _, copyingErr := copying.DecodeRaw(&discarded)
+	require.EqualError(t, viewErr, copyingErr.Error())
+	require.Equal(t, copying.Position(), view.Position())
+}
+
+func TestImmutableArrayItemCursorCountsOuterArray(t *testing.T) {
+	limit := cbor.MaxNestedLevels
+	for _, tc := range []struct {
+		name  string
+		depth int
+		valid bool
+	}{
+		{"at limit", limit - 1, true},
+		{"over limit", limit, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := append(bytes.Repeat([]byte{0x81}, tc.depth), 0x00)
+			cursor, err := cbor.NewImmutableArrayItemCursor(item)
+			require.NoError(t, err)
+			_, _, err = cursor.DecodeRawView()
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, len(item), cursor.Position())
+			} else {
+				require.ErrorContains(t, err, "exceeded max nested level")
+			}
+		})
+	}
+}
+
 type editingItem struct{ calls int }
 
 func (m *editingItem) UnmarshalCBOR(data []byte) error {

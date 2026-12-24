@@ -27,8 +27,10 @@ import (
 
 type Client struct {
 	*protocol.Protocol
-	config               *Config
-	callbackContext      CallbackContext
+	config          *Config
+	callbackContext CallbackContext
+	// busyMutex guards notificationRunning and pipelinedRequestNext, and
+	// serializes concurrent Sync calls.
 	busyMutex            sync.Mutex
 	notificationChan     chan protocol.Message
 	pipelinedRequestNext int

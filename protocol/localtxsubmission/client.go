@@ -30,7 +30,10 @@ type Client struct {
 	*protocol.Protocol
 	config          *Config
 	callbackContext CallbackContext
-	busyMutex       sync.Mutex
+	// busyMutex is held by SubmitTx from its send until the answer, so the
+	// answer is to the holder's transaction, and by Stop while it sends
+	// MsgDone. It guards abandoned.
+	busyMutex sync.Mutex
 	// stopRequested is closed when Stop is called, before Stop takes
 	// busyMutex, so that a SubmitTx waiting for the server under busyMutex
 	// returns instead of making Stop wait for the server's answer.

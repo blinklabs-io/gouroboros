@@ -1,0 +1,34 @@
+//go:build race
+
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package lockcheck
+
+// Held panics if mu is not locked. For a sync.RWMutex it accepts either a read
+// or a write lock.
+func Held(mu locker) {
+	if mu.TryLock() {
+		mu.Unlock()
+		panic("lockcheck: lock is not held")
+	}
+}
+
+// WriteHeld panics if mu is not locked for writing.
+func WriteHeld(mu readLocker) {
+	if mu.TryRLock() {
+		mu.RUnlock()
+		panic("lockcheck: write lock is not held")
+	}
+}

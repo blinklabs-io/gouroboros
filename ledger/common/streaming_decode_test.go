@@ -61,6 +61,31 @@ func TestStreamingBlockDecoder(t *testing.T) {
 	})
 }
 
+func TestSegwitBlockAuxiliaryViewsBorrowAndValidateShape(t *testing.T) {
+	for _, data := range [][]byte{
+		{0x85, 0x80, 0x80, 0x80, 0xa0, 0x80},
+		{0x9f, 0x80, 0x80, 0x80, 0xa0, 0x80, 0xff},
+	} {
+		metadata, invalid, err := common.SegwitBlockAuxiliaryViews(data)
+		require.NoError(t, err)
+		require.Equal(t, []byte{0xa0}, metadata)
+		require.Equal(t, []byte{0x80}, invalid)
+		require.Same(t, &data[4], &metadata[0])
+		require.Same(t, &data[5], &invalid[0])
+		require.Equal(t, len(metadata), cap(metadata))
+		require.Equal(t, len(invalid), cap(invalid))
+	}
+	for _, data := range [][]byte{
+		{0x84, 0x80, 0x80, 0x80, 0xa0},
+		{0x85, 0x80, 0x80, 0x80, 0xa0},
+		{0x85, 0x80, 0x80, 0x80, 0xa0, 0x80, 0x00},
+		{0x86, 0x80, 0x80, 0x80, 0xa0, 0x80, 0x00},
+	} {
+		_, _, err := common.SegwitBlockAuxiliaryViews(data)
+		require.Error(t, err)
+	}
+}
+
 func TestStreamingBlockDecoderUsesEncodedArrayHeaders(t *testing.T) {
 	outputs := cbor.IndefLengthList{}
 	for outputIndex := range 24 {

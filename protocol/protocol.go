@@ -29,6 +29,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/connection"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/internal/panics"
 	"github.com/blinklabs-io/gouroboros/muxer"
 )
@@ -79,10 +80,12 @@ type Protocol struct {
 	config   ProtocolConfig
 	doneChan chan struct{}
 	stopChan chan struct{}
-	// loopsMu guards the count of running loops: the four engine loops, the
-	// goroutine that closes doneChan, and every RunLoop goroutine.
-	// loopsDoneChan closes once shutdown has begun and the count is zero;
-	// Stop and StopForRestart wait on it. No loop starts after that.
+	// loopsMu guards loopsRunning, loopsEnding, loopsClosed and the close of
+	// loopsDoneChan. The count covers the four engine loops, the goroutine
+	// that closes doneChan, and every RunLoop goroutine. loopsDoneChan closes
+	// once shutdown has begun and the count is zero; Stop and StopForRestart
+	// wait on it. No loop starts after that. The channel itself is set only
+	// by New, so it is read without the lock.
 	loopsMu       sync.Mutex
 	loopsRunning  int
 	loopsEnding   bool
@@ -103,28 +106,39 @@ type Protocol struct {
 	sendReadyChan        chan bool
 	stateTransitionChan  chan<- protocolStateTransition
 	onceRegister         sync.Once
-	// registered, muxerRole, ingressAllowance and ingressBackpressure are
-	// guarded by ingressMu. See SetIngressAllowance.
-	ingressMu                sync.Mutex
-	registered               bool
-	muxerRole                muxer.ProtocolRole
-	ingressAllowance         int
-	ingressBackpressure      bool
-	onceStart                sync.Once
-	onceStop                 sync.Once
-	doneOnce                 sync.Once
-	lifecycleMu              sync.Mutex
-	started                  bool
-	stopped                  bool
+	// ingressMu guards registered, muxerRole, ingressAllowance and
+	// ingressBackpressure, and orders the pushes of the resulting limits to
+	// the muxer. See SetIngressAllowance.
+	ingressMu           sync.Mutex
+	registered          bool
+	muxerRole           muxer.ProtocolRole
+	ingressAllowance    int
+	ingressBackpressure bool
+	onceStart           sync.Once
+	onceStop            sync.Once
+	doneOnce            sync.Once
+	// lifecycleMu guards started and stopped, and serializes muxer
+	// registration and Start against stop. The muxer channels are set under
+	// it; the protocol loops, which start afterwards, read them without it.
+	lifecycleMu sync.Mutex
+	started     bool
+	stopped     bool
+	// pendingBytesMu guards pendingSendBytes, unwrittenSendBytes,
+	// pendingRecvBytes, pendingPipelinedRequests and
+	// pendingPipelinedReplies. When both are needed, currentStateMu is taken
+	// first.
 	pendingBytesMu           sync.Mutex
 	pendingSendBytes         int
 	unwrittenSendBytes       int // taken off the queue, not yet written
 	pendingRecvBytes         int
 	pendingPipelinedRequests int
 	pendingPipelinedReplies  int
-	currentStateMu           sync.RWMutex
-	currentState             State
-	currentStateGeneration   uint64
+	// currentStateMu guards currentState, currentStateGeneration,
+	// stateChangedChan, peerAgencyReserved and pipelinedTypeGenerations. It
+	// also makes a state change and its sendReadyChan token one step.
+	currentStateMu         sync.RWMutex
+	currentState           State
+	currentStateGeneration uint64
 	// stateChangedChan is closed and replaced, under currentStateMu, each
 	// time the state is set, waking every WaitForStateExit caller at once.
 	stateChangedChan   chan struct{}
@@ -430,6 +444,7 @@ func (p *Protocol) SetIngressBackpressure(enabled bool) {
 // backpressure setting to the muxer. The caller must hold ingressMu, which
 // orders concurrent updates.
 func (p *Protocol) applyIngressLimitLocked() {
+	lockcheck.Held(&p.ingressMu)
 	if !p.registered || p.config.Muxer == nil {
 		return
 	}
@@ -693,7 +708,10 @@ func (p *Protocol) endLoops() {
 	p.closeLoopsLocked()
 }
 
+// closeLoopsLocked closes loopsDoneChan once shutdown has begun and no loop
+// is running. The caller must hold loopsMu.
 func (p *Protocol) closeLoopsLocked() {
+	lockcheck.Held(&p.loopsMu)
 	if p.loopsClosed || !p.loopsEnding || p.loopsRunning > 0 {
 		return
 	}

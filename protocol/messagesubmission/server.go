@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 )
@@ -40,12 +41,15 @@ type Server struct {
 	callbackContext CallbackContext
 	protoVersion    uint16
 	protoOptions    protocol.ProtocolOptions
-	protocolMu      sync.RWMutex
+	// protocolMu guards proto and stopped.
+	protocolMu sync.RWMutex
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
 	stopped bool
 
 	// Server-side state for message queue management
+	// lock guards messageQueue, pendingMessageIDs, requestedIDs,
+	// pendingIDRequest, pendingMsgRequest and deliveredIDs.
 	lock              sync.Mutex
 	messageQueue      []*pcommon.DmqMessage
 	pendingMessageIDs [][]byte
@@ -705,10 +709,11 @@ func (s *Server) handleDone() error {
 // certificate it carried may have been superseded since. When the unexpired
 // delivered IDs plus the fresh messages exceed the configured capacity the
 // reply is refused whole, since forgetting an unexpired ID would allow its
-// message to be delivered again.
+// message to be delivered again. The caller must hold s.lock.
 func (s *Server) admitFreshMessagesLocked(
 	messages []pcommon.DmqMessage,
 ) ([]pcommon.DmqMessage, error) {
+	lockcheck.Held(&s.lock)
 	s.pruneDeliveredLocked(s.now())
 	fresh := make([]pcommon.DmqMessage, 0, len(messages))
 	for i := range messages {
@@ -723,7 +728,10 @@ func (s *Server) admitFreshMessagesLocked(
 	return fresh, nil
 }
 
+// pruneDeliveredLocked forgets the delivered IDs of messages expired at now.
+// The caller must hold s.lock.
 func (s *Server) pruneDeliveredLocked(now time.Time) {
+	lockcheck.Held(&s.lock)
 	nowUnix := now.Unix()
 	for id, expiresAt := range s.deliveredIDs {
 		if nowUnix > int64(expiresAt) {

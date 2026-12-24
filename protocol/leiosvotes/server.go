@@ -26,8 +26,9 @@ type Server struct {
 	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
 	callbackContext CallbackContext
 	config          *Config
-	protocolMu      sync.RWMutex
-	protoOptions    protocol.ProtocolOptions
+	// protocolMu guards proto and stopped.
+	protocolMu   sync.RWMutex
+	protoOptions protocol.ProtocolOptions
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
 	stopped bool

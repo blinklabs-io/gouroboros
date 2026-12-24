@@ -24,7 +24,8 @@ import (
 
 // Server implements the keep-alive protocol server, responsible for handling keep-alive requests and sending responses.
 type Server struct {
-	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	proto *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	// protocolMu guards proto and stopped.
 	protocolMu      sync.RWMutex
 	config          *Config
 	callbackContext CallbackContext

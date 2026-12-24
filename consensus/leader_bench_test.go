@@ -31,3 +31,19 @@ func BenchmarkSimpleVRFSignerProve(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkSimpleVRFSignerOutput(b *testing.B) {
+	signer, err := NewSimpleVRFSigner(testVRFSeed)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer signer.Destroy()
+	input := make([]byte, 32)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := signer.Output(input); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

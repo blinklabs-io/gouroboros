@@ -75,29 +75,25 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	if err != nil {
 		return err
 	}
-	// Retain the wire type of the required invalid-transaction array.
-	type tmpBabbageBlock struct {
-		cbor.StructAsArray
-		BlockHeader            cbor.RawMessage
-		TransactionBodies      cbor.RawMessage
-		TransactionWitnessSets cbor.RawMessage
-		TransactionMetadataSet common.BabbageTransactionMetadataSet
-		InvalidTransactions    cbor.RawMessage
-	}
-
-	var tmp tmpBabbageBlock
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	metadataRaw, invalidRaw, err := common.SegwitBlockAuxiliaryViews(cborData)
+	if err != nil {
 		return fmt.Errorf(
-			"BabbageBlock.UnmarshalCBOR: decode tmpBabbageBlock: %w",
+			"BabbageBlock.UnmarshalCBOR: decode block components: %w",
 			err,
 		)
 	}
-	if len(tmp.InvalidTransactions) == 0 ||
-		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
+	var metadataSet common.BabbageTransactionMetadataSet
+	if _, err := cbor.Decode(metadataRaw, &metadataSet); err != nil {
+		return fmt.Errorf(
+			"BabbageBlock.UnmarshalCBOR: decode auxiliary data: %w",
+			err,
+		)
+	}
+	if len(invalidRaw) == 0 || invalidRaw[0]&0xe0 != 0x80 {
 		return errors.New("block invalid transactions must be a CBOR array")
 	}
 	var invalidTransactions []uint64
-	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
+	if _, err := cbor.Decode(invalidRaw, &invalidTransactions); err != nil {
 		return fmt.Errorf(
 			"BabbageBlock.UnmarshalCBOR: decode CBOR array: %w",
 			err,
@@ -128,7 +124,7 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	} else {
 		b.InvalidTransactions = result
 	}
-	if err := tmp.TransactionMetadataSet.ValidateIndices(
+	if err := metadataSet.ValidateIndices(
 		len(parts.Bodies),
 	); err != nil {
 		return fmt.Errorf(
@@ -141,7 +137,7 @@ func (b *BabbageBlock) UnmarshalCBOR(cborData []byte) error {
 	b.BlockHeader = parts.Header
 	b.TransactionBodies = parts.Bodies
 	b.TransactionWitnessSets = parts.Witnesses
-	b.TransactionMetadataSet = tmp.TransactionMetadataSet.TransactionMetadataSet
+	b.TransactionMetadataSet = metadataSet.TransactionMetadataSet
 
 	b.SetCbor(cborData)
 
@@ -378,37 +374,58 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
-	var raw struct {
-		cbor.StructAsArray
-		BlockNumber   cbor.RawMessage
-		Slot          cbor.RawMessage
-		PrevHash      cbor.RawMessage
-		IssuerVkey    cbor.RawMessage
-		VrfKey        cbor.RawMessage
-		VrfResult     cbor.RawMessage
-		BlockBodySize cbor.RawMessage
-		BlockBodyHash cbor.RawMessage
-		OpCert        cbor.RawMessage
-		ProtoVersion  cbor.RawMessage
-	}
-	if _, err := cbor.Decode(cborData, &raw); err != nil {
+	_, headerSize, _ := cbor.ArrayInfo(cborData)
+	cursor, err := cbor.NewImmutableCursor(cborData[headerSize:])
+	if err != nil {
 		return fmt.Errorf(
-			"BabbageBlockHeaderBody.UnmarshalCBOR: cbor decode: %w",
+			"BabbageBlockHeaderBody.UnmarshalCBOR: cbor cursor: %w",
 			err,
 		)
 	}
-	if err := validateFixedLengthByteString(raw.VrfKey, 32, "VRF verification key"); err != nil {
-		return fmt.Errorf(
+	var raw [10][]byte
+	for i := range raw {
+		_, raw[i], err = cursor.DecodeRawView()
+		if err != nil {
+			return fmt.Errorf(
+				"BabbageBlockHeaderBody.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
+		}
+	}
+	if cursor.Position() != len(cborData)-int(headerSize) {
+		return errors.New("trailing data after Babbage header body")
+	}
+	decoded, err := DecodeHeaderBodyFields(raw, cborData)
+	if err != nil {
+		return err
+	}
+	*b = decoded
+	return nil
+}
+
+// DecodeHeaderBodyFields decodes borrowed fields from a checked ten-field
+// header body. Dijkstra uses the same fields after normalizing its wire form.
+func DecodeHeaderBodyFields(
+	raw [10][]byte,
+	cborData []byte,
+) (BabbageBlockHeaderBody, error) {
+	const (
+		vrfKeyField    = 4
+		vrfResultField = 5
+		opCertField    = 8
+	)
+	if err := validateFixedLengthByteString(raw[vrfKeyField], 32, "VRF verification key"); err != nil {
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
 			err,
 		)
 	}
 	if err := common.ValidateDefiniteCBORArrayLength(
-		raw.VrfResult,
+		raw[vrfResultField],
 		2,
 		"VRF result",
 	); err != nil {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: common validate definite cbor array length: %w",
 			err,
 		)
@@ -418,12 +435,15 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		Output cbor.RawMessage
 		Proof  cbor.RawMessage
 	}
-	if _, err := cbor.Decode(raw.VrfResult, &vrfResult); err != nil {
-		return fmt.Errorf("decode VRF result: %w", err)
+	if _, err := cbor.Decode(raw[vrfResultField], &vrfResult); err != nil {
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
+			"decode VRF result: %w",
+			err,
+		)
 	}
 	// Cardano ledger decoding preserves this length; consensus verifies it.
 	if err := validateFixedLengthByteString(vrfResult.Proof, 80, "VRF proof"); err != nil {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
 			err,
 		)
@@ -435,70 +455,88 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		KesPeriod      cbor.RawMessage
 		Signature      cbor.RawMessage
 	}
-	if _, err := cbor.Decode(raw.OpCert, &opCert); err != nil {
-		return fmt.Errorf("decode operational certificate: %w", err)
+	if _, err := cbor.Decode(raw[opCertField], &opCert); err != nil {
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
+			"decode operational certificate: %w",
+			err,
+		)
 	}
 	if err := validateFixedLengthByteString(opCert.HotVkey, 32, "operational certificate hot key"); err != nil {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
 			err,
 		)
 	}
 	if err := validateFixedLengthByteString(opCert.Signature, 64, "operational certificate signature"); err != nil {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
 			err,
 		)
 	}
 	var tmp babbageBlockHeaderBodyWire
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
-		return fmt.Errorf(
-			"BabbageBlockHeaderBody.UnmarshalCBOR: decode babbageBlockHeaderBodyWire: %w",
-			err,
-		)
+	dest := [10]any{
+		&tmp.BlockNumber, &tmp.Slot, &tmp.PrevHash, &tmp.IssuerVkey,
+		&tmp.VrfKey, &tmp.VrfResult, &tmp.BlockBodySize,
+		&tmp.BlockBodyHash, &tmp.OpCert, &tmp.ProtoVersion,
+	}
+	for i, field := range raw {
+		if _, err := cbor.Decode(field, dest[i]); err != nil {
+			return BabbageBlockHeaderBody{}, fmt.Errorf(
+				"decode header body field %d: %w", i, err,
+			)
+		}
 	}
 	if tmp.ProtoVersion.Major > uint64(1<<32-1) {
-		return errors.New("protocol version major exceeds uint32 maximum")
+		return BabbageBlockHeaderBody{}, errors.New(
+			"protocol version major exceeds uint32 maximum",
+		)
 	}
 	if len(tmp.VrfKey) != 32 {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"vrf verification key must be 32 bytes, got %d",
 			len(tmp.VrfKey),
 		)
 	}
 	if len(tmp.VrfResult.Proof) != 80 {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"vrf proof must be 80 bytes, got %d",
 			len(tmp.VrfResult.Proof),
 		)
 	}
 	if tmp.BlockBodySize > uint64(1<<32-1) {
-		return errors.New("block body size exceeds uint32 maximum")
+		return BabbageBlockHeaderBody{}, errors.New(
+			"block body size exceeds uint32 maximum",
+		)
 	}
 	if len(tmp.OpCert.HotVkey) != 32 {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"operational certificate hot key must be 32 bytes, got %d",
 			len(tmp.OpCert.HotVkey),
 		)
 	}
 	if len(tmp.OpCert.Signature) != 64 {
-		return fmt.Errorf(
+		return BabbageBlockHeaderBody{}, fmt.Errorf(
 			"operational certificate signature must be 64 bytes, got %d",
 			len(tmp.OpCert.Signature),
 		)
 	}
 	if tmp.ProtoVersion.Minor > uint64(1<<32-1) {
-		return errors.New("protocol version minor exceeds uint32 maximum")
+		return BabbageBlockHeaderBody{}, errors.New(
+			"protocol version minor exceeds uint32 maximum",
+		)
 	}
 	var prevHash common.Blake2b256
 	// Origin headers encode prev_hash as null. Keep that compatibility scoped
 	// to this field while non-null hashes use the globally strict decoder.
 	if len(tmp.PrevHash) != 1 || tmp.PrevHash[0] != 0xf6 {
 		if _, err := cbor.Decode(tmp.PrevHash, &prevHash); err != nil {
-			return fmt.Errorf("decode previous hash: %w", err)
+			return BabbageBlockHeaderBody{}, fmt.Errorf(
+				"decode previous hash: %w",
+				err,
+			)
 		}
 	}
-	*b = BabbageBlockHeaderBody{
+	b := BabbageBlockHeaderBody{
 		BlockNumber:   tmp.BlockNumber,
 		Slot:          tmp.Slot,
 		PrevHash:      prevHash,
@@ -511,7 +549,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		ProtoVersion:  tmp.ProtoVersion,
 	}
 	b.SetCbor(cborData)
-	return nil
+	return b, nil
 }
 
 type BabbageOpCert struct {

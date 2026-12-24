@@ -23,6 +23,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/muxer"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
+	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // Message IDs follow the LeiosNotify messages CDDL in Cardano Blueprint as
@@ -229,6 +230,9 @@ func (m *MsgBlockAnnouncement) UnmarshalCBOR(data []byte) error {
 			"MsgBlockAnnouncement.UnmarshalCBOR: validate announcement era: %w",
 			err,
 		)
+	}
+	if err := cborwalk.RequireTaggedByteString(tmp.Header.Wrapped); err != nil {
+		return fmt.Errorf("block announcement header: %w", err)
 	}
 	var tag cbor.Tag
 	if _, err := cbor.Decode(tmp.Header.Wrapped, &tag); err != nil {

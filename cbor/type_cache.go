@@ -23,6 +23,8 @@ import (
 )
 
 type genericTypeCache struct {
+	// mu serializes writers replacing the map in types. Readers load types
+	// without it, so a published map is never modified.
 	mu    sync.Mutex
 	types atomic.Pointer[map[reflect.Type]reflect.Type]
 }
