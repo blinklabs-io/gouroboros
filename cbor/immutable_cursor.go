@@ -47,6 +47,9 @@ func NewImmutableArrayItemCursor(data []byte) (*ImmutableCursor, error) {
 	if err != nil {
 		return nil, err
 	}
+	if mode == nil {
+		return nil, errors.New("CBOR decoder mode not initialized")
+	}
 	itemMode, err := arrayItemDecMode(mode)
 	if err != nil {
 		return nil, err

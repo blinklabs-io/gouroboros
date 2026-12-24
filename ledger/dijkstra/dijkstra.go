@@ -401,7 +401,7 @@ func decodeDijkstraBlockArrayViews(
 ) ([4][]byte, int, error) {
 	var views [4][]byte
 	count, headerSize, indefinite := cbor.ArrayInfo(data)
-	if count == expected || indefinite {
+	if data != nil && (count == expected || indefinite) {
 		cursor, err := cbor.NewImmutableArrayItemCursor(data[headerSize:])
 		if err == nil {
 			i := 0
