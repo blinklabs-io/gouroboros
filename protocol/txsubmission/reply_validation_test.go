@@ -452,20 +452,20 @@ func TestServerRequestTxsRejectsBodyOneOverConfiguredLimit(t *testing.T) {
 	require.Nil(t, got)
 }
 
-func TestServerRequestTxsUnsetLimitUsesMaxTxSizeBytes(t *testing.T) {
+func TestServerRequestTxsUnsetLimitUsesMaxTxWireSizeBytes(t *testing.T) {
 	t.Parallel()
 	for name, cfg := range map[string]Config{
 		"unset":      {},
 		"zero":       NewConfig(WithMaxTxSize(0)),
 		"negative":   NewConfig(WithMaxTxSize(-1)),
-		"above_wire": NewConfig(WithMaxTxSize(MaxTxSizeBytes + 1)),
+		"above_wire": NewConfig(WithMaxTxSize(MaxTxWireSizeBytes + 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			peer := newReplyValidationPeerWithConfig(t, cfg)
 			oversized := TxBody{
 				EraId:  uint16(ledger.TxTypeShelley),
-				TxBody: bytes.Repeat([]byte{0xff}, MaxTxSizeBytes+1),
+				TxBody: bytes.Repeat([]byte{0xff}, MaxTxWireSizeBytes+1),
 			}
 			txId := testTxId(uint16(ledger.TxTypeShelley), 0x01)
 			peer.announceTxIds(
@@ -495,8 +495,8 @@ func TestServerRequestTxIdsRejectsAdvertisedSizeOverLimit(t *testing.T) {
 		cfg   Config
 		limit uint32
 	}{
-		"configured": {NewConfig(WithMaxTxSize(1024)), MaxTxSizeBytes},
-		"default":    {Config{}, MaxTxSizeBytes},
+		"configured": {NewConfig(WithMaxTxSize(1024)), MaxTxWireSizeBytes},
+		"default":    {Config{}, MaxTxWireSizeBytes},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -535,7 +535,7 @@ func TestServerRequestTxIdsAcceptsAdvertisedSizeAtLimit(t *testing.T) {
 	peer.announceTxIds(t, []TxIdAndSize{
 		{
 			TxId: testTxId(uint16(ledger.TxTypeShelley), 0x01),
-			Size: MaxTxSizeBytes,
+			Size: MaxTxWireSizeBytes,
 		},
 	})
 }

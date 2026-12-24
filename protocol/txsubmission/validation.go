@@ -106,19 +106,18 @@ func checkRequestTxIdsStyle(blocking bool, ack, req, unacked int) error {
 }
 
 // checkAdvertisedTxSizes refuses an announcement whose advertised size
-// exceeds MaxTxSizeBytes, as the reference implementation does for
-// max_TX_SIZE. It deliberately ignores Config.MaxTxSize: a peer advertises the
-// wrapped wire size of a reply item, a few bytes more than the body that
-// limit is compared with, so a body exactly at the limit is advertised above
-// it.
+// exceeds MaxTxWireSizeBytes. It deliberately ignores Config.MaxTxSize: a peer
+// advertises the wrapped wire size of a reply item, a few bytes more than the
+// body that limit is compared with, so a body exactly at the limit is
+// advertised above it.
 func checkAdvertisedTxSizes(reply []TxIdAndSize) error {
 	for _, txIdAndSize := range reply {
-		if txIdAndSize.Size > MaxTxSizeBytes {
+		if txIdAndSize.Size > MaxTxWireSizeBytes {
 			return invalidTxSubmissionMessage(
 				"transaction ID %x advertised size %d exceeds the limit %d",
 				txIdAndSize.TxId.TxId,
 				txIdAndSize.Size,
-				MaxTxSizeBytes,
+				MaxTxWireSizeBytes,
 			)
 		}
 	}
@@ -232,14 +231,14 @@ func validateAndOrderTxBodies(
 	bodiesById := make(map[TxId]TxBody, len(bodies))
 	for _, body := range bodies {
 		bodySize := len(body.TxBody)
-		if bodySize == 0 || bodySize > MaxTxSizeBytes {
+		if bodySize == 0 || bodySize > MaxTxWireSizeBytes {
 			return nil, rejectReply(
 				ReplyRejectionBodySize,
 				len(bodies),
 				invalidTxSubmissionMessage(
 					"transaction body size %d is outside the accepted range 1..%d",
 					bodySize,
-					MaxTxSizeBytes,
+					MaxTxWireSizeBytes,
 				),
 			)
 		}
@@ -333,15 +332,16 @@ func validateAndOrderTxBodies(
 			} else {
 				difference = actualSize - advertised
 			}
-			if difference > 32 {
+			if difference > TxSizeDiscrepancyBytes {
 				return nil, rejectReply(
 					ReplyRejectionAdvertisedSize,
 					len(bodies),
 					invalidTxSubmissionMessage(
-						"transaction ID %x advertised size %d differs from reply size %d by more than 32 bytes",
+						"transaction ID %x advertised size %d differs from reply size %d by more than %d bytes",
 						actualId.TxId,
 						advertisedSize,
 						bodySize,
+						TxSizeDiscrepancyBytes,
 					),
 				)
 			}

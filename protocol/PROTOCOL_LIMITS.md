@@ -249,6 +249,18 @@ tx-id reply entry that announced each, with a 10% safety margin. It matches
 the tx-submission mux ingress limit the reference implementation enforces, so
 a conforming peer never exceeds it.
 
+A single transaction is bounded by `MaxTxWireSizeBytes` (65,572):
+`MaxTxSizeBytes` plus `TxSizeDiscrepancyBytes` (32). It applies to each
+advertised size in `MsgReplyTxIds`, to each body in `MsgReplyTxs` before it is
+decoded, and to the client's own `RequestTxsFunc` output. A transaction at the
+ledger's `maxTxSize` of 65,536 is encoded and advertised above 65,540, and the
+reference implementation's default inbound checks neither size. A full window
+of bodies at this limit is within `MaxPendingMessageBytes`.
+`Config.MaxTxSize` lowers only the limit the server applies to bodies.
+
+A node running the reference implementation's opt-in V2 inbound disconnects a
+peer that advertises more than 65,540.
+
 Both requests are bounded by the outstanding window, not by the `uint16` wire
 ranges. `MaxRequestCount` and `MaxAckCount` (65,535) describe the ranges of the
 `MsgRequestTxIds` count fields and no longer bound either request path;
@@ -471,7 +483,7 @@ subsequent items available to the caller.
 | Handshake proposal/acceptance | 5,760 bytes | Version-map and supported-version counts are derived from the byte budget and checked before allocation. Duplicate versions, refusal arrays over three fields and nesting beyond depth 4 are rejected. |
 | Keep Alive | 65,535 bytes | Cookies and message discriminants have fixed scalar shapes. |
 | Peer Sharing responses | 5,760 bytes; up to 255 addresses on the wire; server emission is capped at 230 | Address count and each address's nesting are checked before typed decoding. |
-| Tx Submission | 65,535 bytes in Init/Idle/Done; 2,500,000 bytes in reply states; 721,424-byte ingress limit | Collection counts are capped at 10 before allocation; transaction bodies are capped at 65,540 bytes each and 655,400 decoded bytes per reply. |
+| Tx Submission | 65,535 bytes in Init/Idle/Done; 2,500,000 bytes in reply states; 721,424-byte ingress limit | Collection counts are capped at 10 before allocation; transaction bodies are capped at 65,572 bytes each (`MaxTxWireSizeBytes`) and 655,720 decoded bytes per reply (`MaxDecodedTxBytes`). |
 | Chain Sync find-intersect | 462,000 bytes N2N; 8 MiB N2C; 131,073 points maximum | Point fields are preflighted before the point slice is decoded. The point hash must be exactly 32 bytes. |
 | Block Fetch block replies | 2,500,000 bytes per block; client range allowance follows outstanding requests | Blocks remain raw CBOR until the caller decodes them. |
 | Local State Query query/result | Effective read-buffer allowance | Query input sets have their own 10,000-item request bound. Result maps retain the normal decoder's larger allowance, including whole-UTxO queries. Raw result storage grows with the actual encoded payload. |
