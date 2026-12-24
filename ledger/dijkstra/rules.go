@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"math/big"
 	"reflect"
@@ -2046,6 +2047,7 @@ func dijkstraScriptLevels(
 		}
 		levels = append(levels, level)
 	}
+	maps.Copy(available, dijkstraCreatedOutputScripts(tx))
 	for idx := range levels {
 		levels[idx].view = levels[idx].view.WithAvailableScripts(
 			levels[idx].tx,
@@ -2112,6 +2114,44 @@ func dijkstraWitnessRuleLevels(
 		levels[len(levels)-1].subLevels = levels[:len(levels)-1]
 	}
 	return levels, available, nil
+}
+
+// ScriptSupplyingOutputs returns the outputs whose reference scripts the
+// whole batch provides (CIP-0172): the top-level outputs, the collateral
+// return whether or not it is collected, and every sub-transaction's outputs.
+// It matches getRefScriptsFromCreatedTxOuts in cardano-ledger
+// (eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs).
+func (t DijkstraTransaction) ScriptSupplyingOutputs() []common.TransactionOutput {
+	ret := slices.Clone(t.Outputs())
+	if collateralReturn := t.CollateralReturn(); collateralReturn != nil {
+		ret = append(ret, collateralReturn)
+	}
+	subTxs := t.Body.TxSubTransactions.Items()
+	for idx := range subTxs {
+		ret = append(ret, subTxs[idx].Body.Outputs()...)
+	}
+	return ret
+}
+
+// ScriptSupplyingOutputs returns the batch's outputs, not this level's: a
+// script created by any level is available to all of them.
+func (t dijkstraConwayFeatureTransaction) ScriptSupplyingOutputs() []common.TransactionOutput {
+	if batch, ok := t.Transaction.(*DijkstraTransaction); ok {
+		return batch.ScriptSupplyingOutputs()
+	}
+	return nil
+}
+
+func dijkstraCreatedOutputScripts(
+	tx *DijkstraTransaction,
+) map[common.ScriptHash]common.Script {
+	ret := make(map[common.ScriptHash]common.Script)
+	for _, output := range tx.ScriptSupplyingOutputs() {
+		if candidate := output.ScriptRef(); candidate != nil {
+			ret[candidate.Hash()] = candidate
+		}
+	}
+	return ret
 }
 
 // dijkstraResolvableLevelInputs resolves a level's inputs as the witness
@@ -4348,7 +4388,8 @@ func witnessSetHasPlutus(wits common.TransactionWitnessSet) bool {
 
 // UtxoValidateScriptWitnesses compares globally supplied Dijkstra scripts to
 // the scripts required across all transaction levels. Reference scripts from
-// any level satisfy requirements without requiring a duplicate witness.
+// any level's inputs or created outputs satisfy requirements, and make a
+// witness for the same script extraneous.
 func UtxoValidateScriptWitnesses(
 	tx common.Transaction,
 	slot uint64,
@@ -4366,6 +4407,9 @@ func UtxoValidateScriptWitnesses(
 	required := make(map[common.ScriptHash]struct{})
 	referenceScripts := make(map[common.ScriptHash]struct{})
 	witnessScripts := make(map[common.ScriptHash]struct{})
+	for hash := range dijkstraCreatedOutputScripts(dijkstraTx) {
+		referenceScripts[hash] = struct{}{}
+	}
 	for _, level := range levels {
 		for _, purpose := range dijkstraRequiredScriptPurposes(level) {
 			required[purpose.purpose.ScriptHash()] = struct{}{}
