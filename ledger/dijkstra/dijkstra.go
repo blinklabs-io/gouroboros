@@ -402,7 +402,7 @@ func decodeDijkstraBlockArrayViews(
 	var views [4][]byte
 	count, headerSize, indefinite := cbor.ArrayInfo(data)
 	if count == expected || indefinite {
-		cursor, err := cbor.NewImmutableCursor(data[headerSize:])
+		cursor, err := cbor.NewImmutableArrayItemCursor(data[headerSize:])
 		if err == nil {
 			i := 0
 			for ; i < expected; i++ {
@@ -418,11 +418,12 @@ func decodeDijkstraBlockArrayViews(
 			}
 			if err == nil && i == expected {
 				position := cursor.Position()
-				if !indefinite && position == len(data)-int(headerSize) {
-					return views, expected, nil
+				complete := !indefinite && position == len(data)-int(headerSize)
+				if indefinite {
+					complete = position+1 == len(data)-int(headerSize) &&
+						data[int(headerSize)+position] == 0xff
 				}
-				if indefinite && position+1 == len(data)-int(headerSize) &&
-					data[int(headerSize)+position] == 0xff {
+				if complete {
 					return views, expected, nil
 				}
 			}
@@ -3155,7 +3156,11 @@ func newDijkstraTransactionFromCbor(
 func newDijkstraBlockTransactionFromCbor(
 	data []byte,
 ) (*DijkstraTransaction, error) {
-	txArray, itemCount, err := decodeDijkstraBlockArrayViews(data, 4)
+	var ret DijkstraTransaction
+	// Nested fields retain CBOR views, so decode them from this transaction's
+	// owned encoding rather than from the caller's entire block buffer.
+	ret.SetCbor(data)
+	txArray, itemCount, err := decodeDijkstraBlockArrayViews(ret.Cbor(), 4)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"newDijkstraBlockTransactionFromCbor: decode CBOR array: %w",
@@ -3172,7 +3177,6 @@ func newDijkstraBlockTransactionFromCbor(
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode TxIsValid: %w", err)
 	}
-	var ret DijkstraTransaction
 	if _, err := cbor.Decode(txArray[0], &ret.Body); err != nil {
 		return nil, fmt.Errorf("failed to decode transaction body: %w", err)
 	}
@@ -3191,7 +3195,6 @@ func newDijkstraBlockTransactionFromCbor(
 		)
 	}
 	ret.TxIsValid = txIsValid
-	ret.SetCbor(data)
 	return &ret, nil
 }
 

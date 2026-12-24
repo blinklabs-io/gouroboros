@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"bytes"
 	"testing"
 	"unsafe"
 
@@ -81,6 +82,35 @@ func TestDijkstraBlockArrayViews(t *testing.T) {
 	var decoded []cbor.RawMessage
 	_, originalErr := cbor.Decode(malformed, &decoded)
 	require.EqualError(t, err, originalErr.Error())
+}
+
+func TestDijkstraBlockBodyDoesNotRetainCallerBuffer(t *testing.T) {
+	encoded := []byte{
+		0x83, 0x81, 0x84, 0xa3, 0x00, 0x80, 0x01, 0x80,
+		0x02, 0x00, 0xa0, 0xf6, 0xf5, 0xf6, 0xf6,
+	}
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(encoded))
+	require.Len(t, body.Transactions, 1)
+	stored := bytes.Clone(body.Transactions[0].Body.Cbor())
+	require.Equal(t, uint64(0), body.Transactions[0].Body.TxFee)
+	encoded[9] = 0x01
+	require.Equal(t, stored, body.Transactions[0].Body.Cbor())
+	remarshaled, err := body.Transactions[0].Body.MarshalCBOR()
+	require.NoError(t, err)
+	require.Equal(t, stored, remarshaled)
+}
+
+func TestDijkstraBlockBodyCountsOuterNestingLevel(t *testing.T) {
+	nested := bytes.Repeat([]byte{0x81}, cbor.MaxNestedLevels)
+	nested = append(nested, 0xf6)
+	encoded := make([]byte, 0, len(nested)+3)
+	encoded = append(encoded, 0x83, 0x80)
+	encoded = append(encoded, nested...)
+	encoded = append(encoded, 0xf6)
+	var body DijkstraBlockBody
+	err := body.UnmarshalCBOR(encoded)
+	require.ErrorContains(t, err, "exceeded max nested level")
 }
 
 // The Dijkstra CDDL bounds the Leios signers bitfield at

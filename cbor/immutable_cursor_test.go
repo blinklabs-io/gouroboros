@@ -127,6 +127,31 @@ func TestImmutableCursorDecodeRawView(t *testing.T) {
 	require.Equal(t, copying.Position(), view.Position())
 }
 
+func TestImmutableArrayItemCursorCountsOuterArray(t *testing.T) {
+	limit := cbor.MaxNestedLevels
+	for _, tc := range []struct {
+		name  string
+		depth int
+		valid bool
+	}{
+		{"at limit", limit - 1, true},
+		{"over limit", limit, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := append(bytes.Repeat([]byte{0x81}, tc.depth), 0x00)
+			cursor, err := cbor.NewImmutableArrayItemCursor(item)
+			require.NoError(t, err)
+			_, _, err = cursor.DecodeRawView()
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, len(item), cursor.Position())
+			} else {
+				require.ErrorContains(t, err, "exceeded max nested level")
+			}
+		})
+	}
+}
+
 type editingItem struct{ calls int }
 
 func (m *editingItem) UnmarshalCBOR(data []byte) error {
