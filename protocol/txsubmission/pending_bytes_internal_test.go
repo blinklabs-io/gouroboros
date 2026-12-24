@@ -539,7 +539,7 @@ func windowTxIdAndSizes(n int) []TxIdAndSize {
 	for i, txId := range windowTxIds(n) {
 		txIds = append(txIds, TxIdAndSize{
 			TxId: txId,
-			Size: uint32(MaxTxSizeBytes + i%2),
+			Size: uint32(MaxTxWireSizeBytes - i%2),
 		})
 	}
 	return txIds
@@ -796,7 +796,7 @@ func maxSizeTxBodies(n int) []TxBody {
 	for range n {
 		bodies = append(
 			bodies,
-			TxBody{EraId: 6, TxBody: make([]byte, MaxTxSizeBytes)},
+			TxBody{EraId: 6, TxBody: make([]byte, MaxTxWireSizeBytes)},
 		)
 	}
 	return bodies

@@ -521,7 +521,7 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 		requestedTxIds,
 		txs,
 		advertisedSizes,
-		MaxTxSizeBytes,
+		MaxTxWireSizeBytes,
 	)
 	if err != nil {
 		// The callback produced these bodies, not a peer, so a rejection

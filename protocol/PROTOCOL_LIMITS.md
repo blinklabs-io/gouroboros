@@ -248,6 +248,18 @@ tx-id reply entry that announced each, with a 10% safety margin. It matches
 the tx-submission mux ingress limit the reference implementation enforces, so
 a conforming peer never exceeds it.
 
+A single transaction is bounded by `MaxTxWireSizeBytes` (65,572):
+`MaxTxSizeBytes` plus `TxSizeDiscrepancyBytes` (32). It applies to each
+advertised size in `MsgReplyTxIds`, to each body in `MsgReplyTxs` before it is
+decoded, and to the client's own `RequestTxsFunc` output. A transaction at the
+ledger's `maxTxSize` of 65,536 is encoded and advertised above 65,540, and the
+reference implementation's default inbound checks neither size. A full window
+of bodies at this limit is within `MaxPendingMessageBytes`.
+`Config.MaxTxSize` lowers only the limit the server applies to bodies.
+
+A node running the reference implementation's opt-in V2 inbound disconnects a
+peer that advertises more than 65,540.
+
 Both requests are bounded by the outstanding window, not by the `uint16` wire
 ranges. `MaxRequestCount` and `MaxAckCount` (65,535) describe the ranges of the
 `MsgRequestTxIds` count fields and no longer bound either request path;
