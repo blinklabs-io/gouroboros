@@ -15,10 +15,12 @@
 package dijkstra
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 )
@@ -112,12 +114,21 @@ func definiteLengthForm(raw []byte, opaque ...[]int) ([]byte, error) {
 	if end != len(raw) {
 		return nil, errors.New("trailing data after CBOR item")
 	}
-	return out, nil
+	return rewrite.applyHeads(out), nil
 }
 
 type definiteWalker struct {
 	opaque [][]int
 	path   []int
+	// heads holds the multi-byte definite heads still to be written in place
+	// of the placeholder bytes, in the order their containers ended.
+	heads []pendingHead
+}
+
+// pendingHead is a definite head longer than the one placeholder byte at pos.
+type pendingHead struct {
+	pos  int
+	head []byte
 }
 
 // walk reads the item at raw[off:] and, when out is not nil, appends its
@@ -255,7 +266,7 @@ func (n *definiteWalker) walkContainer(
 		count++
 	}
 	if out != nil && headPos >= 0 {
-		*out = patchCBORHead(*out, headPos, major, count)
+		n.patchHead(*out, headPos, major, count)
 	}
 	return pos, nil
 }
@@ -388,20 +399,44 @@ func appendCBORHead(dst []byte, major byte, arg uint64) []byte {
 	}
 }
 
-// patchCBORHead replaces the single placeholder byte at headPos with the
-// definite head for count items (pairs for a map), shifting the items already
-// written when the head needs more than one byte.
-func patchCBORHead(dst []byte, headPos int, major byte, count uint64) []byte {
+// patchHead replaces the placeholder byte at headPos with the definite head
+// for count items (pairs for a map). A head longer than one byte is recorded
+// for applyHeads, because shifting the items already written would copy every
+// descendant again for each enclosing container.
+func (n *definiteWalker) patchHead(
+	dst []byte,
+	headPos int,
+	major byte,
+	count uint64,
+) {
 	head := appendCBORHead(nil, major, count)
-	if len(head) == 1 {
-		dst[headPos] = head[0]
-		return dst
+	dst[headPos] = head[0]
+	if len(head) > 1 {
+		n.heads = append(n.heads, pendingHead{pos: headPos, head: head})
 	}
-	extra := len(head) - 1
-	dst = append(dst, make([]byte, extra)...)
-	copy(dst[headPos+len(head):], dst[headPos+1:len(dst)-extra])
-	copy(dst[headPos:], head)
-	return dst
+}
+
+// applyHeads writes the recorded multi-byte heads into out, copying each
+// byte once.
+func (n *definiteWalker) applyHeads(out []byte) []byte {
+	if len(n.heads) == 0 {
+		return out
+	}
+	slices.SortFunc(n.heads, func(a, b pendingHead) int {
+		return cmp.Compare(a.pos, b.pos)
+	})
+	extra := 0
+	for _, h := range n.heads {
+		extra += len(h.head) - 1
+	}
+	ret := make([]byte, 0, len(out)+extra)
+	prev := 0
+	for _, h := range n.heads {
+		ret = append(ret, out[prev:h.pos]...)
+		ret = append(ret, h.head...)
+		prev = h.pos + 1
+	}
+	return append(ret, out[prev:]...)
 }
 
 // skipCBORItem returns the offset just past the item at raw[off:] without
