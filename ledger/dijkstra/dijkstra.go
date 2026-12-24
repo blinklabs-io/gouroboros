@@ -39,9 +39,6 @@ const (
 
 	// vrfOutputSize is the size of the VRF output in a Dijkstra header.
 	vrfOutputSize = 64
-	// headerVrfResultIndex is the position of the VRF result in a header
-	// body.
-	headerVrfResultIndex = 5
 
 	EraIdDijkstra   = 7
 	EraNameDijkstra = "Dijkstra"
