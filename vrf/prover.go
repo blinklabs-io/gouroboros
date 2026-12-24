@@ -64,6 +64,20 @@ func (p *PreparedProver) Prove(alpha []byte) ([]byte, []byte, error) {
 	return prove(p.state.secretKey, alpha, p.state.publicKey[:])
 }
 
+// Output evaluates the VRF input without constructing a proof. Use Prove when
+// the output needs to be verified by another party.
+func (p *PreparedProver) Output(alpha []byte) ([]byte, error) {
+	if p == nil || p.state == nil {
+		return evaluateOutput(nil, alpha, nil)
+	}
+	p.state.mu.RLock()
+	defer p.state.mu.RUnlock()
+	if p.state.destroyed {
+		return evaluateOutput(p.state.secretKey, alpha, nil)
+	}
+	return evaluateOutput(p.state.secretKey, alpha, p.state.publicKey[:])
+}
+
 // PublicKey returns an independent copy of the verification key. It is never
 // nil; a nil or zero-value prover has no key and yields an empty slice.
 func (p *PreparedProver) PublicKey() []byte {

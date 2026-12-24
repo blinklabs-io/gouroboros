@@ -303,6 +303,11 @@ func (s *SimpleVRFSigner) Prove(input []byte) ([]byte, []byte, error) {
 	return s.prover.Prove(input)
 }
 
+// Output evaluates a VRF input without constructing a proof.
+func (s *SimpleVRFSigner) Output(input []byte) ([]byte, error) {
+	return s.prover.Output(input)
+}
+
 // PublicKey returns the VRF verification key.
 func (s *SimpleVRFSigner) PublicKey() []byte {
 	return s.publicKey

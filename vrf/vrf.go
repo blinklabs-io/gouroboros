@@ -209,6 +209,30 @@ func prove(secretKey []byte, alpha []byte, publicKey []byte) ([]byte, []byte, er
 	return proofSlice, output, nil
 }
 
+// evaluateOutput derives the VRF output without constructing a proof. A
+// caller that publishes a VRF claim must use prove to obtain its proof.
+func evaluateOutput(secretKey, alpha, publicKey []byte) ([]byte, error) {
+	if len(secretKey) != SeedSize {
+		return nil, errors.New("secret key must be 32 bytes")
+	}
+	skHash := sha512.Sum512(secretKey)
+	defer cryptoutil.Wipe(skHash[:])
+	xScalar := edwards25519.NewScalar()
+	defer cryptoutil.WipeScalar(xScalar)
+	if _, err := xScalar.SetBytesWithClamping(skHash[:32]); err != nil {
+		return nil, err
+	}
+	if publicKey == nil {
+		publicKey = (&edwards25519.Point{}).ScalarBaseMult(xScalar).Bytes()
+	}
+	H, _, err := hashToCurveElligator2Encoded(publicKey, alpha)
+	if err != nil {
+		return nil, err
+	}
+	Gamma := (&edwards25519.Point{}).ScalarMult(xScalar, H)
+	return gammaToHash(Gamma), nil
+}
+
 // VerifyAndHash verifies a VRF proof and returns the hash output.
 func VerifyAndHash(publicKey []byte, proof []byte, msg []byte) ([]byte, error) {
 	Y := &edwards25519.Point{}

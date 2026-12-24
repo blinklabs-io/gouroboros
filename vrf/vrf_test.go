@@ -115,6 +115,51 @@ func TestPreparedProverMatchesStandaloneProof(t *testing.T) {
 	}
 }
 
+func TestPreparedProverOutputMatchesProof(t *testing.T) {
+	seeds := [][]byte{
+		testSeed,
+		bytes.Repeat([]byte{0}, SeedSize),
+		bytes.Repeat([]byte{0xff}, SeedSize),
+	}
+	inputs := [][]byte{nil, []byte("leader slot"), bytes.Repeat([]byte{0x42}, 256)}
+	nonces := []common.Nonce{
+		{Type: common.NonceTypeNeutral},
+		{Type: common.NonceTypeNonce, Value: [32]byte{1, 2, 3}},
+	}
+	for _, nonce := range nonces {
+		cpraos, err := MkInputVrfFromNonce(42, nonce)
+		require.NoError(t, err)
+		tpraos, err := MkSeedTPraosFromNonce(42, nonce, SeedL())
+		require.NoError(t, err)
+		inputs = append(inputs, cpraos, tpraos)
+	}
+	for _, seed := range seeds {
+		prover, err := NewPreparedProver(seed)
+		require.NoError(t, err)
+		for _, input := range inputs {
+			proof, want, err := prover.Prove(input)
+			require.NoError(t, err)
+			got, err := prover.Output(input)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+			fromProof, err := ProofToHash(proof)
+			require.NoError(t, err)
+			require.Equal(t, fromProof, got)
+		}
+		prover.Destroy()
+		got, err := prover.Output([]byte("after destroy"))
+		require.NoError(t, err)
+		_, want, err := prover.Prove([]byte("after destroy"))
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	var nilProver *PreparedProver
+	_, err := nilProver.Output(nil)
+	require.EqualError(t, err, "secret key must be 32 bytes")
+	_, err = (&PreparedProver{}).Output(nil)
+	require.EqualError(t, err, "secret key must be 32 bytes")
+}
+
 func TestPreparedProverDestroyPreservesSignerBehavior(t *testing.T) {
 	prover, err := NewPreparedProver(testSeed)
 	require.NoError(t, err)
@@ -161,19 +206,22 @@ func TestPreparedProverConcurrentProveAndDestroy(t *testing.T) {
 	prover, err := NewPreparedProver(testSeed)
 	require.NoError(t, err)
 	alpha := []byte("concurrent")
-	liveProof, _, err := Prove(testSeed, alpha)
+	liveProof, liveOutput, err := Prove(testSeed, alpha)
 	require.NoError(t, err)
-	zeroProof, _, err := Prove(make([]byte, SeedSize), alpha)
+	zeroProof, zeroOutput, err := Prove(make([]byte, SeedSize), alpha)
 	require.NoError(t, err)
 	const provers = 8
 	start := make(chan struct{})
 	proofs := make([][]byte, provers)
+	outputs := make([][]byte, provers)
 	errs := make([]error, provers)
+	outputErrs := make([]error, provers)
 	var wg sync.WaitGroup
 	for i := range provers {
 		wg.Go(func() {
 			<-start
 			proofs[i], _, errs[i] = prover.Prove(alpha)
+			outputs[i], outputErrs[i] = prover.Output(alpha)
 		})
 	}
 	wg.Go(func() {
@@ -184,10 +232,15 @@ func TestPreparedProverConcurrentProveAndDestroy(t *testing.T) {
 	wg.Wait()
 	for i := range provers {
 		require.NoError(t, errs[i])
+		require.NoError(t, outputErrs[i])
 		require.Condition(t, func() bool {
 			return bytes.Equal(proofs[i], liveProof) ||
 				bytes.Equal(proofs[i], zeroProof)
 		}, "proof %d is neither the live nor the destroyed signer's proof", i)
+		require.Condition(t, func() bool {
+			return bytes.Equal(outputs[i], liveOutput) ||
+				bytes.Equal(outputs[i], zeroOutput)
+		}, "output %d is neither the live nor the destroyed signer's output", i)
 	}
 }
 
