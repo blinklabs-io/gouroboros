@@ -25,6 +25,6 @@ type UnsupportedGovAction struct {
 	common.GovActionBase
 }
 
-func (UnsupportedGovAction) ToPlutusData() data.PlutusData {
-	return data.NewConstr(0)
+func (UnsupportedGovAction) ToPlutusData() (data.PlutusData, error) {
+	return data.NewConstr(0), nil
 }

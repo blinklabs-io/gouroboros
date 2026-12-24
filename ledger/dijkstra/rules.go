@@ -3544,7 +3544,10 @@ func dijkstraPlutusV4RedeemerKeys(
 	for key := range wits.Redeemers().Iter() {
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		if _, ok := available[purpose.ScriptHash()].(common.PlutusV4Script); ok {
 			ret[key] = struct{}{}
@@ -3590,7 +3593,10 @@ func validateDijkstraPlutusV4Scripts(
 		}
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		candidate, ok := available[purpose.ScriptHash()].(common.PlutusV4Script)
 		if !ok {
@@ -4007,6 +4013,10 @@ func validateGuardingPlutusScripts(
 				guardingRedeemer(redeemerKey, redeemerValue),
 				purpose,
 			)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV3,
 				pp.ProtocolVersion.Major,
@@ -4017,7 +4027,7 @@ func validateGuardingPlutusScripts(
 			}
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)
@@ -4038,6 +4048,10 @@ func validateGuardingPlutusScripts(
 				txInfoV2Cached = script.NewCachedTxInfo(txInfoV2)
 			}
 			ctx := script.NewScriptContextV1V2(txInfoV2Cached, purpose)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV2,
 				pp.ProtocolVersion.Major,
@@ -4051,7 +4065,7 @@ func validateGuardingPlutusScripts(
 				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)
@@ -4072,6 +4086,10 @@ func validateGuardingPlutusScripts(
 				txInfoV1Cached = script.NewCachedTxInfo(txInfoV1)
 			}
 			ctx := script.NewScriptContextV1V2(txInfoV1Cached, purpose)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV1,
 				pp.ProtocolVersion.Major,
@@ -4085,7 +4103,7 @@ func validateGuardingPlutusScripts(
 				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)

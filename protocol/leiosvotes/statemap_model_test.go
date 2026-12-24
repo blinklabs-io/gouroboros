@@ -300,14 +300,14 @@ func TestRequestNextAfterStoppedSyncGetsOwnVote(t *testing.T) {
 	})
 	m := muxer.New(connA)
 	t.Cleanup(func() { _ = m.Stop(context.Background()) })
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRequestNextCount(2),
 		WithVoteFunc(func(CallbackContext, Vote) error {
 			return ErrStopVoteProcess
 		}),
 	)
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId(), Muxer: m},
 		&cfg,
 	)

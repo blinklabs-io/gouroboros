@@ -223,7 +223,10 @@ func (c *Connection) synchronizeByronSlotsPerEpoch() error {
 		c.blockFetchConfig = &config
 	}
 	if c.chainSyncConfig == nil {
-		config := chainsync.NewConfig()
+		config, err := chainsync.NewConfig()
+		if err != nil {
+			return fmt.Errorf("create ChainSync config: %w", err)
+		}
 		c.chainSyncConfig = &config
 	}
 	c.blockFetchConfig.ByronSlotsPerEpoch = slotsPerEpoch
@@ -1137,7 +1140,18 @@ func (c *Connection) setupConnection() error {
 			c.leiosFetch = leiosfetch.New(protoOptions, c.leiosFetchConfig)
 		}
 		if c.leiosVotesConfig != nil {
-			c.leiosVotes = leiosvotes.New(protoOptions, c.leiosVotesConfig)
+			leiosVotes, err := leiosvotes.New(
+				protoOptions,
+				c.leiosVotesConfig,
+			)
+			if err != nil {
+				// Release the setup lock first: Close takes it to stop
+				// the protocols.
+				c.protocolMu.Unlock()
+				_ = c.Close(context.Background())
+				return fmt.Errorf("create LeiosVotes protocol: %w", err)
+			}
+			c.leiosVotes = leiosVotes
 		}
 		if c.perasVotesConfig != nil {
 			if versionData, ok := c.handshakeVersionData.(interface {

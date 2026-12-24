@@ -54,7 +54,7 @@ func newTipHarness(t *testing.T, clientErrors chan error) *tipHarness {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseRoll := func() { releaseOnce.Do(func() { close(release) }) }
-	serverCfg := NewConfig(
+	serverCfg := mustNewConfig(
 		WithFindIntersectFunc(func(
 			CallbackContext, []pcommon.Point,
 		) (pcommon.Point, Tip, error) {
@@ -81,7 +81,7 @@ func newTipHarness(t *testing.T, clientErrors chan error) *tipHarness {
 		Mode:      protocol.ProtocolModeNodeToClient,
 	}, &serverCfg)
 
-	clientCfg := NewConfig(
+	clientCfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRollBackwardFunc(func(CallbackContext, pcommon.Point, Tip) error {
 			return nil
@@ -206,7 +206,7 @@ func TestSlowDoneWithNothingOwedIsNotAbandoned(t *testing.T) {
 	clientMuxer := muxer.New(clientConn)
 	t.Cleanup(func() { _ = clientMuxer.Stop(context.Background()) })
 	clientErrors := make(chan error, 4)
-	clientCfg := NewConfig()
+	clientCfg := mustNewConfig()
 	client := NewClient(protocol.ProtocolOptions{
 		Muxer:     clientMuxer,
 		ErrorChan: clientErrors,

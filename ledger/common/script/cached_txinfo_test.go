@@ -25,7 +25,7 @@ import (
 
 func encodeContext(t testing.TB, sc script.ScriptContext) []byte {
 	t.Helper()
-	b, err := data.Encode(sc.ToPlutusData())
+	b, err := data.Encode(mustToPlutusData(t, sc))
 	require.NoError(t, err)
 	return b
 }
@@ -136,7 +136,7 @@ func BenchmarkTxInfoContextPerRedeemer(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			for range redeemers {
-				_ = script.NewScriptContextV1V2(txInfo, purpose).ToPlutusData()
+				mustToPlutusData(b, script.NewScriptContextV1V2(txInfo, purpose))
 			}
 		}
 	})
@@ -145,7 +145,7 @@ func BenchmarkTxInfoContextPerRedeemer(b *testing.B) {
 		for b.Loop() {
 			cached := script.NewCachedTxInfo(txInfo)
 			for range redeemers {
-				_ = script.NewScriptContextV1V2(cached, purpose).ToPlutusData()
+				mustToPlutusData(b, script.NewScriptContextV1V2(cached, purpose))
 			}
 		}
 	})

@@ -132,7 +132,7 @@ func TestCardanoNodeInlinedCertRbs(t *testing.T) {
 	targetSet := make(chan struct{})
 	reached := make(chan struct{})
 	var reachedOnce sync.Once
-	chainSyncConfig := chainsync.NewConfig(
+	chainSyncConfig := mustChainSyncConfig(
 		chainsync.WithRollBackwardFunc(
 			func(
 				_ chainsync.CallbackContext,

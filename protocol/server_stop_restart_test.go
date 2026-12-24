@@ -115,7 +115,7 @@ var restartingServerCases = []restartingServerCase{
 		done:       leiosvotes.NewMsgDone(),
 		newServer: func(o protocol.ProtocolOptions) restartingServer {
 			o.Mode = protocol.ProtocolModeNodeToNode
-			return leiosvotes.NewServer(o, nil)
+			return mustLeiosVotesServer(o)
 		},
 	},
 	{

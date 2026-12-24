@@ -25,7 +25,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol/keepalive"
 	"github.com/blinklabs-io/gouroboros/protocol/leiosfetch"
 	"github.com/blinklabs-io/gouroboros/protocol/leiosnotify"
-	"github.com/blinklabs-io/gouroboros/protocol/leiosvotes"
 	"github.com/blinklabs-io/gouroboros/protocol/localmessagenotification"
 	"github.com/blinklabs-io/gouroboros/protocol/localmessagesubmission"
 	"github.com/blinklabs-io/gouroboros/protocol/localstatequery"
@@ -55,7 +54,7 @@ func closeClassificationProtocols(t *testing.T) map[string]*protocol.Protocol {
 		"keepalive":   keepalive.NewServer(n2n, nil),
 		"leiosfetch":  leiosfetch.NewServer(n2n, nil),
 		"leiosnotify": leiosnotify.NewServer(n2n, nil),
-		"leiosvotes":  leiosvotes.NewServer(n2n, nil),
+		"leiosvotes":  mustLeiosVotesServer(n2n),
 		"localmessagenotification": localmessagenotification.NewServer(
 			n2c,
 			nil,
@@ -77,7 +76,7 @@ func closeClassificationProtocols(t *testing.T) map[string]*protocol.Protocol {
 		"keepalive/client":   keepalive.NewClient(n2n, nil).Protocol,
 		"leiosfetch/client":  leiosfetch.NewClient(n2n, nil).Protocol,
 		"leiosnotify/client": leiosnotify.NewClient(n2n, nil).Protocol,
-		"leiosvotes/client":  leiosvotes.NewClient(n2n, nil).Protocol,
+		"leiosvotes/client":  mustLeiosVotesClient(n2n).Protocol,
 		"localmessagenotification/client": localmessagenotification.NewClient(
 			n2c, nil,
 		).Protocol,

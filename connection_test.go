@@ -889,7 +889,7 @@ func TestErrorOnUngracefulClose(t *testing.T) {
 	var releaseCallback sync.Once
 	release := func() { releaseCallback.Do(func() { close(callbackDone) }) }
 	defer release()
-	chainSyncCfg := chainsync.NewConfig(
+	chainSyncCfg := mustChainSyncConfig(
 		chainsync.WithFindIntersectFunc(
 			func(ctx chainsync.CallbackContext, _ []pcommon.Point) (pcommon.Point, chainsync.Tip, error) {
 				callbackEntered <- ctx.ConnectionDoneChan

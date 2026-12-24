@@ -34,8 +34,16 @@ type Server struct {
 	stopped bool
 }
 
-func NewServer(protoOptions protocol.ProtocolOptions, cfg *Config) *Server {
-	cfg = normalizeConfig(cfg)
+// NewServer returns a LeiosVotes server. It returns an error if cfg is
+// invalid.
+func NewServer(
+	protoOptions protocol.ProtocolOptions,
+	cfg *Config,
+) (*Server, error) {
+	cfg, err := normalizeConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		config:       cfg,
 		protoOptions: protoOptions,
@@ -46,7 +54,7 @@ func NewServer(protoOptions protocol.ProtocolOptions, cfg *Config) *Server {
 		ConnectionDoneChan: protoOptions.ConnectionDoneChan,
 	}
 	s.initProtocol()
-	return s
+	return s, nil
 }
 
 func (s *Server) initProtocol() bool {

@@ -165,7 +165,8 @@ Configuration limits are:
 | Receive queue size | 100 messages | 75 |
 
 `MaxPendingMessageBytes` is 462,000 bytes. `WithPipelineLimit` and
-`WithRecvQueueSize` reject negative values and values above their maximum.
+`WithRecvQueueSize` are checked by `NewConfig`, which returns an error for
+negative values and values above their maximum.
 
 Find-intersect applies an additional decoded-allocation bound of 131,073
 points in both node-to-node and node-to-client modes. The effective count is

@@ -144,10 +144,13 @@ protoOptions := protocol.ProtocolOptions{
 }
 
 // Create protocol config with callbacks
-cfg := chainsync.NewConfig(
+cfg, err := chainsync.NewConfig(
     chainsync.WithRollForwardFunc(handleRollForward),
     chainsync.WithRollBackwardFunc(handleRollBackward),
 )
+if err != nil {
+    return err
+}
 
 // Create protocol instance
 cs := chainsync.New(protoOptions, &cfg)

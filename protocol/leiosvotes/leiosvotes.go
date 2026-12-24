@@ -191,21 +191,32 @@ type (
 	VoteFunc        func(CallbackContext, Vote) error
 )
 
-func New(protoOptions protocol.ProtocolOptions, cfg *Config) *LeiosVotes {
-	cfg = normalizeConfig(cfg)
-	v := &LeiosVotes{
-		Client: NewClient(protoOptions, cfg),
-		Server: NewServer(protoOptions, cfg),
+// New returns a LeiosVotes protocol. It returns an error if cfg is invalid.
+func New(
+	protoOptions protocol.ProtocolOptions,
+	cfg *Config,
+) (*LeiosVotes, error) {
+	cfg, err := normalizeConfig(cfg)
+	if err != nil {
+		return nil, err
 	}
-	return v
+	client, err := NewClient(protoOptions, cfg)
+	if err != nil {
+		return nil, err
+	}
+	server, err := NewServer(protoOptions, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &LeiosVotes{Client: client, Server: server}, nil
 }
 
 type LeiosVotesOptionFunc func(*Config)
 
-func normalizeConfig(cfg *Config) *Config {
+func normalizeConfig(cfg *Config) (*Config, error) {
 	if cfg == nil {
-		tmpCfg := NewConfig()
-		return &tmpCfg
+		tmpCfg := defaultConfig()
+		return &tmpCfg, nil
 	}
 	ret := *cfg
 	if ret.PipelineLimit == 0 {
@@ -218,24 +229,32 @@ func normalizeConfig(cfg *Config) *Config {
 		ret.Timeout = DefaultTimeout
 	}
 	if err := ret.validate(); err != nil {
-		panic("invalid LeiosVotes configuration: " + err.Error())
+		return nil, fmt.Errorf("invalid LeiosVotes configuration: %w", err)
 	}
-	return &ret
+	return &ret, nil
 }
 
-func NewConfig(options ...LeiosVotesOptionFunc) Config {
-	c := Config{
-		PipelineLimit:    DefaultPipelineLimit,
-		RequestNextCount: DefaultRequestNextCount,
-		Timeout:          DefaultTimeout,
-	}
+// NewConfig returns a new LeiosVotes config object with the provided options.
+// It returns an error if the resulting configuration is invalid.
+func NewConfig(options ...LeiosVotesOptionFunc) (Config, error) {
+	c := defaultConfig()
 	for _, option := range options {
 		option(&c)
 	}
 	if err := c.validate(); err != nil {
-		panic("invalid LeiosVotes configuration: " + err.Error())
+		return Config{}, fmt.Errorf("invalid LeiosVotes configuration: %w", err)
 	}
-	return c
+	return c, nil
+}
+
+// defaultConfig returns a Config holding the default values, which are valid
+// by construction.
+func defaultConfig() Config {
+	return Config{
+		PipelineLimit:    DefaultPipelineLimit,
+		RequestNextCount: DefaultRequestNextCount,
+		Timeout:          DefaultTimeout,
+	}
 }
 
 func (c *Config) validate() error {
@@ -270,41 +289,12 @@ func (c *Config) validate() error {
 
 func WithPipelineLimit(limit int) LeiosVotesOptionFunc {
 	return func(c *Config) {
-		if limit < 0 {
-			panic(
-				fmt.Sprintf(
-					"PipelineLimit %d must be non-negative",
-					limit,
-				),
-			)
-		}
-		if limit > MaxPipelineLimit {
-			panic(
-				fmt.Sprintf(
-					"PipelineLimit %d exceeds maximum allowed %d",
-					limit,
-					MaxPipelineLimit,
-				),
-			)
-		}
 		c.PipelineLimit = limit
 	}
 }
 
 func WithRequestNextCount(count uint64) LeiosVotesOptionFunc {
 	return func(c *Config) {
-		if count == 0 {
-			panic("RequestNextCount must be positive")
-		}
-		if count > MaxRequestNextCount {
-			panic(
-				fmt.Sprintf(
-					"RequestNextCount %d exceeds maximum allowed %d",
-					count,
-					MaxRequestNextCount,
-				),
-			)
-		}
 		c.RequestNextCount = count
 	}
 }
@@ -319,9 +309,6 @@ func WithRequestNextFunc(
 
 func WithTimeout(timeout time.Duration) LeiosVotesOptionFunc {
 	return func(c *Config) {
-		if timeout <= 0 {
-			panic("Timeout must be positive")
-		}
 		c.Timeout = timeout
 	}
 }

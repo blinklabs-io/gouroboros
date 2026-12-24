@@ -90,7 +90,7 @@ func requireWrappersKeepZeroField(t *testing.T, key uint, subLevel bool) {
 	// The wrappers are compared against a context built from the same level,
 	// so a decode that lost the field's presence would satisfy both sides.
 	// Pin that the expected context itself carries the explicit zero.
-	requireContextHasPresentField(t, want.ToPlutusData(), key)
+	requireContextHasPresentField(t, mustToPlutusData(t, want), key)
 
 	for name, wrapped := range map[string]common.Transaction{
 		"V3 execution": transactionWithoutRedeemers{
@@ -106,7 +106,12 @@ func requireWrappersKeepZeroField(t *testing.T, key uint, subLevel bool) {
 			slotState, wrapped, nil, common.ProtocolVersionDijkstra,
 		)
 		require.NoError(t, err, name)
-		require.Equal(t, want.ToPlutusData(), got.ToPlutusData(), name)
+		require.Equal(
+			t,
+			mustToPlutusData(t, want),
+			mustToPlutusData(t, got),
+			name,
+		)
 	}
 }
 

@@ -157,7 +157,7 @@ func TestReproPreviewV3ScriptFailure(t *testing.T) {
 			redeemer.Tag, redeemer.Index, purpose.ScriptHash())
 
 		sc := script.NewScriptContextV3(txInfoV3, redeemer, purpose)
-		scPd := sc.ToPlutusData()
+		scPd := mustToPlutusData(t, sc)
 
 		// Use preview PV10 cost model (placeholder - the exact values don't matter
 		// for reproducing the logical error, only for budget checking)
