@@ -28,9 +28,12 @@ func BenchmarkBlockBodyChecks(b *testing.B) {
 		{"Conway", testdata.ConwayBlockHex},
 	} {
 		data := testdata.MustDecodeHex(tc.hex)
-		var parts []cbor.RawMessage
+		parts := []cbor.RawMessage{}
 		if _, err := cbor.Decode(data, &parts); err != nil {
 			b.Fatal(err)
+		}
+		if len(parts) < 5 {
+			b.Fatalf("%s block has %d parts, want at least 5", tc.name, len(parts))
 		}
 		var hashes []byte
 		for _, part := range parts[1:5] {
