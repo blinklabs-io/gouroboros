@@ -1029,6 +1029,12 @@ func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
 			err,
 		)
 	}
+	if err := common.ValidatePoolRegistrationOwners(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
+	}
 	if err := b.checkDuplicateSetMembers(); err != nil {
 		return nil, fmt.Errorf("ConwayTransactionBody.MarshalCBOR: %w", err)
 	}

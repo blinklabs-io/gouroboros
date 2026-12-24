@@ -1763,8 +1763,22 @@ func (b DijkstraTransactionBody) MarshalCBOR() ([]byte, error) {
 			err,
 		)
 	}
+	if err := common.ValidatePoolRegistrationOwners(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
+	}
 	if err := b.checkDuplicateSetMembers(); err != nil {
 		return nil, fmt.Errorf("DijkstraTransactionBody.MarshalCBOR: %w", err)
+	}
+	if err := validateDijkstraSubTransactionBodyIDs(
+		b.TxSubTransactions,
+	); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: validate dijkstra sub transaction body ids: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraAccountBalanceIntervalsForEncoding(
 		b.TxBalanceIntervals,
@@ -2237,6 +2251,12 @@ func (b DijkstraSubTransactionBody) MarshalCBOR() ([]byte, error) {
 	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
 		return nil, fmt.Errorf(
 			"DijkstraSubTransactionBody.MarshalCBOR: common validate certificate set: %w",
+			err,
+		)
+	}
+	if err := common.ValidatePoolRegistrationOwners(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: common validate pool registration owners: %w",
 			err,
 		)
 	}

@@ -472,39 +472,81 @@ func TestDijkstraTransactionBodiesRejectNegativeCurrentTreasuryValue(
 }
 
 func TestDijkstraTransactionBodiesRejectDuplicatePoolOwners(t *testing.T) {
-	var owner common.AddrKeyHash
-	owner[0] = 1
-	certificate := &common.PoolRegistrationCertificate{
-		CertType:   uint(common.CertificateTypePoolRegistration),
-		Margin:     cbor.Rat{Rat: big.NewRat(0, 1)},
-		PoolOwners: []common.AddrKeyHash{owner, owner},
+	t.Parallel()
+	var first, second common.AddrKeyHash
+	first[0] = 1
+	second[0] = 2
+	certificates := func(owners ...common.AddrKeyHash) []common.CertificateWrapper {
+		certificate := &common.PoolRegistrationCertificate{
+			CertType:   uint(common.CertificateTypePoolRegistration),
+			Margin:     cbor.Rat{Rat: big.NewRat(0, 1)},
+			PoolOwners: owners,
+		}
+		require.NoError(t, certificate.SetRewardAccountCredential(
+			common.Credential{CredType: common.CredentialTypeAddrKeyHash},
+			common.AddressNetworkTestnet,
+		))
+		return []common.CertificateWrapper{{
+			Type:        uint(common.CertificateTypePoolRegistration),
+			Certificate: certificate,
+		}}
 	}
-	require.NoError(t, certificate.SetRewardAccountCredential(
-		common.Credential{CredType: common.CredentialTypeAddrKeyHash},
-		common.AddressNetworkTestnet,
-	))
-	certificates := []common.CertificateWrapper{{
-		Type:        uint(common.CertificateTypePoolRegistration),
-		Certificate: certificate,
-	}}
-	topLevel, err := cbor.Encode(DijkstraTransactionBody{
-		TxCertificates: certificates,
-	})
-	require.NoError(t, err)
-	subTransaction, err := cbor.Encode(DijkstraSubTransactionBody{
-		TxCertificates: certificates,
-	})
-	require.NoError(t, err)
+	wantErr := "pool registration certificate 0 contains duplicate owner " +
+		first.String()
+	// The encoder refuses a repeated owner, so build the wire bytes from a
+	// body with distinct owners and overwrite the second owner.
+	overwriteSecond := func(encoded []byte) []byte {
+		require.Equal(t, 1, bytes.Count(encoded, second[:]))
+		return bytes.Replace(encoded, second[:], first[:], 1)
+	}
 
 	t.Run("top-level", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := cbor.Encode(DijkstraTransactionBody{
+			TxCertificates: certificates(first, second),
+		})
+		require.NoError(t, err)
 		var decoded DijkstraTransactionBody
-		err := decoded.UnmarshalCBOR(topLevel)
-		require.ErrorContains(t, err, "duplicate owner")
+		decodeErr := decoded.UnmarshalCBOR(overwriteSecond(encoded))
+		require.ErrorContains(t, decodeErr, wantErr)
+
+		dup := DijkstraTransactionBody{
+			TxCertificates: certificates(first, first),
+		}
+		_, encodeErr := dup.MarshalCBOR()
+		require.ErrorContains(t, encodeErr, wantErr)
+
+		valid := DijkstraTransactionBody{
+			TxCertificates: certificates(first, second),
+		}
+		validCbor, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var roundTrip DijkstraTransactionBody
+		require.NoError(t, roundTrip.UnmarshalCBOR(validCbor))
 	})
 	t.Run("subtransaction", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := cbor.Encode(DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, second),
+		})
+		require.NoError(t, err)
 		var decoded DijkstraSubTransactionBody
-		err := decoded.UnmarshalCBOR(subTransaction)
-		require.ErrorContains(t, err, "duplicate owner")
+		decodeErr := decoded.UnmarshalCBOR(overwriteSecond(encoded))
+		require.ErrorContains(t, decodeErr, wantErr)
+
+		dup := DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, first),
+		}
+		_, encodeErr := dup.MarshalCBOR()
+		require.ErrorContains(t, encodeErr, wantErr)
+
+		valid := DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, second),
+		}
+		validCbor, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var roundTrip DijkstraSubTransactionBody
+		require.NoError(t, roundTrip.UnmarshalCBOR(validCbor))
 	})
 }
 

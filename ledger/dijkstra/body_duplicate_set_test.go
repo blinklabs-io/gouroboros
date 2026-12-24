@@ -1,6 +1,7 @@
 package dijkstra
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -199,6 +200,81 @@ func TestDijkstraSubTransactionBodyMarshalRejectsDuplicateSetMembers(t *testing.
 		encoded, err := b.MarshalCBOR()
 		require.NoError(t, err)
 		var decoded DijkstraSubTransactionBody
+		require.NoError(t, decoded.UnmarshalCBOR(encoded))
+	})
+}
+
+func TestDijkstraTransactionBodyMarshalRejectsDuplicateSubTransactionBodyIDs(
+	t *testing.T,
+) {
+	t.Parallel()
+	witnessesFor := func(signature []byte) map[uint]any {
+		return map[uint]any{
+			0: cbor.NewSetType([]common.VkeyWitness{{
+				Vkey: make([]byte, 32), Signature: signature,
+			}}, true),
+		}
+	}
+	subBody := map[uint]any{
+		0: cbor.NewSetType([]shelley.ShelleyTransactionInput{}, true),
+		1: []any{},
+		3: uint64(10),
+	}
+	decodeSub := func(witnesses map[uint]any) DijkstraSubTransaction {
+		raw, err := cbor.Encode([]any{subBody, witnesses, nil})
+		require.NoError(t, err)
+		var sub DijkstraSubTransaction
+		require.NoError(t, sub.UnmarshalCBOR(raw))
+		return sub
+	}
+	first := decodeSub(witnessesFor(make([]byte, 64)))
+	// Same body, different witnesses: not equal as set members, but the same
+	// sub-transaction body ID.
+	second := decodeSub(witnessesFor(bytes.Repeat([]byte{1}, 64)))
+	require.Equal(t, first.Body.Id(), second.Body.Id())
+
+	for _, tagged := range []bool{false, true} {
+		name := "untagged"
+		if tagged {
+			name = "tagged"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := DijkstraTransactionBody{}
+			b.TxSubTransactions = cbor.NewSetType(
+				[]DijkstraSubTransaction{first, second},
+				tagged,
+			)
+			_, err := b.MarshalCBOR()
+			require.ErrorContains(
+				t,
+				err,
+				"duplicate Dijkstra sub-transaction body",
+			)
+		})
+	}
+	t.Run("distinct bodies round trip", func(t *testing.T) {
+		t.Parallel()
+		otherBody := map[uint]any{
+			0: cbor.NewSetType([]shelley.ShelleyTransactionInput{}, true),
+			1: []any{},
+			3: uint64(11),
+		}
+		raw, err := cbor.Encode(
+			[]any{otherBody, witnessesFor(make([]byte, 64)), nil},
+		)
+		require.NoError(t, err)
+		var other DijkstraSubTransaction
+		require.NoError(t, other.UnmarshalCBOR(raw))
+		require.NotEqual(t, first.Body.Id(), other.Body.Id())
+		b := DijkstraTransactionBody{}
+		b.TxSubTransactions = cbor.NewSetType(
+			[]DijkstraSubTransaction{first, other},
+			true,
+		)
+		encoded, err := b.MarshalCBOR()
+		require.NoError(t, err)
+		var decoded DijkstraTransactionBody
 		require.NoError(t, decoded.UnmarshalCBOR(encoded))
 	})
 }
