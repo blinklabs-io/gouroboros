@@ -443,7 +443,7 @@ func (t TxInfoV2) plutusData() data.PlutusData {
 		WithWrappedTransactionId{
 			t.Redeemers,
 		}.ToPlutusData(),
-		t.Data.ToPlutusData(),
+		toPlutusData(t.Data),
 		data.NewConstr(
 			0,
 			data.NewByteString(t.Id.Bytes()),
@@ -575,9 +575,17 @@ type TxInfoV3 struct {
 func (TxInfoV3) isTxInfo() {}
 
 func (t TxInfoV3) ToPlutusData() (data.PlutusData, error) {
-	redeemers, err := redeemersToPlutusData(t.Redeemers)
+	redeemers, err := t.Redeemers.ToPlutusData()
 	if err != nil {
 		return nil, fmt.Errorf("TxInfoV3.ToPlutusData: redeemers: %w", err)
+	}
+	datums, err := t.Data.ToPlutusData()
+	if err != nil {
+		return nil, fmt.Errorf("TxInfoV3.ToPlutusData: data: %w", err)
+	}
+	votes, err := t.Votes.ToPlutusData()
+	if err != nil {
+		return nil, fmt.Errorf("TxInfoV3.ToPlutusData: votes: %w", err)
 	}
 	proposals := make([]data.PlutusData, len(t.ProposalProcedures))
 	for i, proposal := range t.ProposalProcedures {
@@ -602,30 +610,13 @@ func (t TxInfoV3) ToPlutusData() (data.PlutusData, error) {
 		t.ValidRange.ToPlutusData(),
 		toPlutusData(t.Signatories),
 		redeemers,
-		t.Data.ToPlutusData(),
+		datums,
 		data.NewByteString(t.Id.Bytes()),
-		t.Votes.ToPlutusData(),
+		votes,
 		data.NewList(proposals...),
 		t.CurrentTreasuryAmount.ToPlutusData(),
 		t.TreasuryDonation.ToPlutusData(),
 	), nil
-}
-
-// redeemersToPlutusData encodes the redeemers map. A purpose that cannot be
-// converted, such as a proposal carrying an unrepresentable cost model, is
-// reported rather than replaced.
-func redeemersToPlutusData(
-	redeemers KeyValuePairs[ScriptPurpose, Redeemer],
-) (data.PlutusData, error) {
-	pairs := make([][2]data.PlutusData, len(redeemers))
-	for i, item := range redeemers {
-		key, err := item.Key.ToPlutusData()
-		if err != nil {
-			return nil, fmt.Errorf("redeemer %d purpose: %w", i, err)
-		}
-		pairs[i] = [2]data.PlutusData{key, item.Value.ToPlutusData()}
-	}
-	return data.NewMap(pairs), nil
 }
 
 func NewTxInfoV3FromTransaction(
@@ -1166,7 +1157,7 @@ func signatoriesInfo(
 func VotingProceduresToPlutusData(
 	votingProcedures lcommon.VotingProcedures,
 ) data.PlutusData {
-	return votingInfo(votingProcedures).ToPlutusData()
+	return toPlutusData(votingInfo(votingProcedures))
 }
 
 func votingInfo(

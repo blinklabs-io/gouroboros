@@ -141,3 +141,113 @@ func TestHandBuiltUnconvertibleProposalReportsError(t *testing.T) {
 	require.ErrorContains(t, err, "script info")
 	require.ErrorContains(t, err, want)
 }
+
+// The exported redeemers map encoder must accept every valid purpose and
+// report, not panic on, a purpose it cannot convert.
+func TestRedeemerPairsToPlutusData(t *testing.T) {
+	keyReward, err := lcommon.NewAddressFromParts(
+		lcommon.AddressTypeNoneKey,
+		lcommon.AddressNetworkTestnet,
+		nil,
+		v3Bytes(0xbb, 28),
+	)
+	require.NoError(t, err)
+	proposal := func(costModels map[uint][]int64) lcommon.ProposalProcedure {
+		return &conway.ConwayProposalProcedure{
+			PPDeposit:       100,
+			PPRewardAccount: keyReward,
+			PPGovAction: conway.ConwayGovAction{
+				Type: uint(lcommon.GovActionTypeParameterChange),
+				Action: &conway.ConwayParameterChangeGovAction{
+					Type: uint(lcommon.GovActionTypeParameterChange),
+					ParamUpdate: conway.ConwayProtocolParameterUpdate{
+						CostModels: costModels,
+					},
+				},
+			},
+		}
+	}
+	valid := script.KeyValuePairs[script.ScriptPurpose, script.Redeemer]{
+		{Key: script.ScriptPurposeMinting{}, Value: script.Redeemer{}},
+		{
+			Key: script.ScriptPurposeProposing{
+				ProposalProcedure: proposal(map[uint][]int64{2: {1}}),
+			},
+			Value: script.Redeemer{},
+		},
+	}
+	pd, err := valid.ToPlutusData()
+	require.NoError(t, err)
+	require.NotNil(t, pd)
+
+	invalid := script.KeyValuePairs[script.ScriptPurpose, script.Redeemer]{
+		{
+			Key: script.ScriptPurposeProposing{
+				ProposalProcedure: proposal(map[uint][]int64{256: {1}}),
+			},
+			Value: script.Redeemer{},
+		},
+	}
+	pd, err = invalid.ToPlutusData()
+	require.ErrorContains(t, err, "language ID 256")
+	require.Nil(t, pd)
+}
+
+// A redeemer whose proposal cannot be converted is a context construction
+// failure, not an extra redeemer; only an index that matches no proposal is
+// extra.
+func TestEvaluateReportsUnconvertibleProposalAsContextError(t *testing.T) {
+	keyReward, err := lcommon.NewAddressFromParts(
+		lcommon.AddressTypeNoneKey,
+		lcommon.AddressNetworkTestnet,
+		nil,
+		v3Bytes(0xbb, 28),
+	)
+	require.NoError(t, err)
+	proposal := &conway.ConwayProposalProcedure{
+		PPDeposit:       100,
+		PPRewardAccount: keyReward,
+		PPGovAction: conway.ConwayGovAction{
+			Type: uint(lcommon.GovActionTypeParameterChange),
+			Action: &conway.ConwayParameterChangeGovAction{
+				Type: uint(lcommon.GovActionTypeParameterChange),
+				ParamUpdate: conway.ConwayProtocolParameterUpdate{
+					CostModels: map[uint][]int64{256: {1}},
+				},
+			},
+		},
+	}
+	evaluate := func(index uint32) error {
+		tx := mockledger.NewTransactionBuilder().
+			WithType(6).
+			WithProposalProcedures(proposal).
+			WithWitnesses(
+				mockledger.NewMockTransactionWitnessSet().WithRedeemers(
+					conway.ConwayRedeemers{
+						Redeemers: map[lcommon.RedeemerKey]lcommon.RedeemerValue{
+							{Tag: lcommon.RedeemerTagProposing, Index: index}: {},
+						},
+					},
+				),
+			)
+		_, err := script.EvaluatePlutusScriptsWithLogs(
+			tx,
+			mockledger.NewLedgerStateBuilder().Build(),
+			lcommon.ProtocolVersionConway,
+			nil,
+			3,
+			"conway",
+			&lcommon.ExUnits{Memory: 1_000_000, Steps: 1_000_000},
+		)
+		return err
+	}
+
+	err = evaluate(0)
+	var construction lcommon.ScriptContextConstructionError
+	require.ErrorAs(t, err, &construction)
+	require.ErrorContains(t, err, "language ID 256")
+
+	err = evaluate(5)
+	var extra lcommon.ExtraRedeemerError
+	require.ErrorAs(t, err, &extra)
+}

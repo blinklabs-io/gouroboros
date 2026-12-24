@@ -3504,7 +3504,10 @@ func dijkstraPlutusV4RedeemerKeys(
 	for key := range wits.Redeemers().Iter() {
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		if _, ok := available[purpose.ScriptHash()].(common.PlutusV4Script); ok {
 			ret[key] = struct{}{}
@@ -3550,7 +3553,10 @@ func validateDijkstraPlutusV4Scripts(
 		}
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		candidate, ok := available[purpose.ScriptHash()].(common.PlutusV4Script)
 		if !ok {

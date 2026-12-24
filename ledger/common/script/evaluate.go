@@ -173,8 +173,13 @@ func EvaluatePlutusScriptsWithLogs(
 			protocolMajor,
 		)
 		if err != nil {
-			// Redeemer doesn't match any valid purpose (index out of bounds, etc.)
-			return nil, common.ExtraRedeemerError{RedeemerKey: redeemerKey}
+			// Only a redeemer that matches no purpose (index out of
+			// bounds, etc.) is extra; any other error, such as an
+			// unconvertible proposal, is a context construction failure.
+			if _, ok := errors.AsType[UnmatchedRedeemerError](err); ok {
+				return nil, common.ExtraRedeemerError{RedeemerKey: redeemerKey}
+			}
+			return nil, common.ScriptContextConstructionError{Err: err}
 		}
 
 		// Check if the purpose actually requires a script

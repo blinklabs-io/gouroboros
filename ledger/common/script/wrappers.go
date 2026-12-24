@@ -62,15 +62,27 @@ func (k KeyValuePairs[K, V]) ToPairs() Pairs[K, V] {
 	return ret
 }
 
-func (k KeyValuePairs[K, V]) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the pairs to a PlutusData map. It returns an error
+// when a key or value cannot be converted, such as a proposal purpose carrying
+// an unrepresentable cost model.
+func (k KeyValuePairs[K, V]) ToPlutusData() (data.PlutusData, error) {
 	pairs := make([][2]data.PlutusData, len(k))
 	for i, tmpPair := range k {
-		pairs[i] = [2]data.PlutusData{
-			toPlutusData(tmpPair.Key),
-			toPlutusData(tmpPair.Value),
+		key, err := toPlutusDataErr(tmpPair.Key)
+		if err != nil {
+			return nil, fmt.Errorf("KeyValuePairs.ToPlutusData: key %d: %w", i, err)
 		}
+		value, err := toPlutusDataErr(tmpPair.Value)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"KeyValuePairs.ToPlutusData: value %d: %w",
+				i,
+				err,
+			)
+		}
+		pairs[i] = [2]data.PlutusData{key, value}
 	}
-	return data.NewMap(pairs)
+	return data.NewMap(pairs), nil
 }
 
 type KeyValuePair[K any, V any] struct {
@@ -78,35 +90,59 @@ type KeyValuePair[K any, V any] struct {
 	Value V
 }
 
+// fallibleToPlutusData is implemented by values whose PlutusData conversion
+// can fail, such as a proposal procedure carrying an unrepresentable cost
+// model.
+type fallibleToPlutusData interface {
+	ToPlutusData() (data.PlutusData, error)
+}
+
+// toPlutusData converts a value whose conversion cannot fail, such as a
+// credential, an address or a plain list of them. It panics on an unsupported
+// type, which is a programming error; any container that can hold a value
+// with a fallible conversion must use toPlutusDataErr instead.
 func toPlutusData(val any) data.PlutusData {
+	pd, err := toPlutusDataErr(val)
+	if err != nil {
+		panic(err.Error())
+	}
+	return pd
+}
+
+// toPlutusDataErr converts val, returning the error from any element whose
+// conversion fails.
+func toPlutusDataErr(val any) (data.PlutusData, error) {
 	if pd, ok := val.(ToPlutusData); ok {
+		return pd.ToPlutusData(), nil
+	}
+	if pd, ok := val.(fallibleToPlutusData); ok {
 		return pd.ToPlutusData()
 	}
 	switch v := val.(type) {
 	case bool:
 		if v {
-			return data.NewConstr(1)
+			return data.NewConstr(1), nil
 		}
-		return data.NewConstr(0)
+		return data.NewConstr(0), nil
 	case int64:
-		return data.NewInteger(new(big.Int).SetInt64(v))
+		return data.NewInteger(new(big.Int).SetInt64(v)), nil
 	case uint64:
-		return data.NewInteger(new(big.Int).SetUint64(v))
+		return data.NewInteger(new(big.Int).SetUint64(v)), nil
 	case *big.Int:
 		if v == nil {
-			return data.NewInteger(new(big.Int))
+			return data.NewInteger(new(big.Int)), nil
 		}
-		return data.NewInteger(new(big.Int).Set(v))
+		return data.NewInteger(new(big.Int).Set(v)), nil
 	case []ToPlutusData:
 		tmpItems := make([]data.PlutusData, len(v))
 		for i, item := range v {
 			tmpItems[i] = item.ToPlutusData()
 		}
-		return data.NewList(tmpItems...)
+		return data.NewList(tmpItems...), nil
 	case []byte:
-		return data.NewByteString(v)
+		return data.NewByteString(v), nil
 	case data.PlutusData:
-		return v
+		return v, nil
 	default:
 		rv := reflect.ValueOf(v)
 		// nolint:exhaustive
@@ -115,21 +151,30 @@ func toPlutusData(val any) data.PlutusData {
 			tmpItems := make([]data.PlutusData, rv.Len())
 			for i := range rv.Len() {
 				item := rv.Index(i)
-				tmpItems[i] = toPlutusData(item.Interface())
+				var err error
+				tmpItems[i], err = toPlutusDataErr(item.Interface())
+				if err != nil {
+					return nil, fmt.Errorf("item %d: %w", i, err)
+				}
 			}
-			return data.NewList(tmpItems...)
+			return data.NewList(tmpItems...), nil
 		case reflect.Map:
 			tmpPairs := make([][2]data.PlutusData, rv.Len())
 			for i, k := range rv.MapKeys() {
 				v := rv.MapIndex(k)
-				tmpPairs[i] = [2]data.PlutusData{
-					toPlutusData(k.Interface()),
-					toPlutusData(v.Interface()),
+				key, err := toPlutusDataErr(k.Interface())
+				if err != nil {
+					return nil, fmt.Errorf("map key: %w", err)
 				}
+				value, err := toPlutusDataErr(v.Interface())
+				if err != nil {
+					return nil, fmt.Errorf("map value: %w", err)
+				}
+				tmpPairs[i] = [2]data.PlutusData{key, value}
 			}
-			return data.NewMap(tmpPairs)
+			return data.NewMap(tmpPairs), nil
 		default:
-			panic(fmt.Sprintf("unsupported type: %T", v))
+			return nil, fmt.Errorf("unsupported type: %T", v)
 		}
 	}
 }

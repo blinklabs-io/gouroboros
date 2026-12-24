@@ -205,7 +205,15 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 		)
 	}
 
-	votes, err := dijkstraVotesV4(base.Votes.ToPlutusData())
+	baseVotes, err := base.Votes.ToPlutusData()
+	if err != nil {
+		return nil, fmt.Errorf("dijkstraTxInfoV4: base votes: %w", err)
+	}
+	baseData, err := base.Data.ToPlutusData()
+	if err != nil {
+		return nil, fmt.Errorf("dijkstraTxInfoV4: base data: %w", err)
+	}
+	votes, err := dijkstraVotesV4(baseVotes)
 	if err != nil {
 		return nil, fmt.Errorf("dijkstraTxInfoV4: dijkstra votes v4: %w", err)
 	}
@@ -225,7 +233,7 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 		guards,
 		requiredGuards,
 		redeemers,
-		base.Data.ToPlutusData(),
+		baseData,
 		votes,
 		proposals,
 		base.CurrentTreasuryAmount.ToPlutusData(),
