@@ -865,6 +865,7 @@ type wellFormedScriptKey struct {
 // again each time block forging revalidates a mempool transaction. Failures
 // are never recorded.
 var wellFormedScripts = struct {
+	// RWMutex guards keys, both the map and its replacement.
 	sync.RWMutex
 	keys map[wellFormedScriptKey]struct{}
 }{keys: make(map[wellFormedScriptKey]struct{})}

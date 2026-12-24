@@ -30,7 +30,11 @@ type Client struct {
 	*protocol.Protocol
 	config          *Config
 	callbackContext CallbackContext
-	busyMutex       sync.Mutex
+	// busyMutex is held for each whole call, serializing exchanges with each
+	// other and with Stop, and guards abandoned and acquired. The receive
+	// goroutine writes acquired and acquiredSlot without it, before it
+	// delivers the reply on acquireResultChan.
+	busyMutex sync.Mutex
 	// stopRequested is closed when Stop is called, before Stop takes
 	// busyMutex, so that a call waiting for the server under busyMutex
 	// returns instead of making Stop wait for the server's answer.

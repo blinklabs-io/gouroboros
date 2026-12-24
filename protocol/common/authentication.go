@@ -25,6 +25,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/internal/ed25519strict"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/kes"
 	"golang.org/x/crypto/blake2b"
 )
@@ -130,11 +131,14 @@ type MessageAuthenticator struct {
 	// so it needs no lock.
 	stakeAuthority StakeAuthority
 
-	// KES period tracking from opcerts, keyed by pool ID. Only
-	// verifyKESPeriodRotation writes here, and it runs after stake
-	// authorization and both signature checks, so a pool ID is recorded
-	// only once its holder has proved active stake and possession of the
-	// matching cold and KES keys. The key space is the stake distribution
+	// mu guards kesOpCertCache, expiries, acceptedIDs and lastPrune, and
+	// makes a commit's re-check of a batch and its recording atomic.
+	mu sync.Mutex
+
+	// KES period tracking from opcerts, keyed by pool ID. Entries are added
+	// only by a commit, for messages that passed stake authorization and both
+	// signature checks, so a pool ID is recorded only once its holder has
+	// proved active stake and possession of the matching cold and KES keys. The key space is the stake distribution
 	// -- a few thousand 36-byte entries on mainnet -- not anything a remote
 	// peer can choose, so the map needs no size bound.
 	//
@@ -142,13 +146,12 @@ type MessageAuthenticator struct {
 	// restores the pool to "never seen" and lets a stale operational
 	// certificate be replayed, so a TTL or LRU policy would trade replay
 	// protection away for memory that is already bounded.
-	mu             sync.Mutex
 	kesOpCertCache map[PoolKeyHash]uint64
 
-	// expiries and acceptedIDs back the per-pool spacing limit, guarded by
-	// mu. expiries holds the expiry of each message accepted from a pool,
-	// which later messages of the pool must differ from by at least
-	// minSigDelay; acceptedIDs the IDs of accepted, unexpired messages,
+	// expiries and acceptedIDs back the per-pool spacing limit. expiries
+	// holds the expiry of each message accepted from a pool, which later
+	// messages of the pool must differ from by at least minSigDelay;
+	// acceptedIDs the IDs of accepted, unexpired messages,
 	// which verify again without the spacing or the opcert counter check, as
 	// dmq-node never re-validates a message already in its mempool. Both are
 	// written only once every check has passed, so their keys are staked
@@ -764,8 +767,9 @@ func (m *MessageAuthenticator) tooFrequentError(
 
 // recordRateLocked stores r and, at most once a minute, forgets accepted IDs
 // whose messages have expired and expiries that passed more than the minimum
-// delay ago. The caller holds m.mu.
+// delay ago. The caller must hold m.mu.
 func (m *MessageAuthenticator) recordRateLocked(r rateRecord) {
+	lockcheck.Held(&m.mu)
 	if m.minSigDelay > 0 {
 		m.expiries[r.pool] = append(m.expiries[r.pool], r.expiresAt)
 	}

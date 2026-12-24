@@ -137,6 +137,7 @@ func (r *ReceiveRecorder) Snapshot() []ReceiveRecord {
 }
 
 type receiveObservation struct {
+	// mu guards record once ready is set; begin fills it before that.
 	mu       sync.Mutex
 	ready    atomic.Uint32
 	lost     atomic.Bool

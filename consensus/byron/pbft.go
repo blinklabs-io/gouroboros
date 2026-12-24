@@ -25,6 +25,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/internal/ed25519byron"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	ledgerbyron "github.com/blinklabs-io/gouroboros/ledger/byron"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
@@ -422,6 +423,7 @@ type PBFTState struct {
 // after the state is created. Only the state whose end is len(entries) may
 // extend it in place.
 type pbftLog struct {
+	// mu guards entries, including its slice header, and counts.
 	mu      sync.Mutex
 	entries []common.Blake2b224
 	// counts holds the occurrences of each issuer in the window of the state
@@ -633,6 +635,7 @@ func (s PBFTState) extendsLog() bool {
 func (s PBFTState) nextIssuerCountLocked(
 	issuer common.Blake2b224,
 ) uint64 {
+	lockcheck.Held(&s.log.mu)
 	window := s.window()
 	var dropped bool
 	if s.full() {
@@ -656,10 +659,11 @@ func (s PBFTState) nextIssuerCountLocked(
 }
 
 // countsLocked returns the per-issuer counts of window, which must be the
-// window of the state that ends at len(entries).
+// window of the state that ends at len(entries). The caller holds l.mu.
 func (l *pbftLog) countsLocked(
 	window []common.Blake2b224,
 ) map[common.Blake2b224]uint64 {
+	lockcheck.Held(&l.mu)
 	if l.counts == nil {
 		l.counts = make(map[common.Blake2b224]uint64, len(window))
 		for _, issuer := range window {
@@ -672,6 +676,7 @@ func (l *pbftLog) countsLocked(
 // advanceLocked returns the state that results from appending issuer. The
 // caller holds s.log.mu.
 func (s PBFTState) advanceLocked(issuer common.Blake2b224) PBFTState {
+	lockcheck.Held(&s.log.mu)
 	window := s.window()
 	if !s.extendsLog() || len(s.log.entries) == cap(s.log.entries) {
 		return s.advance(window, issuer)

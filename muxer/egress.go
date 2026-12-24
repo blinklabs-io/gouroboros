@@ -72,6 +72,7 @@ type EgressMetrics interface {
 // class in arrival order. After praosBurst Praos grants in a row a waiting
 // Leios segment goes next.
 type egress struct {
+	// mu guards busy, praos, leios and praosRun.
 	mu   sync.Mutex
 	busy bool
 	// Each waiter is a channel that is closed when it is granted the turn.

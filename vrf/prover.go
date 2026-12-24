@@ -30,8 +30,9 @@ type PreparedProver struct {
 }
 
 type preparedProverState struct {
-	// mu is held shared while proving and exclusively while destroying, so a
-	// proof never reads a seed that Destroy is wiping.
+	// mu guards the contents of secretKey and destroyed: held shared while
+	// proving and exclusively while destroying, so a proof never reads a seed
+	// that Destroy is wiping. publicKey is immutable after construction.
 	mu        sync.RWMutex
 	secretKey []byte
 	publicKey [PublicKeySize]byte

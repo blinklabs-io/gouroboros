@@ -38,7 +38,8 @@ type Client struct {
 	callbackContext CallbackContext
 	protoVersion    uint16
 
-	// Client-side state for message ID tracking
+	// lock guards pendingMessageIDs, requestedIDs, pendingIDRequest,
+	// pendingMsgRequest and requestGeneration.
 	lock              sync.Mutex
 	pendingMessageIDs [][]byte
 	requestedIDs      map[string]struct{}

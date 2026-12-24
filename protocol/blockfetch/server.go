@@ -26,7 +26,8 @@ import (
 
 // Server implements the Block Fetch protocol server, which serves blocks to clients.
 type Server struct {
-	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	proto *protocol.Protocol // current instance; replaced on restart
+	// protocolMu guards proto and stopped.
 	protocolMu      sync.RWMutex
 	config          *Config                  // Protocol configuration
 	callbackContext CallbackContext          // Callback context for server
