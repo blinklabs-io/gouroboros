@@ -62,7 +62,7 @@ type blockLimitsSigningMaterial struct {
 }
 
 func newBlockLimitsSigningMaterial(
-	t *testing.T,
+	t testing.TB,
 	slot uint64,
 ) blockLimitsSigningMaterial {
 	t.Helper()
@@ -103,7 +103,7 @@ func newBlockLimitsSigningMaterial(
 // real serialized bytes (per project convention: measure from preserved
 // Cbor() bytes, never re-encode-and-measure).
 func buildBlockLimitsTestBlock(
-	t *testing.T,
+	t testing.TB,
 	numTxs int,
 	perTxExUnits common.ExUnits,
 ) ledger.Block {
@@ -116,7 +116,7 @@ func buildBlockLimitsTestBlock(
 }
 
 func buildBlockLimitsTestBlockWithDeclaredSize(
-	t *testing.T,
+	t testing.TB,
 	numTxs int,
 	perTxExUnits common.ExUnits,
 	declaredSize func(uint64) uint64,
@@ -241,7 +241,7 @@ func TestVerifyBlock_BlockBodySizeMatchesSignedHeader(t *testing.T) {
 }
 
 func signedConwayLimitsHeader(
-	t *testing.T,
+	t testing.TB,
 	bodySize uint64,
 	bodyHash common.Blake2b256,
 ) *conway.ConwayBlockHeader {
@@ -303,6 +303,28 @@ func blockLimitsTestVerifyConfig(
 		SkipTransactionValidation: true,
 		SkipStakePoolValidation:   true,
 		ProtocolParameters:        pp,
+	}
+}
+
+func BenchmarkVerifyBlockStateTransactionAssembly(b *testing.B) {
+	block := buildBlockLimitsTestBlock(b, 1000, common.ExUnits{})
+	config := blockLimitsTestVerifyConfig(&conway.ConwayProtocolParameters{
+		MaxBlockBodySize:   2_097_154,
+		MaxBlockHeaderSize: 1100,
+		MaxBlockExUnits: common.ExUnits{
+			Memory: 62_000_000,
+			Steps:  40_000_000_000,
+		},
+	})
+	if err := ledger.VerifyBlockState(block, config); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if err := ledger.VerifyBlockState(block, config); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
