@@ -866,28 +866,8 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	// Reject duplicate members in every Conway set encoding, including
 	// untagged arrays.
-	if err := tmp.TxInputs.CheckForDuplicatesAlways(); err != nil {
-		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: check for duplicates always: %w", err)
-	}
-	// Fixed-width input and signer values have injective CBOR encodings, so
-	// value equality gives the same duplicate verdict without re-encoding.
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxCollateral); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxCollateral members: %w",
-			err,
-		)
-	}
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxRequiredSigners); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxRequiredSigners members: %w",
-			err,
-		)
-	}
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxReferenceInputs); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxReferenceInputs members: %w",
-			err,
-		)
+	if err := (*ConwayTransactionBody)(&tmp).checkDuplicateSetMembers(); err != nil {
+		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: %w", err)
 	}
 	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
 		return fmt.Errorf(
@@ -1016,9 +996,41 @@ func validateConwayTransactionBodyFields(
 	return nil
 }
 
+// checkDuplicateSetMembers rejects duplicate members in the input, collateral,
+// required-signer and reference-input sets. UnmarshalCBOR and MarshalCBOR both call it so the
+// encoder and decoder agree on which bodies are valid.
+func (b *ConwayTransactionBody) checkDuplicateSetMembers() error {
+	if err := b.TxInputs.CheckForDuplicatesAlways(); err != nil {
+		return fmt.Errorf("check for duplicates always: %w", err)
+	}
+	// Fixed-width input and signer values have injective CBOR encodings, so
+	// value equality gives the same duplicate verdict without re-encoding.
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxCollateral); err != nil {
+		return fmt.Errorf("check duplicate TxCollateral members: %w", err)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxRequiredSigners); err != nil {
+		return fmt.Errorf("check duplicate TxRequiredSigners members: %w", err)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxReferenceInputs); err != nil {
+		return fmt.Errorf("check duplicate TxReferenceInputs members: %w", err)
+	}
+	return nil
+}
+
 func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
+	// Cached CBOR came from decoding, which already ran these checks, so it is
+	// returned as is.
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
+	}
+	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate certificate set: %w",
+			err,
+		)
+	}
+	if err := b.checkDuplicateSetMembers(); err != nil {
+		return nil, fmt.Errorf("ConwayTransactionBody.MarshalCBOR: %w", err)
 	}
 	encoded, err := common.EncodeTransactionBodyWithValidityIntervalUpperBound(
 		&b,

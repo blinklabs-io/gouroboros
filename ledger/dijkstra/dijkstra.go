@@ -1127,9 +1127,23 @@ func (g DijkstraGuards) MarshalCBOR() ([]byte, error) {
 		return raw, nil
 	}
 	if len(g.Credentials) > 0 {
-		return cbor.Encode(cbor.NewSetType(g.Credentials, true))
+		set := cbor.NewSetType(g.Credentials, true)
+		if err := set.CheckForDuplicatesAlways(); err != nil {
+			return nil, fmt.Errorf(
+				"DijkstraGuards.MarshalCBOR: check for duplicates always: %w",
+				err,
+			)
+		}
+		return cbor.Encode(set)
 	}
-	return cbor.Encode(cbor.NewSetType(g.KeyHashes, true))
+	set := cbor.NewSetType(g.KeyHashes, true)
+	if err := set.CheckForDuplicatesAlways(); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraGuards.MarshalCBOR: check for duplicates always: %w",
+			err,
+		)
+	}
+	return cbor.Encode(set)
 }
 
 // DijkstraAccountBalanceInterval is CIP-159's account_balance_interval: an
@@ -1639,33 +1653,14 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 	}
 	// Reject duplicate members in every Dijkstra set encoding, including
 	// untagged arrays.
-	type duplicateChecker interface {
-		CheckForDuplicatesAlways() error
-	}
-	for _, c := range []duplicateChecker{
-		&tmp.TxInputs,
-		&tmp.TxCollateral,
-		&tmp.TxReferenceInputs,
-		&tmp.TxSubTransactions,
-	} {
-		if err := c.CheckForDuplicatesAlways(); err != nil {
-			return fmt.Errorf(
-				"DijkstraTransactionBody.UnmarshalCBOR: check for duplicates always: %w",
-				err,
-			)
-		}
+	if err := (*DijkstraTransactionBody)(&tmp).checkDuplicateSetMembers(); err != nil {
+		return fmt.Errorf("DijkstraTransactionBody.UnmarshalCBOR: %w", err)
 	}
 	if err := validateDijkstraSubTransactionBodyIDs(
 		tmp.TxSubTransactions,
 	); err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionBody.UnmarshalCBOR: validate dijkstra sub transaction body ids: %w",
-			err,
-		)
-	}
-	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
-		return fmt.Errorf(
-			"DijkstraTransactionBody.UnmarshalCBOR: check duplicate proposal procedures: %w",
 			err,
 		)
 	}
@@ -1726,9 +1721,43 @@ func validateDijkstraSubTransactionBodyIDs(
 	return nil
 }
 
+// checkDuplicateSetMembers rejects duplicate members in every body set the
+// decoder rejects them in. UnmarshalCBOR and MarshalCBOR both call it so the
+// encoder and decoder agree on which bodies are valid.
+func (b *DijkstraTransactionBody) checkDuplicateSetMembers() error {
+	type duplicateChecker interface {
+		CheckForDuplicatesAlways() error
+	}
+	for _, c := range []duplicateChecker{
+		&b.TxInputs,
+		&b.TxCollateral,
+		&b.TxReferenceInputs,
+		&b.TxSubTransactions,
+	} {
+		if err := c.CheckForDuplicatesAlways(); err != nil {
+			return fmt.Errorf("check for duplicates always: %w", err)
+		}
+	}
+	if err := checkDuplicateProposalProcedures(b.TxProposalProcedures); err != nil {
+		return fmt.Errorf("check duplicate proposal procedures: %w", err)
+	}
+	return nil
+}
+
 func (b DijkstraTransactionBody) MarshalCBOR() ([]byte, error) {
+	// Cached CBOR came from decoding, which already ran these checks, so it is
+	// returned as is.
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
+	}
+	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: common validate certificate set: %w",
+			err,
+		)
+	}
+	if err := b.checkDuplicateSetMembers(); err != nil {
+		return nil, fmt.Errorf("DijkstraTransactionBody.MarshalCBOR: %w", err)
 	}
 	if err := validateDijkstraAccountBalanceIntervalsForEncoding(
 		b.TxBalanceIntervals,

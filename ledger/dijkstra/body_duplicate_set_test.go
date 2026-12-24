@@ -1,0 +1,134 @@
+package dijkstra
+
+import (
+	"testing"
+
+	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDijkstraTransactionBodyMarshalRejectsDuplicateSetMembers(t *testing.T) {
+	t.Parallel()
+	inputA := shelley.MustNewShelleyTransactionInput(
+		"d228b482a1aae768e4a796380f49e021d9c21f70d3c12cb186b188dedfc0ee22",
+		0,
+	)
+	inputB := shelley.MustNewShelleyTransactionInput(
+		"d228b482a1aae768e4a796380f49e021d9c21f70d3c12cb186b188dedfc0ee22",
+		1,
+	)
+	inputs := func(dup bool) []shelley.ShelleyTransactionInput {
+		if dup {
+			return []shelley.ShelleyTransactionInput{inputA, inputA}
+		}
+		return []shelley.ShelleyTransactionInput{inputA, inputB}
+	}
+	keyHashes := func(dup bool) []common.Blake2b224 {
+		a := common.NewBlake2b224(make([]byte, 28))
+		if dup {
+			return []common.Blake2b224{a, a}
+		}
+		return []common.Blake2b224{a, common.NewBlake2b224(append(make([]byte, 27), 1))}
+	}
+	cases := []struct {
+		name   string
+		mutate func(b *DijkstraTransactionBody, dup bool)
+	}{
+		{"inputs", func(b *DijkstraTransactionBody, dup bool) {
+			b.TxInputs = conway.NewConwayTransactionInputSet(inputs(dup))
+		}},
+		{"collateral", func(b *DijkstraTransactionBody, dup bool) {
+			b.TxCollateral = cbor.NewSetType(inputs(dup), true)
+		}},
+		{"reference inputs", func(b *DijkstraTransactionBody, dup bool) {
+			b.TxReferenceInputs = cbor.NewSetType(inputs(dup), true)
+		}},
+		{"guard credentials", func(b *DijkstraTransactionBody, dup bool) {
+			a := common.Credential{
+				CredType:   common.CredentialTypeAddrKeyHash,
+				Credential: common.NewBlake2b224(make([]byte, 28)),
+			}
+			other := common.Credential{
+				CredType:   common.CredentialTypeAddrKeyHash,
+				Credential: common.NewBlake2b224(append(make([]byte, 27), 1)),
+			}
+			creds := []common.Credential{a, other}
+			if dup {
+				creds = []common.Credential{a, a}
+			}
+			b.TxGuards = &DijkstraGuards{Credentials: creds}
+		}},
+		{"guard key hashes", func(b *DijkstraTransactionBody, dup bool) {
+			b.TxGuards = &DijkstraGuards{KeyHashes: keyHashes(dup)}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			valid := DijkstraTransactionBody{}
+			valid.TxInputs = conway.NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{inputA},
+			)
+			tc.mutate(&valid, false)
+			encoded, err := valid.MarshalCBOR()
+			require.NoError(t, err)
+			var decoded DijkstraTransactionBody
+			_, err = cbor.Decode(encoded, &decoded)
+			require.NoError(t, err)
+
+			bad := DijkstraTransactionBody{}
+			bad.TxInputs = conway.NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{inputA},
+			)
+			tc.mutate(&bad, true)
+			_, err = bad.MarshalCBOR()
+			require.ErrorContains(t, err, "duplicate member in set")
+		})
+	}
+}
+
+func TestDijkstraTransactionBodyMarshalRejectsDuplicateProposalsSubTransactionsCertificates(t *testing.T) {
+	t.Parallel()
+	t.Run("proposal procedures", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraTransactionBody{}
+		b.TxProposalProcedures = []DijkstraProposalProcedure{{}, {}}
+		_, err := b.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate member in set")
+	})
+	t.Run("sub transactions", func(t *testing.T) {
+		t.Parallel()
+		sub := DijkstraSubTransaction{}
+		b := DijkstraTransactionBody{}
+		b.TxSubTransactions = cbor.NewSetType(
+			[]DijkstraSubTransaction{sub, sub},
+			true,
+		)
+		_, err := b.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate member in set")
+	})
+	t.Run("certificates", func(t *testing.T) {
+		t.Parallel()
+		cert := func() common.CertificateWrapper {
+			return common.CertificateWrapper{
+				Type: uint(common.CertificateTypeRegistration),
+				Certificate: &common.RegistrationCertificate{
+					CertType: uint(common.CertificateTypeRegistration),
+					StakeCredential: common.Credential{
+						CredType:   common.CredentialTypeAddrKeyHash,
+						Credential: common.NewBlake2b224(make([]byte, 28)),
+					},
+					Amount: 2_000_000,
+				},
+			}
+		}
+		b := DijkstraTransactionBody{}
+		b.TxCertificates = []common.CertificateWrapper{cert(), cert()}
+		_, err := b.MarshalCBOR()
+		var dup common.DuplicateCertificateError
+		require.ErrorAs(t, err, &dup)
+	})
+}
