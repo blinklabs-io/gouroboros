@@ -132,3 +132,73 @@ func TestDijkstraTransactionBodyMarshalRejectsDuplicateProposalsSubTransactionsC
 		require.ErrorAs(t, err, &dup)
 	})
 }
+
+func TestDijkstraSubTransactionBodyMarshalRejectsDuplicateSetMembers(t *testing.T) {
+	t.Parallel()
+	input := shelley.MustNewShelleyTransactionInput(
+		"d228b482a1aae768e4a796380f49e021d9c21f70d3c12cb186b188dedfc0ee22",
+		0,
+	)
+	dup := []shelley.ShelleyTransactionInput{input, input}
+	t.Run("inputs", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraSubTransactionBody{}
+		b.TxInputs = conway.NewConwayTransactionInputSet(dup)
+		_, err := b.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate member in set")
+	})
+	t.Run("reference inputs", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraSubTransactionBody{}
+		b.TxReferenceInputs = cbor.NewSetType(dup, true)
+		_, err := b.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate member in set")
+	})
+	t.Run("proposal procedures", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraSubTransactionBody{}
+		b.TxProposalProcedures = []DijkstraProposalProcedure{{}, {}}
+		_, err := b.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate member in set")
+	})
+	t.Run("certificates", func(t *testing.T) {
+		t.Parallel()
+		cert := func() common.CertificateWrapper {
+			return common.CertificateWrapper{
+				Type: uint(common.CertificateTypeRegistration),
+				Certificate: &common.RegistrationCertificate{
+					CertType: uint(common.CertificateTypeRegistration),
+					StakeCredential: common.Credential{
+						CredType:   common.CredentialTypeAddrKeyHash,
+						Credential: common.NewBlake2b224(make([]byte, 28)),
+					},
+					Amount: 2_000_000,
+				},
+			}
+		}
+		b := DijkstraSubTransactionBody{}
+		b.TxCertificates = []common.CertificateWrapper{cert(), cert()}
+		_, err := b.MarshalCBOR()
+		var dupErr common.DuplicateCertificateError
+		require.ErrorAs(t, err, &dupErr)
+	})
+	t.Run("valid body round trips", func(t *testing.T) {
+		t.Parallel()
+		other := shelley.MustNewShelleyTransactionInput(
+			"d228b482a1aae768e4a796380f49e021d9c21f70d3c12cb186b188dedfc0ee22",
+			1,
+		)
+		b := DijkstraSubTransactionBody{}
+		b.TxInputs = conway.NewConwayTransactionInputSet(
+			[]shelley.ShelleyTransactionInput{input, other},
+		)
+		b.TxReferenceInputs = cbor.NewSetType(
+			[]shelley.ShelleyTransactionInput{input, other},
+			true,
+		)
+		encoded, err := b.MarshalCBOR()
+		require.NoError(t, err)
+		var decoded DijkstraSubTransactionBody
+		require.NoError(t, decoded.UnmarshalCBOR(encoded))
+	})
+}

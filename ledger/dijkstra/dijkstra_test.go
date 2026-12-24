@@ -1791,17 +1791,21 @@ func TestDijkstraTransactionBodyRejectsDuplicateSubTransactionReferenceInputs(
 	t *testing.T,
 ) {
 	refInput := testShelleyInput()
-	subTx := DijkstraSubTransaction{
-		Body: DijkstraSubTransactionBody{
-			TxReferenceInputs: cbor.NewSetType(
+	subTx := []any{
+		map[uint]any{
+			0: []any{},
+			1: []any{},
+			18: cbor.NewSetType(
 				[]shelley.ShelleyTransactionInput{refInput, refInput},
 				true,
 			),
 		},
+		map[uint]any{},
+		nil,
 	}
 	bodyCbor, err := cbor.Encode(map[uint]any{
 		0: []any{}, 1: []any{}, 2: uint64(0),
-		23: cbor.NewSetType([]DijkstraSubTransaction{subTx}, true),
+		23: cbor.NewSetType([]any{subTx}, true),
 	})
 	require.NoError(t, err)
 

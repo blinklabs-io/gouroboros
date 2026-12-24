@@ -1032,6 +1032,12 @@ func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
 	if err := b.checkDuplicateSetMembers(); err != nil {
 		return nil, fmt.Errorf("ConwayTransactionBody.MarshalCBOR: %w", err)
 	}
+	if err := checkDuplicateProposalProcedures(b.TxProposalProcedures); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
+	}
 	encoded, err := common.EncodeTransactionBodyWithValidityIntervalUpperBound(
 		&b,
 		0,

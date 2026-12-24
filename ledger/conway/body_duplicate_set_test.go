@@ -102,3 +102,11 @@ func TestConwayTransactionBodyMarshalRejectsDuplicateCertificates(t *testing.T) 
 		require.ErrorAs(t, err, &dup)
 	})
 }
+
+func TestConwayTransactionBodyMarshalRejectsDuplicateProposalProcedures(t *testing.T) {
+	t.Parallel()
+	b := conway.ConwayTransactionBody{}
+	b.TxProposalProcedures = []conway.ConwayProposalProcedure{{}, {}}
+	_, err := b.MarshalCBOR()
+	require.ErrorContains(t, err, "duplicate member in set")
+}

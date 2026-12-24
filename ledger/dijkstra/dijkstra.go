@@ -2222,8 +2222,34 @@ func checkDuplicateProposalProcedures(
 }
 
 func (b DijkstraSubTransactionBody) MarshalCBOR() ([]byte, error) {
+	// Cached CBOR came from decoding, which already ran these checks, so it is
+	// returned as is.
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
+	}
+	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: common validate certificate set: %w",
+			err,
+		)
+	}
+	if err := b.TxInputs.CheckForDuplicatesAlways(); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: check for duplicates always: %w",
+			err,
+		)
+	}
+	if err := b.TxReferenceInputs.CheckForDuplicatesAlways(); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: check for duplicates always: %w",
+			err,
+		)
+	}
+	if err := checkDuplicateProposalProcedures(b.TxProposalProcedures); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraRequiredTopLevelGuardsForEncoding(
 		b.TxRequiredTopLevelGuards,
