@@ -78,6 +78,9 @@ func VerifyCertificate(
 		ctx.SafetyMargin == nil {
 		return nil, ErrInvalidContext
 	}
+	if cert == nil {
+		return nil, fmt.Errorf("%w: nil certificate", ErrMalformedCertificate)
+	}
 	if cert.RoundNo < ctx.StartRound || cert.RoundNo >= ctx.EndRound {
 		return nil, fmt.Errorf(
 			"%w: round %d, context [%d, %d)",

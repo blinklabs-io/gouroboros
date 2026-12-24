@@ -93,8 +93,15 @@ func decodePublicKey(encoded []byte) (*bls12381.G2Affine, error) {
 		)
 	}
 	var pk bls12381.G2Affine
-	if _, err := pk.SetBytes(encoded); err != nil {
+	consumed, err := pk.SetBytes(encoded)
+	if err != nil {
 		return nil, fmt.Errorf("%w: public key: %w", ErrCrypto, err)
+	}
+	if consumed != len(encoded) {
+		return nil, fmt.Errorf(
+			"%w: public key has %d trailing bytes",
+			ErrCrypto, len(encoded)-consumed,
+		)
 	}
 	if pk.IsInfinity() {
 		return nil, fmt.Errorf("%w: public key is infinity", ErrCrypto)
@@ -104,8 +111,15 @@ func decodePublicKey(encoded []byte) (*bls12381.G2Affine, error) {
 
 func decodeSignature(encoded []byte) (*bls12381.G1Affine, error) {
 	var sig bls12381.G1Affine
-	if _, err := sig.SetBytes(encoded); err != nil {
+	consumed, err := sig.SetBytes(encoded)
+	if err != nil {
 		return nil, fmt.Errorf("%w: signature: %w", ErrCrypto, err)
+	}
+	if consumed != len(encoded) {
+		return nil, fmt.Errorf(
+			"%w: signature has %d trailing bytes",
+			ErrCrypto, len(encoded)-consumed,
+		)
 	}
 	return &sig, nil
 }

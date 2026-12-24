@@ -15,11 +15,13 @@
 package peras
 
 import (
+	"bytes"
 	"math/big"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/blake2b"
 )
 
 // The committee has seven pools with stakes 40, 30, 20, 5, 3, 1, 1 and a
@@ -98,6 +100,50 @@ func TestVerifyCertificateAcceptsOriginAndSurvivesEncoding(t *testing.T) {
 	require.NoError(t, err)
 	_, err = VerifyCertificate(n.context(), decoded)
 	require.NoError(t, err)
+}
+
+// Pools with equal stake are seated by blake2b-256(nonce || pool id), so
+// the same pools take different seats under nonces that hash them in a
+// different order.
+func TestCommitteeTieBreakUsesEpochNonce(t *testing.T) {
+	t.Parallel()
+	var idA, idB PoolID
+	idA[0], idB[0] = 1, 2
+	pub := newTestKey(1).public
+	key := pub.RawBytes()
+	rank := func(nonce []byte, id PoolID) [32]byte {
+		return blake2b.Sum256(append(append([]byte(nil), nonce...), id[:]...))
+	}
+	firstFor := func(nonce []byte) PoolID {
+		a, b := rank(nonce, idA), rank(nonce, idB)
+		if bytes.Compare(a[:], b[:]) < 0 {
+			return idA
+		}
+		return idB
+	}
+	nonceX := bytes32(1)
+	var nonceY []byte
+	for b := byte(2); b != 0; b++ {
+		if firstFor(bytes32(b)) != firstFor(nonceX) {
+			nonceY = bytes32(b)
+			break
+		}
+	}
+	require.Len(t, nonceY, 32, "no nonce orders the pools differently")
+
+	for _, nonce := range [][]byte{nonceX, nonceY} {
+		c, err := NewCommittee(CommitteeInput{
+			EpochNonce: nonce,
+			TargetSize: 1,
+			Candidates: []Candidate{
+				{PoolID: idA, Stake: big.NewRat(5, 1), PublicKey: key[:]},
+				{PoolID: idB, Stake: big.NewRat(5, 1), PublicKey: key[:]},
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, c.seats, 2)
+		assert.Equal(t, firstFor(nonce), c.seats[0].poolID)
+	}
 }
 
 func TestVerifyCertificateRejects(t *testing.T) {
@@ -298,6 +344,15 @@ func TestVerifyCertificateRequiresContext(t *testing.T) {
 	cert := n.forge(t, verifyRound, testBlock(), []uint16{0, 1, 2})
 	_, err := VerifyCertificate(nil, cert)
 	assert.ErrorIs(t, err, ErrInvalidContext)
+}
+
+// DecodePerasCertificate returns a nil certificate for a block without one,
+// so a caller can pass that result straight in.
+func TestVerifyCertificateRejectsNilCertificate(t *testing.T) {
+	t.Parallel()
+	n := newTestNetwork(t, verifyStakes, 4, nil)
+	_, err := VerifyCertificate(n.context(), nil)
+	assert.ErrorIs(t, err, ErrMalformedCertificate)
 }
 
 // With a non-neutral epoch nonce the VRF input includes the nonce, so a
