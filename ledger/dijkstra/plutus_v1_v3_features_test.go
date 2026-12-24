@@ -21,6 +21,8 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/common/script"
+	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 	mockledger "github.com/blinklabs-io/ouroboros-mock/ledger"
 	"github.com/blinklabs-io/plutigo/lang"
 	"github.com/stretchr/testify/require"
@@ -91,15 +93,6 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 			feature: "account balance intervals",
 		},
 		{
-			name: "starting account balance intervals",
-			body: DijkstraTransactionBody{
-				TxStartingBalanceIntervals: DijkstraAccountBalanceIntervals{
-					account: &DijkstraAccountBalanceInterval{},
-				},
-			},
-			feature: "starting account balance intervals",
-		},
-		{
 			name: "required top-level guards",
 			body: DijkstraTransactionBody{
 				TxRequiredTopLevelGuards: DijkstraRequiredTopLevelGuards{
@@ -133,6 +126,11 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 		t.Parallel()
 		for name, body := range map[string]DijkstraTransactionBody{
 			"empty": {},
+			"starting account balance intervals only": {
+				TxStartingBalanceIntervals: DijkstraAccountBalanceIntervals{
+					account: &DijkstraAccountBalanceInterval{},
+				},
+			},
 			"key-hash guard only": {
 				TxGuards: &DijkstraGuards{
 					Credentials: []common.Credential{keyGuard},
@@ -151,6 +149,41 @@ func TestDijkstraPlutusV1ToV3RejectUnsupportedBodyFields(t *testing.T) {
 			}
 		}
 	})
+}
+
+// cardano-ledger's guard does not read starting_account_balance_intervals
+// (body key 27), so a Plutus V3 spend carrying them still validates.
+func TestDijkstraPlutusV3SpendWithStartingBalanceIntervals(t *testing.T) {
+	t.Parallel()
+	plutusScript := dijkstraGuardTestPlutus(t, lang.LanguageVersionV3, false)
+	input, utxo := dijkstraScriptLockedInput(t, plutusScript, 0)
+	witnesses := testDijkstraWitnessSet(t, plutusScript)
+	witnesses.WsRedeemers = evaluateTestRedeemers(
+		common.RedeemerKey{Tag: common.RedeemerTagSpend},
+	)
+	tx := &DijkstraTransaction{
+		Body: DijkstraTransactionBody{
+			TxInputs: conway.NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{input},
+			),
+			TxStartingBalanceIntervals: DijkstraAccountBalanceIntervals{
+				cbor.NewByteString(
+					append([]byte{0xe0}, bytes.Repeat([]byte{0x01}, 28)...),
+				): &DijkstraAccountBalanceInterval{},
+			},
+		},
+		WitnessSet: witnesses,
+		TxIsValid:  true,
+	}
+	ls := mockledger.NewLedgerStateBuilder().
+		WithUtxos([]common.Utxo{utxo}).
+		Build()
+	pp := dijkstraGuardTestPParams()
+
+	require.NoError(t, UtxoValidatePlutusScripts(tx, 0, ls, pp))
+	results, err := EvaluatePlutusScripts(tx, ls, pp, evaluateTestBudget)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
 }
 
 // Script evaluation wraps the transaction to hide guarding redeemers, so the

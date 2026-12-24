@@ -20,11 +20,11 @@ import (
 )
 
 // CheckPlutusV1V3Features rejects a transaction body that carries direct
-// deposits, account balance intervals, starting account balance intervals,
-// required top-level guards or script-hash guards. Only the Plutus V4 context
-// represents them, so building a V1, V2 or V3 context for such a transaction
-// fails, as in cardano-ledger's guardDijkstraFeaturesForPlutusV1toV3. Key-hash
-// guards are allowed.
+// deposits, account balance intervals, required top-level guards or script-hash
+// guards. Building a V1, V2 or V3 context for such a transaction fails, as in
+// cardano-ledger's guardDijkstraFeaturesForPlutusV1toV3. Key-hash guards and
+// starting account balance intervals are allowed; the V1 to V3 contexts omit
+// the intervals.
 func (t DijkstraTransaction) CheckPlutusV1V3Features() error {
 	return checkPlutusV1V3Body(&t.Body)
 }
@@ -39,7 +39,6 @@ func checkPlutusV1V3Body(body common.TransactionBody) error {
 	var (
 		deposits  DijkstraDirectDeposits
 		intervals DijkstraAccountBalanceIntervals
-		starting  DijkstraAccountBalanceIntervals
 		required  DijkstraRequiredTopLevelGuards
 		guards    *DijkstraGuards
 	)
@@ -47,7 +46,6 @@ func checkPlutusV1V3Body(body common.TransactionBody) error {
 	case *DijkstraTransactionBody:
 		deposits = b.TxDirectDeposits
 		intervals = b.TxBalanceIntervals
-		starting = b.TxStartingBalanceIntervals
 		required = b.TxRequiredTopLevelGuards
 		guards = b.TxGuards
 	case *DijkstraSubTransactionBody:
@@ -64,10 +62,6 @@ func checkPlutusV1V3Body(body common.TransactionBody) error {
 	case len(intervals) > 0:
 		return script.UnsupportedFeatureError{
 			Feature: "account balance intervals",
-		}
-	case len(starting) > 0:
-		return script.UnsupportedFeatureError{
-			Feature: "starting account balance intervals",
 		}
 	case len(required) > 0:
 		return script.UnsupportedFeatureError{
