@@ -61,3 +61,47 @@ func TestSubmitTxAcceptsWrappedBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmitTxAcceptsIgnoredTags(t *testing.T) {
+	t.Parallel()
+	for name, wire := range map[string][]byte{
+		// Tag 100 around the transaction array.
+		"tagged envelope": {
+			0x82, 0x00, 0xd8, 0x64, 0x82, 0x06, 0xd8, 0x18, 0x41, 0xa0,
+		},
+		// Tag 55799 before the tag 24 wrapper.
+		"self-describe wrapper": {
+			0x82, 0x00, 0x82, 0x06, 0xd9, 0xd9, 0xf7, 0xd8, 0x18, 0x41, 0xa0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			msg, err := NewMsgFromCbor(MessageTypeSubmitTx, wire)
+			require.NoError(t, err)
+			submit, ok := msg.(*MsgSubmitTx)
+			require.True(t, ok)
+			require.Equal(t, uint16(6), submit.Transaction.EraId)
+			require.Equal(t, uint64(24), submit.Transaction.Raw.Number)
+			require.Equal(t, []byte{0xa0}, submit.Transaction.Raw.Content)
+		})
+	}
+}
+
+func TestSubmitTxRejectsNonBytesBehindIgnoredTags(t *testing.T) {
+	t.Parallel()
+	for name, wire := range map[string][]byte{
+		"tagged envelope": {
+			0x82, 0x00, 0xd8, 0x64, 0x82, 0x06, 0xd8, 0x18, 0x80,
+		},
+		"self-describe wrapper": {
+			0x82, 0x00, 0x82, 0x06, 0xd9, 0xd9, 0xf7, 0xd8, 0x18, 0x80,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			msg, err := NewMsgFromCbor(MessageTypeSubmitTx, wire)
+			require.ErrorContains(t, err, "byte string")
+			require.Nil(t, msg)
+		})
+	}
+}

@@ -97,3 +97,58 @@ func TestRollForwardWrapperAcceptsIndefiniteByteString(t *testing.T) {
 	require.Equal(t, uint(6), rf.BlockType())
 	require.Equal(t, []byte{0x41, 0xaa}, rf.BlockCbor())
 }
+
+func TestRollForwardWrapperAcceptsIgnoredTags(t *testing.T) {
+	t.Parallel()
+	inner := []byte{0x82, 0x06, 0x41, 0xaa}
+	wrapper := append([]byte{0xd8, 0x18, 0x44}, inner...)
+	selfDescribe := []byte{0xd9, 0xd9, 0xf7}
+	tip := wrapperTestTip()
+	build := func(parts ...[]byte) []byte {
+		return bytes.Join(parts, nil)
+	}
+	t.Run("ntc tagged envelope", func(t *testing.T) {
+		t.Parallel()
+		wire := build([]byte{0xd8, 0x64, 0x83, 0x02}, wrapper, tip)
+		var rf MsgRollForwardNtC
+		require.NoError(t, rf.UnmarshalCBOR(wire))
+		require.Equal(t, uint(6), rf.BlockType())
+		require.Equal(t, []byte{0x41, 0xaa}, rf.BlockCbor())
+	})
+	t.Run("ntc self-describe wrapper", func(t *testing.T) {
+		t.Parallel()
+		wire := build([]byte{0x83, 0x02}, selfDescribe, wrapper, tip)
+		var rf MsgRollForwardNtC
+		require.NoError(t, rf.UnmarshalCBOR(wire))
+		require.Equal(t, uint(6), rf.BlockType())
+		require.Equal(t, []byte{0x41, 0xaa}, rf.BlockCbor())
+	})
+	t.Run("ntn byron self-describe wrapper", func(t *testing.T) {
+		t.Parallel()
+		data := build(
+			[]byte{0x82, 0x00, 0x82, 0x82, 0x01, 0x01},
+			selfDescribe,
+			wrapper,
+		)
+		var h WrappedHeader
+		require.NoError(t, h.UnmarshalCBOR(data))
+		require.Equal(t, inner, h.headerCbor)
+	})
+	t.Run("ntn byron tagged array", func(t *testing.T) {
+		t.Parallel()
+		data := build(
+			[]byte{0x82, 0x00, 0xd8, 0x64, 0x82, 0x82, 0x01, 0x01},
+			wrapper,
+		)
+		var h WrappedHeader
+		require.NoError(t, h.UnmarshalCBOR(data))
+		require.Equal(t, inner, h.headerCbor)
+	})
+	t.Run("ntn shelley self-describe wrapper", func(t *testing.T) {
+		t.Parallel()
+		data := build([]byte{0x82, 0x06}, selfDescribe, wrapper)
+		var h WrappedHeader
+		require.NoError(t, h.UnmarshalCBOR(data))
+		require.Equal(t, inner, h.headerCbor)
+	})
+}

@@ -56,3 +56,39 @@ func TestRequireTaggedByteString(t *testing.T) {
 		require.Error(t, RequireTaggedByteString(data), name)
 	}
 }
+
+func TestArrayElementSkipsLeadingTags(t *testing.T) {
+	t.Parallel()
+	// Tag 100 and tag 55799 before the array head are skipped, as the CBOR
+	// decoder skips them.
+	got, err := ArrayElement(
+		[]byte{0xd8, 0x64, 0xd9, 0xd9, 0xf7, 0x82, 0x01, 0x02},
+		1,
+	)
+	require.NoError(t, err)
+	require.Equal(t, []byte{0x02}, got)
+	// A tag with nothing after it is not an array.
+	_, err = ArrayElement([]byte{0xd8, 0x64}, 0)
+	require.Error(t, err)
+	// A tag around a non-array is still rejected.
+	_, err = ArrayElement([]byte{0xd8, 0x64, 0x01}, 0)
+	require.Error(t, err)
+}
+
+func TestRequireTaggedByteStringSkipsSelfDescribe(t *testing.T) {
+	t.Parallel()
+	selfDescribe := []byte{0xd9, 0xd9, 0xf7}
+	valid := []byte{0xd8, 0x18, 0x41, 0x01}
+	require.NoError(t, RequireTaggedByteString(append(selfDescribe, valid...)))
+	require.NoError(t, RequireTaggedByteString(
+		append(append(append([]byte{}, selfDescribe...), selfDescribe...), valid...),
+	))
+	for name, data := range map[string][]byte{
+		"array content":      append(append([]byte{}, selfDescribe...), 0xd8, 0x18, 0x80),
+		"only self-describe": selfDescribe,
+		"untagged":           append(append([]byte{}, selfDescribe...), 0x41, 0x01),
+		"other tag first":    append([]byte{0xd8, 0x64}, valid...),
+	} {
+		require.Error(t, RequireTaggedByteString(data), name)
+	}
+}
