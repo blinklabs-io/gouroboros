@@ -410,6 +410,7 @@ func dijkstraBlockTransactionCountError(count int) error {
 func decodeDijkstraBlockArrayViews(
 	data []byte,
 	expected int,
+	exact bool,
 ) ([4][]byte, int, error) {
 	var views [4][]byte
 	count, headerSize, indefinite := cbor.ArrayInfo(data)
@@ -442,9 +443,15 @@ func decodeDijkstraBlockArrayViews(
 		}
 	}
 	var items []cbor.RawMessage
-	_, err := cbor.Decode(data, &items)
+	consumed, err := cbor.Decode(data, &items)
 	if err != nil {
 		return views, 0, err
+	}
+	if exact && consumed != len(data) {
+		return views, 0, fmt.Errorf(
+			"unexpected trailing CBOR data: %d bytes",
+			len(data)-consumed,
+		)
 	}
 	if len(items) == expected {
 		for i := range items {
@@ -455,7 +462,7 @@ func decodeDijkstraBlockArrayViews(
 }
 
 func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
-	items, itemCount, err := decodeDijkstraBlockArrayViews(cborData, 3)
+	items, itemCount, err := decodeDijkstraBlockArrayViews(cborData, 3, false)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraBlockBody.UnmarshalCBOR: decode CBOR array: %w",
@@ -3162,6 +3169,15 @@ func newDijkstraTransactionFromCbor(
 	return newDijkstraTransactionFromCborComponents(data, txArray, allowIsValid)
 }
 
+// NewDijkstraBlockTransactionFromCbor decodes a Dijkstra block_transaction.
+// Its validity flag is mandatory and follows the auxiliary data. The returned
+// transaction owns its CBOR bytes, including views retained by nested fields.
+func NewDijkstraBlockTransactionFromCbor(
+	data []byte,
+) (*DijkstraTransaction, error) {
+	return newDijkstraBlockTransactionFromCbor(data)
+}
+
 // newDijkstraBlockTransactionFromCbor decodes the Dijkstra block_transaction
 // form. Unlike mempool_transaction, its validity flag is mandatory and is the
 // final array element.
@@ -3172,7 +3188,7 @@ func newDijkstraBlockTransactionFromCbor(
 	// Nested fields retain CBOR views, so decode them from this transaction's
 	// owned encoding rather than from the caller's entire block buffer.
 	ret.SetCbor(data)
-	txArray, itemCount, err := decodeDijkstraBlockArrayViews(ret.Cbor(), 4)
+	txArray, itemCount, err := decodeDijkstraBlockArrayViews(ret.Cbor(), 4, true)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"newDijkstraBlockTransactionFromCbor: decode CBOR array: %w",
