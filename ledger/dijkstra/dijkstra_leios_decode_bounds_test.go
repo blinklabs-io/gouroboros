@@ -45,6 +45,44 @@ func encodeLeiosCertificate(t *testing.T, signersLen int) []byte {
 	return raw
 }
 
+func TestDijkstraBlockArrayViews(t *testing.T) {
+	encoded := []byte{0x83, 0x41, 0x11, 0x41, 0x22, 0xf6}
+	views, count, err := decodeDijkstraBlockArrayViews(encoded, 3)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+	require.Same(t, &encoded[1], &views[0][0])
+	require.Same(t, &encoded[3], &views[1][0])
+	require.Same(t, &encoded[5], &views[2][0])
+
+	indefinite := []byte{0x9f, 0x41, 0x11, 0x41, 0x22, 0xf6, 0xff}
+	views, count, err = decodeDijkstraBlockArrayViews(indefinite, 3)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+	require.Same(t, &indefinite[1], &views[0][0])
+	require.Same(t, &indefinite[3], &views[1][0])
+	require.Same(t, &indefinite[5], &views[2][0])
+	views, count, err = decodeDijkstraBlockArrayViews(
+		[]byte{0x82, 0x01, 0x02}, 3,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	require.Nil(t, views[0])
+	views, count, err = decodeDijkstraBlockArrayViews(
+		append(encoded, 0xf6), 3,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+
+	malformed := []byte{0x83, 0x41}
+	_, _, err = decodeDijkstraBlockArrayViews(malformed, 3)
+	var decoded []cbor.RawMessage
+	_, originalErr := cbor.Decode(malformed, &decoded)
+	require.EqualError(t, err, originalErr.Error())
+}
+
 // The Dijkstra CDDL bounds the Leios signers bitfield at
 // `bytes .size (0 .. 8192)`, which cardano-ledger derives from
 // maxLeiosCertSignersBytes. A larger bitfield addresses seats that no

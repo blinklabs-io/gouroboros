@@ -46,6 +46,42 @@ func BenchmarkDijkstraLeiosTransactionDecode(b *testing.B) {
 	}
 }
 
+func BenchmarkDijkstraMusashiBlockTransactionDecode(b *testing.B) {
+	hexData, err := os.ReadFile(
+		"testdata/musashi_eb_e88834bf_tx914.hex",
+	)
+	require.NoError(b, err)
+	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(b, err)
+	b.SetBytes(int64(len(txCbor)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, err := newDijkstraBlockTransactionFromCbor(txCbor)
+		require.NoError(b, err)
+	}
+}
+
+func BenchmarkDijkstraMusashiBlockBodyDecode(b *testing.B) {
+	hexData, err := os.ReadFile(
+		"testdata/musashi_eb_e88834bf_tx914.hex",
+	)
+	require.NoError(b, err)
+	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(b, err)
+	blockBody := make([]byte, 0, len(txCbor)+4)
+	blockBody = append(blockBody, 0x83, 0x81)
+	blockBody = append(blockBody, txCbor...)
+	blockBody = append(blockBody, 0xf6, 0xf6)
+	b.SetBytes(int64(len(blockBody)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		var body DijkstraBlockBody
+		require.NoError(b, body.UnmarshalCBOR(blockBody))
+	}
+}
+
 // The decoders scan their input for indefinite-length containers before
 // decoding, so these inputs have none and measure the cost of that scan.
 func BenchmarkDijkstraBlockDecodeDefinite(b *testing.B) {
