@@ -39,6 +39,24 @@ func NewImmutableCursor(data []byte) (*ImmutableCursor, error) {
 	return &ImmutableCursor{data: data, mode: mode}, nil
 }
 
+// NewImmutableArrayItemCursor creates a cursor for items inside an array
+// whose header was already consumed. The array still counts toward the
+// configured nesting limit.
+func NewImmutableArrayItemCursor(data []byte) (*ImmutableCursor, error) {
+	mode, err := getDecMode()
+	if err != nil {
+		return nil, err
+	}
+	if mode == nil {
+		return nil, errors.New("CBOR decoder mode not initialized")
+	}
+	itemMode, err := arrayItemDecMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	return &ImmutableCursor{data: data, mode: itemMode}, nil
+}
+
 // Position returns the offset of the next item.
 func (c *ImmutableCursor) Position() int { return c.pos }
 

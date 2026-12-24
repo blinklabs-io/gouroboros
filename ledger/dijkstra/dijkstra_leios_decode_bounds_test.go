@@ -15,6 +15,7 @@
 package dijkstra
 
 import (
+	"bytes"
 	"testing"
 	"unsafe"
 
@@ -43,6 +44,73 @@ func encodeLeiosCertificate(t *testing.T, signersLen int) []byte {
 	})
 	require.NoError(t, err)
 	return raw
+}
+
+func TestDijkstraBlockArrayViews(t *testing.T) {
+	encoded := []byte{0x83, 0x41, 0x11, 0x41, 0x22, 0xf6}
+	views, count, err := decodeDijkstraBlockArrayViews(encoded, 3)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+	require.Same(t, &encoded[1], &views[0][0])
+	require.Same(t, &encoded[3], &views[1][0])
+	require.Same(t, &encoded[5], &views[2][0])
+
+	indefinite := []byte{0x9f, 0x41, 0x11, 0x41, 0x22, 0xf6, 0xff}
+	views, count, err = decodeDijkstraBlockArrayViews(indefinite, 3)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+	require.Same(t, &indefinite[1], &views[0][0])
+	require.Same(t, &indefinite[3], &views[1][0])
+	require.Same(t, &indefinite[5], &views[2][0])
+	views, count, err = decodeDijkstraBlockArrayViews(
+		[]byte{0x82, 0x01, 0x02}, 3,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	require.Nil(t, views[0])
+	views, count, err = decodeDijkstraBlockArrayViews(
+		append(encoded, 0xf6), 3,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	require.Equal(t, []byte{0x41, 0x11}, views[0])
+
+	malformed := []byte{0x83, 0x41}
+	_, _, err = decodeDijkstraBlockArrayViews(malformed, 3)
+	var decoded []cbor.RawMessage
+	_, originalErr := cbor.Decode(malformed, &decoded)
+	require.EqualError(t, err, originalErr.Error())
+}
+
+func TestDijkstraBlockBodyDoesNotRetainCallerBuffer(t *testing.T) {
+	encoded := []byte{
+		0x83, 0x81, 0x84, 0xa3, 0x00, 0x80, 0x01, 0x80,
+		0x02, 0x00, 0xa0, 0xf6, 0xf5, 0xf6, 0xf6,
+	}
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(encoded))
+	require.Len(t, body.Transactions, 1)
+	stored := bytes.Clone(body.Transactions[0].Body.Cbor())
+	require.Equal(t, uint64(0), body.Transactions[0].Body.TxFee)
+	encoded[9] = 0x01
+	require.Equal(t, stored, body.Transactions[0].Body.Cbor())
+	remarshaled, err := body.Transactions[0].Body.MarshalCBOR()
+	require.NoError(t, err)
+	require.Equal(t, stored, remarshaled)
+}
+
+func TestDijkstraBlockBodyCountsOuterNestingLevel(t *testing.T) {
+	nested := bytes.Repeat([]byte{0x81}, cbor.MaxNestedLevels)
+	nested = append(nested, 0xf6)
+	encoded := make([]byte, 0, len(nested)+3)
+	encoded = append(encoded, 0x83, 0x80)
+	encoded = append(encoded, nested...)
+	encoded = append(encoded, 0xf6)
+	var body DijkstraBlockBody
+	err := body.UnmarshalCBOR(encoded)
+	require.ErrorContains(t, err, "exceeded max nested level")
 }
 
 // The Dijkstra CDDL bounds the Leios signers bitfield at

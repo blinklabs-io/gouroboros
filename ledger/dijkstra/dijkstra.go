@@ -335,7 +335,7 @@ func decodeDijkstraBlockTransactions(
 		return nil, dijkstraBlockTransactionCountError(count)
 	}
 	entries := raw[headerSize:]
-	dec, err := cbor.NewStreamDecoder(entries)
+	dec, err := cbor.NewImmutableCursor(entries)
 	if err != nil {
 		return nil, fmt.Errorf("decode Dijkstra transactions: %w", err)
 	}
@@ -364,7 +364,7 @@ func decodeDijkstraBlockTransactions(
 			)
 		}
 		tx, err := newDijkstraBlockTransactionFromCbor(
-			dec.RawBytes(start, length),
+			entries[start : start+length],
 		)
 		if err != nil {
 			return nil, fmt.Errorf(
@@ -393,18 +393,67 @@ func dijkstraBlockTransactionCountError(count int) error {
 	)
 }
 
-func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
+// Expected-size arrays can be decoded from borrowed views. Other forms use
+// the regular decoder to retain its error behavior.
+func decodeDijkstraBlockArrayViews(
+	data []byte,
+	expected int,
+) ([4][]byte, int, error) {
+	var views [4][]byte
+	count, headerSize, indefinite := cbor.ArrayInfo(data)
+	if data != nil && (count == expected || indefinite) {
+		cursor, err := cbor.NewImmutableArrayItemCursor(data[headerSize:])
+		if err == nil {
+			i := 0
+			for ; i < expected; i++ {
+				if indefinite &&
+					cursor.Position() < len(data)-int(headerSize) &&
+					data[int(headerSize)+cursor.Position()] == 0xff {
+					break
+				}
+				_, views[i], err = cursor.DecodeRawView()
+				if err != nil {
+					break
+				}
+			}
+			if err == nil && i == expected {
+				position := cursor.Position()
+				complete := !indefinite && position == len(data)-int(headerSize)
+				if indefinite {
+					complete = position+1 == len(data)-int(headerSize) &&
+						data[int(headerSize)+position] == 0xff
+				}
+				if complete {
+					return views, expected, nil
+				}
+			}
+		}
+	}
 	var items []cbor.RawMessage
-	if _, err := cbor.Decode(cborData, &items); err != nil {
+	_, err := cbor.Decode(data, &items)
+	if err != nil {
+		return views, 0, err
+	}
+	if len(items) == expected {
+		for i := range items {
+			views[i] = items[i]
+		}
+	}
+	return views, len(items), nil
+}
+
+func (b *DijkstraBlockBody) UnmarshalCBOR(cborData []byte) error {
+	items, itemCount, err := decodeDijkstraBlockArrayViews(cborData, 3)
+	if err != nil {
 		return fmt.Errorf(
 			"DijkstraBlockBody.UnmarshalCBOR: decode CBOR array: %w",
 			err,
 		)
 	}
-	if len(items) != 3 {
+	if itemCount != 3 {
 		return fmt.Errorf(
 			"invalid Dijkstra block body: expected 3 components, got %d",
-			len(items),
+			itemCount,
 		)
 	}
 	// items[0]: transactions [* block_transaction]
@@ -3107,24 +3156,27 @@ func newDijkstraTransactionFromCbor(
 func newDijkstraBlockTransactionFromCbor(
 	data []byte,
 ) (*DijkstraTransaction, error) {
-	var txArray []cbor.RawMessage
-	if _, err := cbor.Decode(data, &txArray); err != nil {
+	var ret DijkstraTransaction
+	// Nested fields retain CBOR views, so decode them from this transaction's
+	// owned encoding rather than from the caller's entire block buffer.
+	ret.SetCbor(data)
+	txArray, itemCount, err := decodeDijkstraBlockArrayViews(ret.Cbor(), 4)
+	if err != nil {
 		return nil, fmt.Errorf(
 			"newDijkstraBlockTransactionFromCbor: decode CBOR array: %w",
 			err,
 		)
 	}
-	if len(txArray) != 4 {
+	if itemCount != 4 {
 		return nil, fmt.Errorf(
 			"invalid Dijkstra block transaction: expected 4 components, got %d",
-			len(txArray),
+			itemCount,
 		)
 	}
 	txIsValid, err := cbor.DecodeBool(txArray[3])
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode TxIsValid: %w", err)
 	}
-	var ret DijkstraTransaction
 	if _, err := cbor.Decode(txArray[0], &ret.Body); err != nil {
 		return nil, fmt.Errorf("failed to decode transaction body: %w", err)
 	}
@@ -3143,7 +3195,6 @@ func newDijkstraBlockTransactionFromCbor(
 		)
 	}
 	ret.TxIsValid = txIsValid
-	ret.SetCbor(data)
 	return &ret, nil
 }
 
