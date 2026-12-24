@@ -378,33 +378,37 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
-	var raw struct {
-		cbor.StructAsArray
-		BlockNumber   cbor.RawMessage
-		Slot          cbor.RawMessage
-		PrevHash      cbor.RawMessage
-		IssuerVkey    cbor.RawMessage
-		VrfKey        cbor.RawMessage
-		VrfResult     cbor.RawMessage
-		BlockBodySize cbor.RawMessage
-		BlockBodyHash cbor.RawMessage
-		OpCert        cbor.RawMessage
-		ProtoVersion  cbor.RawMessage
-	}
-	if _, err := cbor.Decode(cborData, &raw); err != nil {
+	_, headerSize, _ := cbor.ArrayInfo(cborData)
+	cursor, err := cbor.NewImmutableCursor(cborData[headerSize:])
+	if err != nil {
 		return fmt.Errorf(
-			"BabbageBlockHeaderBody.UnmarshalCBOR: cbor decode: %w",
+			"BabbageBlockHeaderBody.UnmarshalCBOR: cbor cursor: %w",
 			err,
 		)
 	}
-	if err := validateFixedLengthByteString(raw.VrfKey, 32, "VRF verification key"); err != nil {
+	var raw [10][]byte
+	const (
+		vrfKeyField    = 4
+		vrfResultField = 5
+		opCertField    = 8
+	)
+	for i := range raw {
+		_, raw[i], err = cursor.DecodeRawView()
+		if err != nil {
+			return fmt.Errorf(
+				"BabbageBlockHeaderBody.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
+		}
+	}
+	if err := validateFixedLengthByteString(raw[vrfKeyField], 32, "VRF verification key"); err != nil {
 		return fmt.Errorf(
 			"BabbageBlockHeaderBody.UnmarshalCBOR: validate fixed length byte string: %w",
 			err,
 		)
 	}
 	if err := common.ValidateDefiniteCBORArrayLength(
-		raw.VrfResult,
+		raw[vrfResultField],
 		2,
 		"VRF result",
 	); err != nil {
@@ -418,7 +422,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		Output cbor.RawMessage
 		Proof  cbor.RawMessage
 	}
-	if _, err := cbor.Decode(raw.VrfResult, &vrfResult); err != nil {
+	if _, err := cbor.Decode(raw[vrfResultField], &vrfResult); err != nil {
 		return fmt.Errorf("decode VRF result: %w", err)
 	}
 	// Cardano ledger decoding preserves this length; consensus verifies it.
@@ -435,7 +439,7 @@ func (b *BabbageBlockHeaderBody) UnmarshalCBOR(cborData []byte) error {
 		KesPeriod      cbor.RawMessage
 		Signature      cbor.RawMessage
 	}
-	if _, err := cbor.Decode(raw.OpCert, &opCert); err != nil {
+	if _, err := cbor.Decode(raw[opCertField], &opCert); err != nil {
 		return fmt.Errorf("decode operational certificate: %w", err)
 	}
 	if err := validateFixedLengthByteString(opCert.HotVkey, 32, "operational certificate hot key"); err != nil {
