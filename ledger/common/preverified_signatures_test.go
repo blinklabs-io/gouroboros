@@ -163,3 +163,24 @@ func TestPreverifiedSignaturesIgnoredForOtherTransaction(t *testing.T) {
 		})
 	}
 }
+
+// A recorded failure must reach validation exactly as inline verification
+// reports it, so a caller cannot tell which path produced the verdict.
+func TestPreverifiedSignatureFailureMatchesInline(t *testing.T) {
+	t.Parallel()
+	for _, tc := range preverifiedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tx := newSignedConwayTx(t, tc.kind, 1, tc.isValid)
+			corruptSignature(tx, tc.kind)
+			inlineErr := verifySignatureRule(tx, nil)
+			require.Error(t, inlineErr)
+
+			preverifiedErr := verifySignatureRule(
+				tx,
+				common.PreverifySignatures(tx),
+			)
+			require.EqualError(t, preverifiedErr, inlineErr.Error())
+		})
+	}
+}
