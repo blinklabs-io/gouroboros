@@ -48,7 +48,7 @@ func encodeLeiosCertificate(t *testing.T, signersLen int) []byte {
 
 func TestDijkstraBlockArrayViews(t *testing.T) {
 	encoded := []byte{0x83, 0x41, 0x11, 0x41, 0x22, 0xf6}
-	views, count, err := decodeDijkstraBlockArrayViews(encoded, 3)
+	views, count, err := decodeDijkstraBlockArrayViews(encoded, 3, false)
 	require.NoError(t, err)
 	require.Equal(t, 3, count)
 	require.Equal(t, []byte{0x41, 0x11}, views[0])
@@ -57,7 +57,7 @@ func TestDijkstraBlockArrayViews(t *testing.T) {
 	require.Same(t, &encoded[5], &views[2][0])
 
 	indefinite := []byte{0x9f, 0x41, 0x11, 0x41, 0x22, 0xf6, 0xff}
-	views, count, err = decodeDijkstraBlockArrayViews(indefinite, 3)
+	views, count, err = decodeDijkstraBlockArrayViews(indefinite, 3, false)
 	require.NoError(t, err)
 	require.Equal(t, 3, count)
 	require.Equal(t, []byte{0x41, 0x11}, views[0])
@@ -65,20 +65,20 @@ func TestDijkstraBlockArrayViews(t *testing.T) {
 	require.Same(t, &indefinite[3], &views[1][0])
 	require.Same(t, &indefinite[5], &views[2][0])
 	views, count, err = decodeDijkstraBlockArrayViews(
-		[]byte{0x82, 0x01, 0x02}, 3,
+		[]byte{0x82, 0x01, 0x02}, 3, false,
 	)
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
 	require.Nil(t, views[0])
 	views, count, err = decodeDijkstraBlockArrayViews(
-		append(encoded, 0xf6), 3,
+		append(encoded, 0xf6), 3, false,
 	)
 	require.NoError(t, err)
 	require.Equal(t, 3, count)
 	require.Equal(t, []byte{0x41, 0x11}, views[0])
 
 	malformed := []byte{0x83, 0x41}
-	_, _, err = decodeDijkstraBlockArrayViews(malformed, 3)
+	_, _, err = decodeDijkstraBlockArrayViews(malformed, 3, false)
 	var decoded []cbor.RawMessage
 	_, originalErr := cbor.Decode(malformed, &decoded)
 	require.EqualError(t, err, originalErr.Error())
@@ -99,6 +99,59 @@ func TestDijkstraBlockBodyDoesNotRetainCallerBuffer(t *testing.T) {
 	remarshaled, err := body.Transactions[0].Body.MarshalCBOR()
 	require.NoError(t, err)
 	require.Equal(t, stored, remarshaled)
+}
+
+func TestDijkstraBlockTransactionDecodeMatchesBlockBody(t *testing.T) {
+	txCbor := bytes.Clone(minimalBlockTransaction)
+	direct, err := NewDijkstraBlockTransactionFromCbor(txCbor)
+	require.NoError(t, err)
+	bodyCbor := make([]byte, 0, len(txCbor)+4)
+	bodyCbor = append(bodyCbor, 0x83, 0x81)
+	bodyCbor = append(bodyCbor, txCbor...)
+	bodyCbor = append(bodyCbor, 0xf6, 0xf6)
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(bodyCbor))
+	require.Len(t, body.Transactions, 1)
+	require.Equal(t, body.Transactions[0].Cbor(), direct.Cbor())
+	require.Equal(t, body.Transactions[0].Body.Cbor(), direct.Body.Cbor())
+	require.Equal(t, body.Transactions[0].WitnessSet.Cbor(), direct.WitnessSet.Cbor())
+	require.Equal(t, body.Transactions[0].TxIsValid, direct.TxIsValid)
+
+	stored := bytes.Clone(direct.Cbor())
+	txCbor[7] = 0x01
+	require.Equal(t, stored, direct.Cbor())
+	require.Equal(t, body.Transactions[0].Body.Cbor(), direct.Body.Cbor())
+}
+
+func TestDijkstraBlockTransactionDecodeMatchesBlockBodyErrors(t *testing.T) {
+	for _, txCbor := range [][]byte{
+		append([]byte{0x83}, minimalBlockTransaction[1:len(minimalBlockTransaction)-1]...),
+		append(bytes.Clone(minimalBlockTransaction[:len(minimalBlockTransaction)-1]), 0x01),
+	} {
+		_, directErr := NewDijkstraBlockTransactionFromCbor(txCbor)
+		require.Error(t, directErr)
+		bodyCbor := make([]byte, 0, len(txCbor)+4)
+		bodyCbor = append(bodyCbor, 0x83, 0x81)
+		bodyCbor = append(bodyCbor, txCbor...)
+		bodyCbor = append(bodyCbor, 0xf6, 0xf6)
+		var body DijkstraBlockBody
+		require.ErrorContains(t, body.UnmarshalCBOR(bodyCbor), directErr.Error())
+	}
+}
+
+func TestDijkstraBlockTransactionDecodeRejectsTrailingData(t *testing.T) {
+	for _, suffix := range [][]byte{{0xf6}, {0xff}, {0x00, 0x01}} {
+		input := append(bytes.Clone(minimalBlockTransaction), suffix...)
+		_, err := NewDijkstraBlockTransactionFromCbor(input)
+		require.ErrorContains(t, err, "unexpected trailing CBOR data")
+	}
+	require.Equal(t, byte(0x84), minimalBlockTransaction[0])
+	indefinite := append([]byte{0x9f}, minimalBlockTransaction[1:]...)
+	indefinite = append(indefinite, 0xff)
+	_, err := NewDijkstraBlockTransactionFromCbor(indefinite)
+	require.NoError(t, err)
+	_, err = NewDijkstraBlockTransactionFromCbor(append(indefinite, 0xf6))
+	require.ErrorContains(t, err, "unexpected trailing CBOR data")
 }
 
 func TestDijkstraBlockBodyCountsOuterNestingLevel(t *testing.T) {
