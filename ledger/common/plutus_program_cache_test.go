@@ -42,7 +42,12 @@ func TestDecodePlutusScriptBorrowsDefinitePayload(t *testing.T) {
 		_, err := cbor.Decode(wrapped, &expected)
 		require.NoError(t, err)
 		inner, err := decodePlutusScript(wrapped, true)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(inner) == 0 {
+			t.Fatal("decoded script is empty")
+		}
 		require.Equal(t, expected, inner)
 		require.Same(t, &wrapped[len(wrapped)-3], &inner[0])
 	}
