@@ -349,7 +349,7 @@ func (s *Server) refuse(
 func (s *Server) sendReject(reason pcommon.RejectReason) error {
 	rejectMsg, err := NewMsgRejectMessage(reason)
 	if err != nil {
-		return err
+		return fmt.Errorf("Server.sendReject: new msg reject message: %w", err)
 	}
 	return s.ProtocolInstance().SendMessage(rejectMsg)
 }

@@ -112,3 +112,16 @@ func (c *ImmutableCursor) DecodeRaw(dest any) (int, []byte, error) {
 	}
 	return start, c.data[start : start+n : start+n], nil
 }
+
+// DecodeRawView validates the next item and returns a view without copying it.
+func (c *ImmutableCursor) DecodeRawView() (int, []byte, error) {
+	start := c.pos
+	rest, err := c.mode.UnmarshalFirst(c.data[start:], &listItem{})
+	if err != nil {
+		// Match DecodeRaw's error and position for malformed input.
+		var discarded RawMessage
+		return c.DecodeRaw(&discarded)
+	}
+	c.pos = len(c.data) - len(rest)
+	return start, c.data[start:c.pos:c.pos], nil
+}

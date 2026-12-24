@@ -119,7 +119,10 @@ func (g *GenesisConfigResult) UnmarshalCBOR(data []byte) error {
 		"genesis config",
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"GenesisConfigResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != genesisConfigFieldsLegacy &&
 		len(fields) != genesisConfigFieldsCurrent {
@@ -292,7 +295,10 @@ func boundGenesisRational(data []byte) error {
 		func(_ int, item []byte) error {
 			head, ok, err := cborwalk.ReadHead(item, 0)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"boundGenesisRational: cborwalk read head: %w",
+					err,
+				)
 			}
 			if !ok {
 				return errors.New("truncated genesis rational element")
@@ -320,11 +326,17 @@ type legacyGenesisRational []int
 
 func (r *legacyGenesisRational) UnmarshalCBOR(data []byte) error {
 	if err := boundGenesisRational(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"legacyGenesisRational.UnmarshalCBOR: bound genesis rational: %w",
+			err,
+		)
 	}
 	var pair []int
 	if _, err := cbor.Decode(data, &pair); err != nil {
-		return err
+		return fmt.Errorf(
+			"legacyGenesisRational.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	*r = pair
 	return nil
@@ -338,7 +350,10 @@ type genesisRational []int
 func (r genesisRational) MarshalCBOR() ([]byte, error) {
 	pair, err := cbor.Encode([]int(r))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"genesisRational.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	return append([]byte{0xd8, cbor.CborTagRational}, pair...), nil
 }
@@ -348,11 +363,14 @@ func (r *genesisRational) UnmarshalCBOR(data []byte) error {
 		data = data[2:]
 	}
 	if err := boundArray(data, 2, "genesis rational"); err != nil {
-		return err
+		return fmt.Errorf("genesisRational.UnmarshalCBOR: bound array: %w", err)
 	}
 	var pair []int
 	if _, err := cbor.Decode(data, &pair); err != nil {
-		return err
+		return fmt.Errorf(
+			"genesisRational.UnmarshalCBOR: decode CBOR array: %w",
+			err,
+		)
 	}
 	*r = pair
 	return nil
@@ -386,13 +404,16 @@ func (p *GenesisConfigResultProtocolParameters) UnmarshalCBOR(
 ) error {
 	listLen, err := cbor.ListLength(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"GenesisConfigResultProtocolParameters.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
 	}
 	switch listLen {
 	case genesisPParamsFieldsLegacy:
 		var tmp genesisPParamsLegacy
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf("decode genesisPParamsLegacy: %w", err)
 		}
 		*p = GenesisConfigResultProtocolParameters{
 			MinFeeA:               tmp.MinFeeA,
@@ -418,7 +439,7 @@ func (p *GenesisConfigResultProtocolParameters) UnmarshalCBOR(
 	case genesisPParamsFieldsCurrent:
 		var tmp genesisPParamsCurrent
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf("decode genesisPParamsCurrent: %w", err)
 		}
 		*p = GenesisConfigResultProtocolParameters{
 			MinFeeA:               tmp.MinFeeA,

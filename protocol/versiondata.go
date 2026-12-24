@@ -55,6 +55,9 @@ type VersionDataNtC9to14 uint32
 func NewVersionDataNtC9to14FromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtC9to14
 	_, err := cbor.Decode(cborData, &v)
+	if err != nil {
+		err = fmt.Errorf("NewVersionDataNtC9to14FromCbor: cbor decode: %w", err)
+	}
 	return v, err
 }
 
@@ -83,6 +86,12 @@ type VersionDataNtC15andUp struct {
 func NewVersionDataNtC15andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtC15andUp
 	_, err := cbor.Decode(cborData, &v)
+	if err != nil {
+		err = fmt.Errorf(
+			"NewVersionDataNtC15andUpFromCbor: decode VersionDataNtC15andUp: %w",
+			err,
+		)
+	}
 	return v, err
 }
 
@@ -111,6 +120,12 @@ type VersionDataNtN7to10 struct {
 func NewVersionDataNtN7to10FromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN7to10
 	_, err := cbor.Decode(cborData, &v)
+	if err != nil {
+		err = fmt.Errorf(
+			"NewVersionDataNtN7to10FromCbor: decode VersionDataNtN7to10: %w",
+			err,
+		)
+	}
 	return v, err
 }
 
@@ -141,6 +156,12 @@ type VersionDataNtN11to12 struct {
 func NewVersionDataNtN11to12FromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN11to12
 	_, err := cbor.Decode(cborData, &v)
+	if err != nil {
+		err = fmt.Errorf(
+			"NewVersionDataNtN11to12FromCbor: decode VersionDataNtN11to12: %w",
+			err,
+		)
+	}
 	return v, err
 }
 
@@ -173,7 +194,10 @@ type VersionDataNtN13andUp struct {
 func NewVersionDataNtN13andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN13andUp
 	if _, err := cbor.Decode(cborData, &v); err != nil {
-		return v, err
+		return v, fmt.Errorf(
+			"NewVersionDataNtN13andUpFromCbor: decode VersionDataNtN13andUp: %w",
+			err,
+		)
 	}
 	return v, checkPeerSharingMode(v.CborPeerSharing)
 }
@@ -216,7 +240,10 @@ type VersionDataNtN16andUp struct {
 func NewVersionDataNtN16andUpFromCbor(cborData []byte) (VersionData, error) {
 	var v VersionDataNtN16andUp
 	if _, err := cbor.Decode(cborData, &v); err != nil {
-		return v, err
+		return v, fmt.Errorf(
+			"NewVersionDataNtN16andUpFromCbor: decode VersionDataNtN16andUp: %w",
+			err,
+		)
 	}
 	return v, checkPeerSharingMode(v.CborPeerSharing)
 }

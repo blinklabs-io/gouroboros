@@ -158,13 +158,13 @@ func (s *Server) Stop(ctx context.Context) error {
 		return nil
 	}
 	if err := p.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Server.Stop: stop protocol: %w", err)
 	}
 	// A retired instance was stopped at its restart, so Stop only waits
 	// for it.
 	for _, old := range retired {
 		if err := old.Stop(ctx); err != nil {
-			return err
+			return fmt.Errorf("Server.Stop: stop protocol: %w", err)
 		}
 	}
 	return nil

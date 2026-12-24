@@ -74,7 +74,10 @@ func validateFindIntersect(data []byte, maxCount int) error {
 			})
 		},
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateFindIntersect: cborpreflight validate second field array: %w",
+			err,
+		)
 	}
 	return cborpreflight.ValidateItemDepth(data, 4, "find-intersect message")
 }

@@ -37,7 +37,10 @@ func validateTxSubmissionCollection(msgType uint, data []byte) error {
 			)
 		},
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"validateTxSubmissionCollection: cborpreflight validate second field array: %w",
+			err,
+		)
 	}
 	return cborpreflight.ValidateItemDepth(data, 4, "tx-submission message")
 }

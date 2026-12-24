@@ -92,7 +92,10 @@ func (b Blake2b256) MarshalText() ([]byte, error) {
 func (b *Blake2b256) UnmarshalText(text []byte) error {
 	decoded, err := hex.DecodeString(string(text))
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Blake2b256.UnmarshalText: hex decode string: %w",
+			err,
+		)
 	}
 	if len(decoded) != Blake2b256Size {
 		return fmt.Errorf(
@@ -184,7 +187,10 @@ func (b Blake2b224) MarshalText() ([]byte, error) {
 func (b *Blake2b224) UnmarshalText(text []byte) error {
 	decoded, err := hex.DecodeString(string(text))
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Blake2b224.UnmarshalText: hex decode string: %w",
+			err,
+		)
 	}
 	if len(decoded) != Blake2b224Size {
 		return fmt.Errorf(
@@ -289,7 +295,10 @@ func (b Blake2b160) MarshalText() ([]byte, error) {
 func (b *Blake2b160) UnmarshalText(text []byte) error {
 	decoded, err := hex.DecodeString(string(text))
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Blake2b160.UnmarshalText: hex decode string: %w",
+			err,
+		)
 	}
 	if len(decoded) != Blake2b160Size {
 		return fmt.Errorf(
@@ -390,13 +399,16 @@ func pruneZeroAssets[T int64 | uint64 | *big.Int](
 
 func (m *MultiAsset[T]) UnmarshalCBOR(data []byte) error {
 	if err := checkMultiAssetQuantityHeads(data); err != nil {
-		return err
+		return fmt.Errorf(
+			"MultiAsset.UnmarshalCBOR: check multi asset quantity heads: %w",
+			err,
+		)
 	}
 	var decoded map[Blake2b224]map[cbor.ByteString]T
 	duplicateMapKeys := false
 	if _, err := cbor.Decode(data, &decoded); err != nil {
 		if !cbor.IsDuplicateMapKeyError(err) {
-			return err
+			return fmt.Errorf("MultiAsset.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		// Pre-Conway (protocol version < 9) cardano-ledger decodes value/mint
 		// maps with Map.fromList, accepting duplicate PolicyID / AssetName keys
@@ -406,7 +418,10 @@ func (m *MultiAsset[T]) UnmarshalCBOR(data []byte) error {
 		duplicateMapKeys = true
 		decoded = nil
 		if _, err := cbor.DecodeLenient(data, &decoded); err != nil {
-			return err
+			return fmt.Errorf(
+				"MultiAsset.UnmarshalCBOR: decode CBOR map: %w",
+				err,
+			)
 		}
 	}
 	// Record the wire form before pruning: pruning is what makes a zero
@@ -436,7 +451,10 @@ func (m *MultiAsset[T]) UnmarshalCBOR(data []byte) error {
 	m.data = pruneZeroAssets(decoded)
 	m.duplicateMapKeys = duplicateMapKeys
 	if err := validateMultiAssetCompactRepresentationSize(m.data); err != nil {
-		return err
+		return fmt.Errorf(
+			"MultiAsset.UnmarshalCBOR: validate multi asset compact representation size: %w",
+			err,
+		)
 	}
 	return nil
 }
@@ -477,7 +495,10 @@ func forEachRawMapValue(data []byte, fn func([]byte) error) error {
 	body := data[headerSize:]
 	sd, err := cbor.NewImmutableCursor(body)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"forEachRawMapValue: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	for i := 0; indefinite || i < count; i++ {
 		value, ok := nextRawMapValue(sd, body, indefinite)
@@ -485,7 +506,10 @@ func forEachRawMapValue(data []byte, fn func([]byte) error) error {
 			return nil
 		}
 		if err := fn(value); err != nil {
-			return err
+			return fmt.Errorf(
+				"forEachRawMapValue: run visitor callback: %w",
+				err,
+			)
 		}
 	}
 	return nil
@@ -597,6 +621,9 @@ func (m *MultiAsset[T]) MarshalCBOR() ([]byte, error) {
 func (m *MultiAsset[T]) EncodedSize() (int, error) {
 	if m.data == nil {
 		encoded, err := m.MarshalCBOR()
+		if err != nil {
+			err = fmt.Errorf("MultiAsset.EncodedSize: marshal cbor: %w", err)
+		}
 		return len(encoded), err
 	}
 	size := ledgerMapHeaderSize(len(m.data))
@@ -611,7 +638,10 @@ func (m *MultiAsset[T]) EncodedSize() (int, error) {
 			) + nameLen //nolint:gosec // a length is never negative
 			quantitySize, err := cborIntSize(quantity)
 			if err != nil {
-				return 0, err
+				return 0, fmt.Errorf(
+					"MultiAsset.EncodedSize: cbor int size: %w",
+					err,
+				)
 			}
 			size += quantitySize
 		}
@@ -790,7 +820,10 @@ func (m MultiAsset[T]) MarshalJSON() ([]byte, error) {
 func (m *MultiAsset[T]) UnmarshalJSON(data []byte) error {
 	tmpAssets := []multiAssetJson[T]{}
 	if err := json.Unmarshal(data, &tmpAssets); err != nil {
-		return err
+		return fmt.Errorf(
+			"MultiAsset.UnmarshalJSON: decode CBOR array: %w",
+			err,
+		)
 	}
 	m.duplicateMapKeys = false
 	m.zeroQuantity = false
@@ -802,19 +835,28 @@ func (m *MultiAsset[T]) UnmarshalJSON(data []byte) error {
 	for _, tmp := range tmpAssets {
 		policyBytes, err := hex.DecodeString(tmp.PolicyId)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"MultiAsset.UnmarshalJSON: hex decode string: %w",
+				err,
+			)
 		}
 		policy, err := NewBlake2b224Checked(policyBytes)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"MultiAsset.UnmarshalJSON: new blake2b224 checked: %w",
+				err,
+			)
 		}
 		nameBytes, err := hex.DecodeString(tmp.NameHex)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"MultiAsset.UnmarshalJSON: hex decode string: %w",
+				err,
+			)
 		}
 		amount, err := parseAmount[T](tmp.Amount)
 		if err != nil {
-			return err
+			return fmt.Errorf("MultiAsset.UnmarshalJSON: parse amount: %w", err)
 		}
 		if _, ok := m.data[policy]; !ok {
 			m.data[policy] = make(map[cbor.ByteString]T)
@@ -1136,13 +1178,13 @@ func parseAmount[T int64 | uint64 | *big.Int](s string) (T, error) {
 	case int64:
 		i, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
-			return zero, err
+			return zero, fmt.Errorf("parseAmount: strconv parse int: %w", err)
 		}
 		return any(i).(T), nil
 	case uint64:
 		u, err := strconv.ParseUint(s, 10, 64)
 		if err != nil {
-			return zero, err
+			return zero, fmt.Errorf("parseAmount: strconv parse uint: %w", err)
 		}
 		return any(u).(T), nil
 	default:
@@ -1198,16 +1240,25 @@ func NewPoolIdFromBech32(poolId string) (PoolId, error) {
 	var p PoolId
 	_, data, err := bech32.DecodeNoLimit(poolId)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf(
+			"NewPoolIdFromBech32: bech32 decode no limit: %w",
+			err,
+		)
 	}
 	decoded, err := bech32.ConvertBits(data, 5, 8, false)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf(
+			"NewPoolIdFromBech32: bech32 convert bits: %w",
+			err,
+		)
 	}
 	if len(decoded) != len(p) {
 		return p, fmt.Errorf("invalid pool ID length: %d", len(decoded))
 	}
 	p = PoolId(decoded)
+	if err != nil {
+		err = fmt.Errorf("NewPoolIdFromBech32: bech32 convert bits: %w", err)
+	}
 	return p, err
 }
 
@@ -1262,7 +1313,10 @@ func (e *ExUnits) UnmarshalCBOR(cborData []byte) error {
 		2,
 		"execution units",
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ExUnits.UnmarshalCBOR: validate definite cbor array length: %w",
+			err,
+		)
 	}
 	var encoded struct {
 		cbor.StructAsArray
@@ -1270,7 +1324,7 @@ func (e *ExUnits) UnmarshalCBOR(cborData []byte) error {
 		Steps  cbor.RawMessage
 	}
 	if _, err := cbor.Decode(cborData, &encoded); err != nil {
-		return err
+		return fmt.Errorf("ExUnits.UnmarshalCBOR: cbor decode: %w", err)
 	}
 	var memory, steps uint64
 	for _, field := range []struct {
@@ -1278,10 +1332,13 @@ func (e *ExUnits) UnmarshalCBOR(cborData []byte) error {
 		dst *uint64
 	}{{encoded.Memory, &memory}, {encoded.Steps, &steps}} {
 		if err := requireUnsignedCBOR(field.raw, "execution units"); err != nil {
-			return err
+			return fmt.Errorf(
+				"ExUnits.UnmarshalCBOR: require unsigned cbor: %w",
+				err,
+			)
 		}
 		if _, err := cbor.Decode(field.raw, field.dst); err != nil {
-			return err
+			return fmt.Errorf("ExUnits.UnmarshalCBOR: cbor decode: %w", err)
 		}
 	}
 	if memory > math.MaxInt64 || steps > math.MaxInt64 {
@@ -1374,14 +1431,17 @@ func ExtractAndSetTransactionCbor(
 
 	blockDecoder, err := cbor.NewImmutableCursor(cborData[blockHeaderSize:])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ExtractAndSetTransactionCbor: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 
 	if _, _, err := blockDecoder.Skip(); err != nil {
 		return fmt.Errorf("failed to skip block header: %w", err)
 	}
 
-	_, txBodiesRaw, err := blockDecoder.DecodeRaw(new(cbor.RawMessage))
+	_, txBodiesRaw, err := blockDecoder.DecodeRawView()
 	if err != nil {
 		return fmt.Errorf(
 			"failed to extract transaction bodies from block: %w",
@@ -1389,7 +1449,7 @@ func ExtractAndSetTransactionCbor(
 		)
 	}
 
-	_, txWitnessesRaw, err := blockDecoder.DecodeRaw(new(cbor.RawMessage))
+	_, txWitnessesRaw, err := blockDecoder.DecodeRawView()
 	if err != nil {
 		return fmt.Errorf(
 			"failed to extract transaction witnesses from block: %w",
@@ -1441,7 +1501,10 @@ func setArrayItemCbor(
 	}
 	dec, err := cbor.NewImmutableCursor(arrayData[headerSize:])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"setArrayItemCbor: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	itemIndex := 0
 	for ; indefinite || itemIndex < itemCount; itemIndex++ {
@@ -1453,7 +1516,10 @@ func setArrayItemCbor(
 		}
 		itemOffset, itemLen, err := dec.Skip()
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"setArrayItemCbor: skip immutable cursor: %w",
+				err,
+			)
 		}
 		if itemIndex >= expectedCount {
 			return fmt.Errorf(
@@ -2008,7 +2074,10 @@ func extractDijkstraTransactionOffsets(
 
 	blockDecoder, err := cbor.NewImmutableCursor(cborData[topHeaderSize:])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"extractDijkstraTransactionOffsets: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	if _, _, err := blockDecoder.Skip(); err != nil {
 		return nil, fmt.Errorf("failed to skip Dijkstra block header: %w", err)
@@ -2035,7 +2104,10 @@ func extractDijkstraTransactionOffsets(
 
 	bodyDecoder, err := cbor.NewImmutableCursor(bodyRaw[bodyHeaderSize:])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"extractDijkstraTransactionOffsets: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	var invalidTransactions []uint
 	// Only the prototype-2026w27 body carries a leading invalid_transactions
@@ -2050,7 +2122,10 @@ func extractDijkstraTransactionOffsets(
 		}
 		invalidTransactions, err = decodeInvalidTransactionIndices(invalidRaw)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"extractDijkstraTransactionOffsets: decode invalid transaction indices: %w",
+				err,
+			)
 		}
 		if err := cbor.CheckForDuplicateCBORMembers(invalidTransactions); err != nil {
 			return nil, fmt.Errorf(
@@ -2106,7 +2181,10 @@ func extractDijkstraTransactionOffsets(
 	// transaction, the trailing is_valid flag.
 	txsDecoder, err := cbor.NewImmutableCursor(txsRaw[txsHeaderSize:])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"extractDijkstraTransactionOffsets: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 	for i := range txs {
 		txOffset, rawTx, err := txsDecoder.DecodeRaw(new(cbor.RawMessage))
@@ -2167,7 +2245,10 @@ func extractDijkstraTransactionOffsets(
 
 		txDecoder, err := cbor.NewImmutableCursor(rawTx[txHeaderSize:])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"extractDijkstraTransactionOffsets: cbor new immutable cursor: %w",
+				err,
+			)
 		}
 		bodyOffset, bodyBytes, err := txDecoder.DecodeRaw(new(cbor.RawMessage))
 		if err != nil {
@@ -2489,7 +2570,10 @@ func extractTransactionOffsets(
 		// The layout can only be a Dijkstra block, but its shape is not
 		// understood. Failing here keeps a future layout change loud instead
 		// of silently indexing none of the block's transactions.
-		return nil, err
+		return nil, fmt.Errorf(
+			"extractTransactionOffsets: classify dijkstra block: %w",
+			err,
+		)
 	}
 	if blockShape != dijkstraShapeNone {
 		return extractDijkstraTransactionOffsets(
@@ -2519,7 +2603,10 @@ func extractTransactionOffsets(
 			blockArray[4],
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"extractTransactionOffsets: decode invalid transaction indices: %w",
+				err,
+			)
 		}
 	}
 
@@ -3238,7 +3325,10 @@ func extractMetadataOffsets(
 	// Use streaming decoder starting after the map header
 	dec, err := cbor.NewImmutableCursor(mapData[headerSize:])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"extractMetadataOffsets: cbor new immutable cursor: %w",
+			err,
+		)
 	}
 
 	// For indefinite maps, we don't know the count upfront
@@ -3258,13 +3348,16 @@ func extractMetadataOffsets(
 		// Decode the key (transaction index)
 		var txIdx uint64
 		if _, _, err := dec.Decode(&txIdx); err != nil {
-			return err
+			return fmt.Errorf("extractMetadataOffsets: decode: %w", err)
 		}
 
 		// Get position and skip the value to get its byte range
 		valueOffset, valueLen, err := dec.Skip()
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"extractMetadataOffsets: skip immutable cursor: %w",
+				err,
+			)
 		}
 
 		// #nosec G115 -- transaction index bounded by block size, Cardano block segments are <<4GiB

@@ -145,7 +145,10 @@ func NewGenesisSelector(config GenesisConfig) (*GenesisSelector, error) {
 		config.ActiveSlotCoeff,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewGenesisSelector: compute genesis window: %w",
+			err,
+		)
 	}
 	if config.GenesisWindow == 0 {
 		config.GenesisWindow = computedWindow

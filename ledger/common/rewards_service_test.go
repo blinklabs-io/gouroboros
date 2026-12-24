@@ -206,3 +206,10 @@ func TestValidateRewardDistributionDistinguishesCredentialKinds(t *testing.T) {
 		})
 	}
 }
+
+func keyRewardCredential(hash AddrKeyHash) RewardCredential {
+	return RewardCredential{
+		CredType:   CredentialTypeAddrKeyHash,
+		Credential: CredentialHash(hash),
+	}
+}

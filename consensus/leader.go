@@ -83,13 +83,19 @@ func IsSlotLeaderWithMode(
 	mode ConsensusMode,
 ) (*LeaderElectionResult, error) {
 	if err := validateConsensusMode(mode); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"IsSlotLeaderWithMode: validate consensus mode: %w",
+			err,
+		)
 	}
 	evaluator, zeroStake, err := prepareSlotLeadership(
 		epochNonce, poolStake, totalStake, activeSlotCoeff, vrfSigner, mode,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"IsSlotLeaderWithMode: prepare slot leadership: %w",
+			err,
+		)
 	}
 	if zeroStake {
 		return &LeaderElectionResult{}, nil
@@ -120,7 +126,10 @@ func prepareSlotLeadership(
 	if totalStake == 0 || poolStake == 0 {
 		if activeSlotCoeff.Sign() > 0 {
 			if err := validateActiveSlotCoefficient(activeSlotCoeff); err != nil {
-				return nil, false, err
+				return nil, false, fmt.Errorf(
+					"prepareSlotLeadership: validate active slot coefficient: %w",
+					err,
+				)
 			}
 		}
 		return nil, true, nil
@@ -165,7 +174,7 @@ func checkSlotLeadership(
 	}
 	proof, output, err := vrfSigner.Prove(vrfInput)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("checkSlotLeadership: prove: %w", err)
 	}
 	if len(proof) != 80 {
 		return nil, fmt.Errorf(
@@ -183,7 +192,10 @@ func checkSlotLeadership(
 	if evaluator != nil {
 		result.Eligible, err = evaluator.CheckVRFOutput(output)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"checkSlotLeadership: check vrf output: %w",
+				err,
+			)
 		}
 	}
 	return result, nil
@@ -235,14 +247,20 @@ func IsSlotLeaderFromComponentsWithMode(
 	mode ConsensusMode,
 ) (bool, error) {
 	if err := validateConsensusMode(mode); err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"IsSlotLeaderFromComponentsWithMode: validate consensus mode: %w",
+			err,
+		)
 	}
 	if activeSlotCoeff == nil || activeSlotCoeff.Sign() <= 0 {
 		return false, nil
 	}
 	if totalStake == 0 || poolStake == 0 || len(vrfOutput) != 64 {
 		if err := validateActiveSlotCoefficient(activeSlotCoeff); err != nil {
-			return false, err
+			return false, fmt.Errorf(
+				"IsSlotLeaderFromComponentsWithMode: validate active slot coefficient: %w",
+				err,
+			)
 		}
 		return false, nil
 	}
@@ -250,7 +268,10 @@ func IsSlotLeaderFromComponentsWithMode(
 		poolStake, totalStake, activeSlotCoeff, mode,
 	)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"IsSlotLeaderFromComponentsWithMode: new leader eligibility: %w",
+			err,
+		)
 	}
 	return evaluator.CheckVRFOutput(vrfOutput)
 }
@@ -266,7 +287,10 @@ type SimpleVRFSigner struct {
 func NewSimpleVRFSigner(seed []byte) (*SimpleVRFSigner, error) {
 	prover, err := vrf.NewPreparedProver(seed)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"NewSimpleVRFSigner: vrf new prepared prover: %w",
+			err,
+		)
 	}
 	return &SimpleVRFSigner{
 		prover:    prover,
@@ -353,7 +377,10 @@ func FindNextSlotLeadershipContext(
 		ConsensusModeCPraos,
 	)
 	if err != nil {
-		return 0, nil, nil, err
+		return 0, nil, nil, fmt.Errorf(
+			"FindNextSlotLeadershipContext: prepare slot leadership: %w",
+			err,
+		)
 	}
 	if zeroStake {
 		return 0, nil, nil, nil
@@ -366,7 +393,10 @@ func FindNextSlotLeadershipContext(
 			slot, epochNonce, vrfSigner, ConsensusModeCPraos, evaluator,
 		)
 		if err != nil {
-			return 0, nil, nil, err
+			return 0, nil, nil, fmt.Errorf(
+				"FindNextSlotLeadershipContext: check slot leadership: %w",
+				err,
+			)
 		}
 		if result.Eligible {
 			return slot, result.Proof, result.Output, nil

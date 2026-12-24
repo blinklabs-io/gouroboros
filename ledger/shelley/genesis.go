@@ -99,13 +99,19 @@ func (p *ShelleyGenesisExtraPool) UnmarshalJSON(data []byte) error {
 	var known extraPool
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&known); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyGenesisExtraPool.UnmarshalJSON: decode extraPool: %w",
+			err,
+		)
 	}
 	*p = ShelleyGenesisExtraPool(known)
 
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(data, &all); err != nil {
-		return err
+		return fmt.Errorf(
+			"ShelleyGenesisExtraPool.UnmarshalJSON: decode CBOR map: %w",
+			err,
+		)
 	}
 	for _, key := range []string{
 		"vrf", "pledge", "cost", "margin", "blsKey", "metadata",
@@ -200,14 +206,20 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 	for poolID, extraPool := range g.ExtraConfig.StakePools.Data {
 		operator, err := hex.DecodeString(poolID)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: hex decode string: %w",
+				err,
+			)
 		}
 		if len(operator) != common.Blake2b224Size {
 			return nil, errors.New("invalid extraConfig pool operator length")
 		}
 		vrf, err := hex.DecodeString(extraPool.Vrf)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: hex decode string: %w",
+				err,
+			)
 		}
 		if len(vrf) != common.Blake2b256Size {
 			return nil, errors.New("invalid extraConfig pool vrf length")
@@ -240,7 +252,10 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 
 		leiosKey, err := decodeExtraPoolBlsKey(extraPool.LeiosKey)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: decode extra pool bls key: %w",
+				err,
+			)
 		}
 
 		var metadata *common.PoolMetadata
@@ -249,7 +264,10 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 			"metadata",
 			&metadata,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: decode CBOR value: %w",
+				err,
+			)
 		}
 		var owners []common.AddrKeyHash
 		if err := decodeExtraPoolField(
@@ -257,7 +275,10 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 			"owners",
 			&owners,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: decode CBOR array: %w",
+				err,
+			)
 		}
 
 		var relays []common.PoolRelay
@@ -266,7 +287,10 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 			"relays",
 			&relays,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.effectivePools: decode CBOR array: %w",
+				err,
+			)
 		}
 		for idx := range relays {
 			if err := validateExtraPoolRelay(relays[idx]); err != nil {
@@ -285,7 +309,10 @@ func (g *ShelleyGenesis) effectivePools() (map[string]common.PoolRegistrationCer
 			!bytes.Equal(marginJSON, []byte("null")) {
 			margin, err = common.ParsePoolMarginJSON(extraPool.Margin)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"ShelleyGenesis.effectivePools: common parse pool margin json: %w",
+					err,
+				)
 			}
 		}
 		out[poolID] = common.PoolRegistrationCertificate{
@@ -339,7 +366,10 @@ func decodeExtraPoolBlsKey(raw json.RawMessage) (*common.LeiosKey, error) {
 		PossessionProof: possessionProof,
 	}
 	if _, err := common.DijkstraBlsKeyEncodingOf(*leiosKey); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"decodeExtraPoolBlsKey: common dijkstra bls key encoding of: %w",
+			err,
+		)
 	}
 	return leiosKey, nil
 }
@@ -405,15 +435,24 @@ func (g ShelleyGenesis) MarshalCBOR() ([]byte, error) {
 	for k, v := range g.GenDelegs {
 		keyBytes, err := hex.DecodeString(k)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		vrfBytes, err := hex.DecodeString(v["vrf"])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		delegateBytes, err := hex.DecodeString(v["delegate"])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		genDelegs[cbor.NewByteString(keyBytes)] = []cbor.ByteString{
 			cbor.NewByteString(delegateBytes),
@@ -426,7 +465,10 @@ func (g ShelleyGenesis) MarshalCBOR() ([]byte, error) {
 	for poolId, pool := range g.Staking.Pools {
 		poolIdBytes, err := hex.DecodeString(poolId)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		vrfBytes := pool.VrfKeyHash.Bytes()
 		rewardAccountBytes := pool.RewardAccount.Bytes()
@@ -451,11 +493,17 @@ func (g ShelleyGenesis) MarshalCBOR() ([]byte, error) {
 	for stakeAddr, poolId := range g.Staking.Stake {
 		stakeAddrBytes, err := hex.DecodeString(stakeAddr)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		poolIdBytes, err := hex.DecodeString(poolId)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.MarshalCBOR: hex decode string: %w",
+				err,
+			)
 		}
 		cborStake[cbor.NewByteString(stakeAddrBytes)] = cbor.NewByteString(
 			poolIdBytes,
@@ -464,7 +512,10 @@ func (g ShelleyGenesis) MarshalCBOR() ([]byte, error) {
 
 	networkId, err := g.getNetworkId()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"ShelleyGenesis.MarshalCBOR: get network id: %w",
+			err,
+		)
 	}
 
 	slotLengthMicros := new(big.Rat).Mul(
@@ -573,11 +624,17 @@ func (g *ShelleyGenesis) GenesisUtxos() ([]common.Utxo, error) {
 	for address, amount := range g.effectiveInitialFunds() {
 		addrBytes, err := hex.DecodeString(address)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.GenesisUtxos: hex decode string: %w",
+				err,
+			)
 		}
 		tmpAddr, err := common.NewAddressFromBytes(addrBytes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"ShelleyGenesis.GenesisUtxos: common new address from bytes: %w",
+				err,
+			)
 		}
 		ret = append(
 			ret,
@@ -633,7 +690,10 @@ func (g *ShelleyGenesis) InitialPools() (map[string]common.PoolRegistrationCerti
 	effectiveStake := g.effectiveStake()
 	effectivePools, err := g.effectivePools()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"ShelleyGenesis.InitialPools: effective pools: %w",
+			err,
+		)
 	}
 	if len(effectiveStake) == 0 && len(effectivePools) == 0 {
 		return pools, poolStake, nil
@@ -641,7 +701,10 @@ func (g *ShelleyGenesis) InitialPools() (map[string]common.PoolRegistrationCerti
 
 	networkId, err := g.getNetworkId()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"ShelleyGenesis.InitialPools: get network id: %w",
+			err,
+		)
 	}
 
 	// Process all stake addresses
@@ -668,7 +731,10 @@ func (g *ShelleyGenesis) InitialPools() (map[string]common.PoolRegistrationCerti
 	for poolId, pool := range effectivePools {
 		registration, err := genesisPoolRegistration(poolId, pool)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"ShelleyGenesis.InitialPools: genesis pool registration: %w",
+				err,
+			)
 		}
 		pools[poolId] = registration
 	}
@@ -685,7 +751,10 @@ func (g *ShelleyGenesis) PoolById(
 
 	effectivePools, err := g.effectivePools()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"ShelleyGenesis.PoolById: effective pools: %w",
+			err,
+		)
 	}
 	pool, exists := effectivePools[poolId]
 	if !exists {
@@ -694,7 +763,10 @@ func (g *ShelleyGenesis) PoolById(
 
 	networkId, err := g.getNetworkId()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"ShelleyGenesis.PoolById: get network id: %w",
+			err,
+		)
 	}
 
 	var delegators []common.Address
@@ -721,7 +793,10 @@ func (g *ShelleyGenesis) PoolById(
 
 	registration, err := genesisPoolRegistration(poolId, pool)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"ShelleyGenesis.PoolById: genesis pool registration: %w",
+			err,
+		)
 	}
 
 	return &registration, delegators, nil
@@ -792,14 +867,20 @@ func NewShelleyGenesisFromReader(r io.Reader) (ShelleyGenesis, error) {
 	// unread.
 	var data json.RawMessage
 	if err := json.NewDecoder(r).Decode(&data); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewShelleyGenesisFromReader: decode json.RawMessage: %w",
+			err,
+		)
 	}
 	normalized, err := validateShelleyGenesisJSON(data)
 	if err != nil {
 		return ret, fmt.Errorf("invalid Shelley genesis: %w", err)
 	}
 	if err := json.Unmarshal(normalized, &ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewShelleyGenesisFromReader: decode ShelleyGenesis: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -807,7 +888,10 @@ func NewShelleyGenesisFromReader(r io.Reader) (ShelleyGenesis, error) {
 func NewShelleyGenesisFromFile(path string) (ShelleyGenesis, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ShelleyGenesis{}, err
+		return ShelleyGenesis{}, fmt.Errorf(
+			"NewShelleyGenesisFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewShelleyGenesisFromReader(f)

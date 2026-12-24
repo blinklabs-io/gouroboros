@@ -17,6 +17,7 @@ package script
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 
@@ -81,7 +82,10 @@ func NewTxScriptViewSkippingUnresolved(
 			errors.Is(err, lcommon.ErrReferenceInputResolution) {
 			return TxScriptView{}, nil
 		}
-		return TxScriptView{}, err
+		return TxScriptView{}, fmt.Errorf(
+			"NewTxScriptViewSkippingUnresolved: new tx script view: %w",
+			err,
+		)
 	}
 	return view, nil
 }

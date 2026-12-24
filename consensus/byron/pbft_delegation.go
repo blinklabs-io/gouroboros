@@ -286,7 +286,10 @@ func (s *PBFTDelegationState) scheduleCertificate(
 ) error {
 	certificate, err := byron.ParseDelegationCertificate(rawCertificate)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PBFTDelegationState.scheduleCertificate: byron parse delegation certificate: %w",
+			err,
+		)
 	}
 	delegationEpoch := certificate.Epoch
 	if delegationEpoch < currentEpoch ||

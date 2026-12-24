@@ -56,11 +56,17 @@ type WithOriginSlot struct {
 func (w *WithOriginSlot) UnmarshalCBOR(data []byte) error {
 	listLen, err := cbor.ListLength(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"WithOriginSlot.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
 	}
 	tag, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"WithOriginSlot.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	switch {
 	case listLen == 1 && tag == 0:
@@ -74,7 +80,10 @@ func (w *WithOriginSlot) UnmarshalCBOR(data []byte) error {
 			Slot uint64
 		}
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf(
+				"WithOriginSlot.UnmarshalCBOR: cbor decode: %w",
+				err,
+			)
 		}
 		w.HasSlot = true
 		w.Slot = tmp.Slot
@@ -132,7 +141,10 @@ func (r *RelayAccessPoint) UnmarshalCBOR(data []byte) error {
 	r.Port = nil
 	fields, err := decodeBoundedArray(data, 3, "RelayAccessPoint")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"RelayAccessPoint.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) == 0 {
 		return errors.New("RelayAccessPoint: empty list")
@@ -236,7 +248,10 @@ func (r RelayAccessPoint) MarshalCBOR() ([]byte, error) {
 		}
 		domain, err := cbor.Encode([]byte(*r.Domain))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"RelayAccessPoint.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		return encodeRelay(r.Kind, *r.Port, domain)
 	case RelayKindSRV:
@@ -261,19 +276,19 @@ func decodeIPWords(data []byte, count int, bits uint) (net.IP, error) {
 	var ip net.IP
 	var n int
 	if err := boundArray(data, count, "address words"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decodeIPWords: bound array: %w", err)
 	}
 	if bits == 8 {
 		var octets []uint8
 		if _, err := cbor.Decode(data, &octets); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decodeIPWords: cbor decode: %w", err)
 		}
 		n = len(octets)
 		ip = net.IP(octets)
 	} else {
 		var words []uint16
 		if _, err := cbor.Decode(data, &words); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decodeIPWords: decode CBOR array: %w", err)
 		}
 		n = len(words)
 		for _, w := range words {
@@ -340,7 +355,10 @@ type PoolLedgerPeers struct {
 func (p *PoolLedgerPeers) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeBoundedArray(data, 2, "PoolLedgerPeers")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolLedgerPeers.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -354,7 +372,7 @@ func (p *PoolLedgerPeers) UnmarshalCBOR(data []byte) error {
 	}
 	var detail PoolLedgerPeersDetail
 	if _, err := cbor.Decode(fields[1], &detail); err != nil {
-		return err
+		return fmt.Errorf("decode PoolLedgerPeersDetail: %w", err)
 	}
 	p.AccumulatedStake = &cbor.Rat{Rat: acc}
 	p.Detail = detail
@@ -364,11 +382,14 @@ func (p *PoolLedgerPeers) UnmarshalCBOR(data []byte) error {
 func (p PoolLedgerPeers) MarshalCBOR() ([]byte, error) {
 	acc, err := encodeStake(p.AccumulatedStake)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolLedgerPeers.MarshalCBOR: encode cbor.Rat: %w",
+			err,
+		)
 	}
 	detail, err := cbor.Encode(p.Detail)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode PoolLedgerPeersDetail: %w", err)
 	}
 	return cbor.Encode(
 		[]cbor.RawMessage{acc, detail},
@@ -385,7 +406,10 @@ type PoolLedgerPeersDetail struct {
 func (d *PoolLedgerPeersDetail) UnmarshalCBOR(data []byte) error {
 	fields, err := decodeBoundedArray(data, 2, "PoolLedgerPeersDetail")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolLedgerPeersDetail.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) != 2 {
 		return fmt.Errorf(
@@ -395,7 +419,10 @@ func (d *PoolLedgerPeersDetail) UnmarshalCBOR(data []byte) error {
 	}
 	stake, relays, err := decodeStakeAndRelays(fields[0], fields[1])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"PoolLedgerPeersDetail.UnmarshalCBOR: decode stake and relays: %w",
+			err,
+		)
 	}
 	d.PoolStake = stake
 	d.Relays = relays
@@ -405,7 +432,10 @@ func (d *PoolLedgerPeersDetail) UnmarshalCBOR(data []byte) error {
 func (d PoolLedgerPeersDetail) MarshalCBOR() ([]byte, error) {
 	stake, relays, err := encodeStakeAndRelays(d.PoolStake, d.Relays)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"PoolLedgerPeersDetail.MarshalCBOR: encode cbor.Rat: %w",
+			err,
+		)
 	}
 	return cbor.Encode([]cbor.RawMessage{stake, relays})
 }
@@ -419,7 +449,10 @@ func decodeStakeAndRelays(
 	}
 	var relays []RelayAccessPoint
 	if _, err := cbor.Decode(relaysData, &relays); err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"decodeStakeAndRelays: decode CBOR array: %w",
+			err,
+		)
 	}
 	if len(relays) == 0 {
 		return nil, nil, errors.New("pool relays: empty NonEmpty list")
@@ -433,7 +466,10 @@ func encodeStakeAndRelays(
 ) ([]byte, []byte, error) {
 	stakeData, err := encodeStake(stake)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"encodeStakeAndRelays: encode cbor.Rat: %w",
+			err,
+		)
 	}
 	if len(relays) == 0 {
 		return nil, nil, errors.New("pool relays: empty NonEmpty list")
@@ -442,7 +478,7 @@ func encodeStakeAndRelays(
 	for _, relay := range relays {
 		item, err := cbor.Encode(relay)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("encode RelayAccessPoint: %w", err)
 		}
 		items = append(items, item)
 	}
@@ -484,7 +520,10 @@ type LedgerPeerSnapshotResult struct {
 func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 	outer, err := decodeBoundedArray(data, 2, "LedgerPeerSnapshot")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LedgerPeerSnapshotResult.UnmarshalCBOR: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(outer) != 2 {
 		return fmt.Errorf(
@@ -494,20 +533,29 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 	}
 	var version uint64
 	if _, err := cbor.Decode(outer[0], &version); err != nil {
-		return err
+		return fmt.Errorf(
+			"LedgerPeerSnapshotResult.UnmarshalCBOR: cbor decode: %w",
+			err,
+		)
 	}
 	var inner []cbor.RawMessage
 	switch version {
 	case ledgerPeerSnapshotWireVersion:
 		inner, err = decodeBoundedArray(outer[1], 2, "LedgerPeerSnapshot v1")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"LedgerPeerSnapshotResult.UnmarshalCBOR: decode bounded array: %w",
+				err,
+			)
 		}
 	case ledgerPeerSnapshotWireVersionBig,
 		ledgerPeerSnapshotWireVersionAll:
 		inner, err = decodeBoundedArray(outer[1], 3, "LedgerPeerSnapshot body")
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"LedgerPeerSnapshotResult.UnmarshalCBOR: decode bounded array: %w",
+				err,
+			)
 		}
 	default:
 		return fmt.Errorf("%w: %d (expected 1, 2 or 3)",
@@ -525,11 +573,11 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 			)
 		}
 		if _, err := cbor.Decode(inner[0], &tmp.Slot); err != nil {
-			return err
+			return fmt.Errorf("decode WithOriginSlot: %w", err)
 		}
 		var pools growingArray[PoolLedgerPeers]
 		if _, err := cbor.Decode(inner[1], &pools); err != nil {
-			return err
+			return fmt.Errorf("decode growingArray[PoolLedgerPeers]: %w", err)
 		}
 		tmp.Pools = pools
 		*l = tmp
@@ -544,7 +592,10 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 	}
 	slot, hash, err := decodeSnapshotPoint(inner[0])
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LedgerPeerSnapshotResult.UnmarshalCBOR: decode snapshot point: %w",
+			err,
+		)
 	}
 	tmp.Slot = slot
 	tmp.BlockHash = hash
@@ -574,7 +625,10 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 				"LedgerPeerSnapshot pool",
 			)
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"LedgerPeerSnapshotResult.UnmarshalCBOR: decode bounded array: %w",
+					err,
+				)
 			}
 			var pool PoolLedgerPeers
 			if version == ledgerPeerSnapshotWireVersionBig {
@@ -598,7 +652,10 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 			}
 			stake, relays, err := decodeStakeAndRelays(fields[0], fields[1])
 			if err != nil {
-				return err
+				return fmt.Errorf(
+					"LedgerPeerSnapshotResult.UnmarshalCBOR: decode stake and relays: %w",
+					err,
+				)
 			}
 			pool.Detail = PoolLedgerPeersDetail{
 				PoolStake: stake,
@@ -609,7 +666,10 @@ func (l *LedgerPeerSnapshotResult) UnmarshalCBOR(data []byte) error {
 		},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"LedgerPeerSnapshotResult.UnmarshalCBOR: cborpreflight visit array: %w",
+			err,
+		)
 	}
 	*l = tmp
 	return nil
@@ -627,13 +687,13 @@ func (l LedgerPeerSnapshotResult) MarshalCBOR() ([]byte, error) {
 		for _, pool := range l.Pools {
 			item, err := cbor.Encode(pool)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("encode PoolLedgerPeers: %w", err)
 			}
 			pools = append(pools, item)
 		}
 		slot, err := cbor.Encode(l.Slot)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode WithOriginSlot: %w", err)
 		}
 		inner = []cbor.RawMessage{slot, encodeIndefiniteList(pools)}
 	case ledgerPeerSnapshotWireVersionBig, ledgerPeerSnapshotWireVersionAll:
@@ -643,29 +703,41 @@ func (l LedgerPeerSnapshotResult) MarshalCBOR() ([]byte, error) {
 				pool.Detail.Relays,
 			)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"LedgerPeerSnapshotResult.MarshalCBOR: encode cbor.Rat: %w",
+					err,
+				)
 			}
 			fields := []cbor.RawMessage{stake, relays}
 			if version == ledgerPeerSnapshotWireVersionBig {
 				acc, err := encodeStake(pool.AccumulatedStake)
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf(
+						"LedgerPeerSnapshotResult.MarshalCBOR: encode cbor.Rat: %w",
+						err,
+					)
 				}
 				fields = append([]cbor.RawMessage{acc}, fields...)
 			}
 			item, err := cbor.Encode(fields)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf(
+					"LedgerPeerSnapshotResult.MarshalCBOR: encode CBOR array: %w",
+					err,
+				)
 			}
 			pools = append(pools, item)
 		}
 		point, err := encodeSnapshotPoint(l.Slot, l.BlockHash)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode WithOriginSlot: %w", err)
 		}
 		magic, err := cbor.Encode(l.NetworkMagic)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"LedgerPeerSnapshotResult.MarshalCBOR: cbor encode: %w",
+				err,
+			)
 		}
 		inner = []cbor.RawMessage{
 			point,
@@ -680,7 +752,10 @@ func (l LedgerPeerSnapshotResult) MarshalCBOR() ([]byte, error) {
 	}
 	innerData, err := cbor.Encode(inner)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"LedgerPeerSnapshotResult.MarshalCBOR: encode CBOR array: %w",
+			err,
+		)
 	}
 	return cbor.Encode([]any{version, cbor.RawMessage(innerData)})
 }
@@ -690,7 +765,10 @@ func (l LedgerPeerSnapshotResult) MarshalCBOR() ([]byte, error) {
 func decodeSnapshotPoint(data []byte) (WithOriginSlot, []byte, error) {
 	fields, err := decodeBoundedArray(data, 3, "LedgerPeerSnapshot point")
 	if err != nil {
-		return WithOriginSlot{}, nil, err
+		return WithOriginSlot{}, nil, fmt.Errorf(
+			"decodeSnapshotPoint: decode bounded array: %w",
+			err,
+		)
 	}
 	if len(fields) == 0 {
 		return WithOriginSlot{}, nil, errors.New(
@@ -699,7 +777,10 @@ func decodeSnapshotPoint(data []byte) (WithOriginSlot, []byte, error) {
 	}
 	var tag uint8
 	if _, err := cbor.Decode(fields[0], &tag); err != nil {
-		return WithOriginSlot{}, nil, err
+		return WithOriginSlot{}, nil, fmt.Errorf(
+			"decodeSnapshotPoint: cbor decode: %w",
+			err,
+		)
 	}
 	switch {
 	case tag == 0 && len(fields) == 1:
@@ -707,11 +788,17 @@ func decodeSnapshotPoint(data []byte) (WithOriginSlot, []byte, error) {
 	case tag == 1 && len(fields) == 3:
 		var slot uint64
 		if _, err := cbor.Decode(fields[1], &slot); err != nil {
-			return WithOriginSlot{}, nil, err
+			return WithOriginSlot{}, nil, fmt.Errorf(
+				"decodeSnapshotPoint: cbor decode: %w",
+				err,
+			)
 		}
 		var hash []byte
 		if _, err := cbor.Decode(fields[2], &hash); err != nil {
-			return WithOriginSlot{}, nil, err
+			return WithOriginSlot{}, nil, fmt.Errorf(
+				"decodeSnapshotPoint: cbor decode: %w",
+				err,
+			)
 		}
 		if len(hash) != ledgerPeerSnapshotBlockHashSize {
 			return WithOriginSlot{}, nil, fmt.Errorf(

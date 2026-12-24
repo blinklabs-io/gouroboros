@@ -656,7 +656,7 @@ func (c *Client) joinProtocol(
 	group *goroutineGroup,
 ) error {
 	if err := proto.Stop(ctx); err != nil {
-		return err
+		return fmt.Errorf("Client.joinProtocol: stop protocol: %w", err)
 	}
 	return group.closeAndWait(ctx)
 }
@@ -698,7 +698,7 @@ func (c *Client) stop(ctx context.Context) error {
 			return nil
 		}
 		if err := c.joinProtocol(ctx, proto, group); err != nil {
-			return err
+			return fmt.Errorf("client.stop: join protocol: %w", err)
 		}
 		c.failOutstandingAfterDelivery(proto, protocol.ErrProtocolShuttingDown)
 		return nil
@@ -814,7 +814,7 @@ func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
 	)
 	if err != nil {
 		c.releaseBusy(token)
-		return err
+		return fmt.Errorf("Client.GetBlockRange: send request range: %w", err)
 	}
 	// Watch the instance the request went out on: a concurrent Start may
 	// already have installed a newer one.
@@ -822,7 +822,7 @@ func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
 	// Wait for batch start
 	if err := c.waitForBatchStart(req, protocolDone); err != nil {
 		c.releaseBusy(token)
-		return err
+		return fmt.Errorf("Client.GetBlockRange: wait for batch start: %w", err)
 	}
 	if !req.goroutines.Go(func() {
 		c.releaseBusyOnProtocolDone(token, busyDone, protocolDone)
@@ -858,7 +858,7 @@ func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
 	)
 	if err != nil {
 		c.releaseBusy(token)
-		return nil, err
+		return nil, fmt.Errorf("Client.GetBlock: send request range: %w", err)
 	}
 	// Watch the instance the request went out on: a concurrent Start may
 	// already have installed a newer one.
@@ -866,7 +866,7 @@ func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
 	// Wait for batch start
 	if err := c.waitForBatchStart(req, protocolDone); err != nil {
 		c.releaseBusy(token)
-		return nil, err
+		return nil, fmt.Errorf("Client.GetBlock: wait for batch start: %w", err)
 	}
 	return c.awaitBlock(req, protocolDone, token)
 }
@@ -944,7 +944,10 @@ func completedBlockOrShutdown(
 	block ledger.Block,
 ) (ledger.Block, error) {
 	if err := requestResultOrShutdown(req.doneChan); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"completedBlockOrShutdown: request result or shutdown: %w",
+			err,
+		)
 	}
 	if block == nil {
 		select {
@@ -1025,7 +1028,7 @@ func (c *Client) RequestRange(
 		req.Token,
 	)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("Client.RequestRange: send request range: %w", err)
 	}
 	return sent.id, nil
 }
@@ -1089,7 +1092,7 @@ func (req *rangeRequest) chargeBlock(
 	maxBytes uint64,
 ) error {
 	if err := req.deadlineError(now); err != nil {
-		return err
+		return fmt.Errorf("rangeRequest.chargeBlock: deadline error: %w", err)
 	}
 	if req.blocksReceived >= maxBlocks {
 		return fmt.Errorf(
@@ -1771,7 +1774,7 @@ func (c *Client) handleStartBatch() error {
 	req, err := c.headForResponse("StartBatch", false)
 	if err != nil {
 		c.queueMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.handleStartBatch: head for response: %w", err)
 	}
 	req.started = true
 	c.queueMutex.Unlock()
@@ -1795,7 +1798,7 @@ func (c *Client) handleNoBlocks() error {
 	req, err := c.headForResponse("NoBlocks", false)
 	if err != nil {
 		c.queueMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.handleNoBlocks: head for response: %w", err)
 	}
 	if err := req.deadlineError(time.Now()); err != nil {
 		c.queueMutex.Unlock()
@@ -1833,7 +1836,7 @@ func (c *Client) handleBlock(msgGeneric protocol.Message) (retErr error) {
 	req, err := c.headForResponse("Block", true)
 	if err != nil {
 		c.queueMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.handleBlock: head for response: %w", err)
 	}
 	observation.setRange(req.id, req.blocksReceived, req.start, req.end)
 	if err := req.chargeBlock(
@@ -2234,7 +2237,7 @@ func (c *Client) handleBatchDone() error {
 	req, err := c.headForResponse("BatchDone", true)
 	if err != nil {
 		c.queueMutex.Unlock()
-		return err
+		return fmt.Errorf("Client.handleBatchDone: head for response: %w", err)
 	}
 	if err := req.deadlineError(time.Now()); err != nil {
 		c.queueMutex.Unlock()
@@ -2280,7 +2283,10 @@ func (c *Client) handleBatchDone() error {
 			if resolveErr := c.resolve(req, err); resolveErr != nil {
 				return errors.Join(err, resolveErr)
 			}
-			return err
+			return fmt.Errorf(
+				"Client.handleBatchDone: run batch done callback: %w",
+				err,
+			)
 		}
 	}
 	return c.resolve(req, nil)

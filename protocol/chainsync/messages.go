@@ -155,7 +155,10 @@ func NewMsgRollForwardNtC(
 	wb := NewWrappedBlock(blockType, blockCbor)
 	content, err := cbor.Encode(wb)
 	if err != nil {
-		return nil, fmt.Errorf("failed to encode wrapped block: %w", err)
+		return nil, fmt.Errorf(
+			"NewMsgRollForwardNtC: failed to encode wrapped block: %w",
+			err,
+		)
 	}
 	m.WrappedBlock = cbor.Tag{Number: 24, Content: content}
 	return m, nil
@@ -183,7 +186,10 @@ func (m *MsgRollForwardNtC) UnmarshalCBOR(data []byte) error {
 	type tMsgRollForwardNtC MsgRollForwardNtC
 	var tmp tMsgRollForwardNtC
 	if _, err := cbor.Decode(data, &tmp); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgRollForwardNtC.UnmarshalCBOR: decode tMsgRollForwardNtC: %w",
+			err,
+		)
 	}
 	*m = MsgRollForwardNtC(tmp)
 	// Decode wrapped block
@@ -197,7 +203,10 @@ func (m *MsgRollForwardNtC) UnmarshalCBOR(data []byte) error {
 	}
 	var wb WrappedBlock
 	if _, err := cbor.Decode(wrappedBlockContent, &wb); err != nil {
-		return err
+		return fmt.Errorf(
+			"MsgRollForwardNtC.UnmarshalCBOR: decode WrappedBlock: %w",
+			err,
+		)
 	}
 	m.blockType = wb.BlockType
 	m.blockCbor = wb.BlockCbor
@@ -236,7 +245,10 @@ func NewMsgRollForwardNtN(
 	}
 	wrappedHeader, err := NewWrappedHeader(era, byronType, blockCbor)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create wrapped header: %w", err)
+		return nil, fmt.Errorf(
+			"NewMsgRollForwardNtN: failed to create wrapped header: %w",
+			err,
+		)
 	}
 	m.WrappedHeader = *wrappedHeader
 	return m, nil

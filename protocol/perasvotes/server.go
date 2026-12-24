@@ -129,7 +129,10 @@ func (s *Server) handleRequestObjectIDs(msg *MsgRequestObjectIDs) error {
 		msg.RequestCount,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleRequestObjectIDs: run object ids callback: %w",
+			err,
+		)
 	}
 	if len(ids) > int(msg.RequestCount) {
 		return fmt.Errorf(
@@ -142,7 +145,10 @@ func (s *Server) handleRequestObjectIDs(msg *MsgRequestObjectIDs) error {
 		// A blocking reply cannot be empty, and the client gives up after
 		// CanAwaitTimeout, so say promptly that the answer will come later.
 		if err := proto.SendMessage(NewMsgAwaitReply()); err != nil {
-			return err
+			return fmt.Errorf(
+				"Server.handleRequestObjectIDs: send message: %w",
+				err,
+			)
 		}
 		// RunLoop contains a panic in AwaitObjectIDsFunc as the receive
 		// loop contains one in any other callback.
@@ -220,7 +226,10 @@ func (s *Server) handleRequestObjects(msg *MsgRequestObjects) error {
 	}
 	objects, err := s.config.ObjectsFunc(s.callbackContext.withOwner(s.ProtocolInstance()), msg.ObjectIDs)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Server.handleRequestObjects: run objects callback: %w",
+			err,
+		)
 	}
 	if len(objects) > len(msg.ObjectIDs) {
 		return fmt.Errorf(
@@ -237,7 +246,7 @@ func (s *Server) handleRequestObjects(msg *MsgRequestObjects) error {
 	for _, object := range objects {
 		id, err := object.VoteID()
 		if err != nil {
-			return err
+			return fmt.Errorf("Server.handleRequestObjects: vote id: %w", err)
 		}
 		if _, ok := requested[id]; !ok {
 			return fmt.Errorf(

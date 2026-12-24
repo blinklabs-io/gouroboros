@@ -36,7 +36,10 @@ type Nonce struct {
 func (n *Nonce) UnmarshalCBOR(data []byte) error {
 	nonceType, err := cbor.DecodeIdFromList(data)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Nonce.UnmarshalCBOR: cbor decode id from list: %w",
+			err,
+		)
 	}
 	// nonce type is known within uint range
 	n.Type = uint(nonceType) // #nosec G115
@@ -50,7 +53,7 @@ func (n *Nonce) UnmarshalCBOR(data []byte) error {
 			Value Blake2b256
 		}
 		if _, err := cbor.Decode(data, &tmp); err != nil {
-			return err
+			return fmt.Errorf("Nonce.UnmarshalCBOR: cbor decode: %w", err)
 		}
 		n.Type = tmp.Type
 		copy(n.Value[:], tmp.Value[:])
@@ -63,7 +66,7 @@ func (n *Nonce) UnmarshalCBOR(data []byte) error {
 func (n *Nonce) UnmarshalJSON(data []byte) error {
 	var tmpData map[string]string
 	if err := json.Unmarshal(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf("Nonce.UnmarshalJSON: decode CBOR map: %w", err)
 	}
 	tag, ok := tmpData["tag"]
 	if !ok {
@@ -175,6 +178,9 @@ func CalculateRollingNonce(
 	copy(a.Value[:], prevBlockNonce)
 	copy(b.Value[:], blockNonce)
 	nonce, err := CombineNonces(a, b)
+	if err != nil {
+		err = fmt.Errorf("CalculateRollingNonce: combine nonces: %w", err)
+	}
 	return Blake2b256(nonce.Value), err
 }
 
@@ -188,7 +194,10 @@ func CalculateRollingNonce(
 func EpochNonceFromNonces(candidate, lab, extraEntropy Nonce) (Nonce, error) {
 	nonce, err := CombineNonces(candidate, lab)
 	if err != nil {
-		return Nonce{}, err
+		return Nonce{}, fmt.Errorf(
+			"EpochNonceFromNonces: combine nonces: %w",
+			err,
+		)
 	}
 	return CombineNonces(nonce, extraEntropy)
 }

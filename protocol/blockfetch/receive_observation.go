@@ -17,6 +17,7 @@ package blockfetch
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -245,6 +246,12 @@ func (c *Client) receiveMessageFromCbor(
 	msg, err := NewMsgFromCbor(kind, data)
 	if err != nil ||
 		(kind != MessageTypeBlock && kind != MessageTypeCompressedBlocks) {
+		if err != nil {
+			err = fmt.Errorf(
+				"Client.receiveMessageFromCbor: new msg from cbor: %w",
+				err,
+			)
+		}
 		return msg, err
 	}
 	return c.observeReceivedMessage(msg, time.Now(), 0, 0), nil

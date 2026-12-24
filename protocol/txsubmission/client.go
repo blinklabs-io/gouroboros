@@ -247,6 +247,9 @@ func (c *Client) Stop(ctx context.Context) error {
 	c.lifecycleMutex.Unlock()
 	err := proto.Stop(ctx)
 	c.lifecycleMutex.Lock()
+	if err != nil {
+		err = fmt.Errorf("Client.Stop: stop protocol: %w", err)
+	}
 	return err
 }
 
@@ -388,7 +391,10 @@ func (c *Client) handleRequestTxIds(msg protocol.Message) error {
 		req,
 		len(unacked),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestTxIds: check request tx ids style: %w",
+			err,
+		)
 	}
 
 	// Call the user callback function
@@ -409,7 +415,10 @@ func (c *Client) handleRequestTxIds(msg protocol.Message) error {
 		}
 		resp := NewMsgDone()
 		if err := c.SendMessage(resp); err != nil {
-			return err
+			return fmt.Errorf(
+				"Client.handleRequestTxIds: send message: %w",
+				err,
+			)
 		}
 		return nil
 	}
@@ -430,11 +439,14 @@ func (c *Client) handleRequestTxIds(msg protocol.Message) error {
 		txIds,
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestTxIds: reconcile tx ids: %w",
+			err,
+		)
 	}
 	resp := NewMsgReplyTxIds(txIds)
 	if err := c.SendMessage(resp); err != nil {
-		return err
+		return fmt.Errorf("Client.handleRequestTxIds: send message: %w", err)
 	}
 	// Record what the peer now holds unacknowledged. A callback that returns
 	// more IDs than were requested over-subscribes the window, which then
@@ -477,7 +489,10 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 	unacked := append([]TxIdAndSize(nil), c.unackedTxIds...)
 	c.unackedMu.Unlock()
 	if err := requestedTxIdsAreOutstanding(unacked, requestedTxIds); err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestTxs: requested tx ids are outstanding: %w",
+			err,
+		)
 	}
 	advertisedSizes := make(map[TxId]uint32, len(requestedTxIds))
 	for _, txIdAndSize := range unacked {
@@ -489,7 +504,10 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 		append([]TxId(nil), requestedTxIds...),
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestTxs: run request txs callback: %w",
+			err,
+		)
 	}
 	if len(txs) > len(msgRequestTxs.TxIds) {
 		c.Protocol.Logger().
@@ -511,11 +529,14 @@ func (c *Client) handleRequestTxs(msg protocol.Message) error {
 		if rejected, ok := errors.AsType[*ReplyRejectedError](err); ok {
 			return rejected.err
 		}
-		return err
+		return fmt.Errorf(
+			"Client.handleRequestTxs: validate and order tx bodies: %w",
+			err,
+		)
 	}
 	resp := NewMsgReplyTxs(orderedTxs)
 	if err := c.SendMessage(resp); err != nil {
-		return err
+		return fmt.Errorf("Client.handleRequestTxs: send message: %w", err)
 	}
 	return nil
 }

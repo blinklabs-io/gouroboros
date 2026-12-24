@@ -62,7 +62,10 @@ func (c *AlonzoGenesisCostModels) UnmarshalJSON(data []byte) error {
 	// Decode top-level first
 	var tmpData map[string]json.RawMessage
 	if err := json.Unmarshal(data, &tmpData); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisCostModels.UnmarshalJSON: decode CBOR map: %w",
+			err,
+		)
 	}
 	var langVer lang.LanguageVersion
 	for langKey, data := range tmpData {
@@ -187,14 +190,20 @@ func NewAlonzoGenesisFromReader(r io.Reader) (AlonzoGenesis, error) {
 	var ret AlonzoGenesis
 	var data json.RawMessage
 	if err := json.NewDecoder(r).Decode(&data); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewAlonzoGenesisFromReader: decode json.RawMessage: %w",
+			err,
+		)
 	}
 	normalized, err := validateAlonzoGenesisJSON(data)
 	if err != nil {
 		return ret, fmt.Errorf("invalid Alonzo genesis: %w", err)
 	}
 	if err := json.Unmarshal(normalized, &ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewAlonzoGenesisFromReader: decode AlonzoGenesis: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -202,7 +211,10 @@ func NewAlonzoGenesisFromReader(r io.Reader) (AlonzoGenesis, error) {
 func NewAlonzoGenesisFromFile(path string) (AlonzoGenesis, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return AlonzoGenesis{}, err
+		return AlonzoGenesis{}, fmt.Errorf(
+			"NewAlonzoGenesisFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewAlonzoGenesisFromReader(f)
@@ -241,17 +253,26 @@ func (u *AlonzoGenesisExUnits) UnmarshalJSON(data []byte) error {
 	// We need some custom unmarshal logic to handle alternate key names
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(data, &obj); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExUnits.UnmarshalJSON: decode CBOR map: %w",
+			err,
+		)
 	}
 	// The reference reads "memory" <|> "exUnitsMem": a present primary key
 	// wins even when it is zero.
 	mem, err := decodeAlias[uint64](obj, "memory", "exUnitsMem")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExUnits.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	steps, err := decodeAlias[uint64](obj, "steps", "exUnitsSteps")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExUnits.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	if mem != nil {
 		u.Mem = *mem
@@ -271,15 +292,24 @@ func (p *AlonzoGenesisExecutionPrices) UnmarshalJSON(data []byte) error {
 	// We need some custom unmarshal logic to handle alternate key names
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(data, &obj); err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExecutionPrices.UnmarshalJSON: decode CBOR map: %w",
+			err,
+		)
 	}
 	steps, err := decodeAlias[common.GenesisRat](obj, "priceSteps", "prSteps")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExecutionPrices.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	mem, err := decodeAlias[common.GenesisRat](obj, "priceMemory", "prMem")
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"AlonzoGenesisExecutionPrices.UnmarshalJSON: decode alias: %w",
+			err,
+		)
 	}
 	if steps != nil {
 		p.Steps = steps

@@ -247,10 +247,16 @@ func decodeTxComponents(
 
 	decoder, err := cbor.NewStreamDecoder(data)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"decodeTxComponents: cbor new stream decoder: %w",
+			err,
+		)
 	}
 	if err := decoder.Advance(int(headerSize)); err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf(
+			"decodeTxComponents: advance stream decoder: %w",
+			err,
+		)
 	}
 	capacity := componentCount
 	if indefinite {
@@ -264,7 +270,10 @@ func decodeTxComponents(
 		}
 		if indefinite && data[position] == 0xff {
 			if err := decoder.Advance(1); err != nil {
-				return nil, nil, err
+				return nil, nil, fmt.Errorf(
+					"decodeTxComponents: advance stream decoder: %w",
+					err,
+				)
 			}
 			break
 		}
@@ -275,7 +284,10 @@ func decodeTxComponents(
 		}
 		offset, length, err := decoder.Skip()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf(
+				"decodeTxComponents: skip stream decoder: %w",
+				err,
+			)
 		}
 		txArray = append(
 			txArray,
@@ -308,7 +320,10 @@ func looksLikeDijkstraTransaction(
 ) (bool, []cbor.RawMessage, map[uint]cbor.RawMessage, error) {
 	txArray, txBody, err := decodeTxComponents(data)
 	if err != nil {
-		return false, nil, nil, err
+		return false, nil, nil, fmt.Errorf(
+			"looksLikeDijkstraTransaction: decode tx components: %w",
+			err,
+		)
 	}
 	if rawGuards, ok := txBody[14]; ok &&
 		classifyDijkstraGuards(rawGuards) == dijkstraGuardsCredentials {

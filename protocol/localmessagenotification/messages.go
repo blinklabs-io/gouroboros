@@ -122,7 +122,10 @@ func newMsgFromCborWithLimit(
 		// count is refused before any item is walked; the collection check then
 		// pins the envelope arity and the per-message nesting.
 		if err := validateReplyMessageCount(data, maxReplyMessages); err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"newMsgFromCborWithLimit: validate reply message count: %w",
+				err,
+			)
 		}
 		if err := validateReplyCollection(msgType, data, maxReplyMessages); err != nil {
 			return nil, fmt.Errorf("%s: decode error: %w", ProtocolName, err)

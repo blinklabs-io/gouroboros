@@ -196,14 +196,20 @@ func NewConwayGenesisFromReader(r io.Reader) (ConwayGenesis, error) {
 	var ret ConwayGenesis
 	var data json.RawMessage
 	if err := json.NewDecoder(r).Decode(&data); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewConwayGenesisFromReader: decode json.RawMessage: %w",
+			err,
+		)
 	}
 	normalized, err := validateConwayGenesisJSON(data)
 	if err != nil {
 		return ret, fmt.Errorf("invalid Conway genesis: %w", err)
 	}
 	if err := json.Unmarshal(normalized, &ret); err != nil {
-		return ret, err
+		return ret, fmt.Errorf(
+			"NewConwayGenesisFromReader: decode ConwayGenesis: %w",
+			err,
+		)
 	}
 	return ret, nil
 }
@@ -211,7 +217,10 @@ func NewConwayGenesisFromReader(r io.Reader) (ConwayGenesis, error) {
 func NewConwayGenesisFromFile(path string) (ConwayGenesis, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ConwayGenesis{}, err
+		return ConwayGenesis{}, fmt.Errorf(
+			"NewConwayGenesisFromFile: os open: %w",
+			err,
+		)
 	}
 	defer f.Close()
 	return NewConwayGenesisFromReader(f)

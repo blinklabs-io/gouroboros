@@ -71,23 +71,38 @@ const (
 func (b *ByronMainBlock) ValidateBodyProof() error {
 	proof, err := b.bodyProofArray()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateBodyProof: body proof array: %w",
+			err,
+		)
 	}
 	if err := b.validateTxProof(proof[bodyProofTxIndex]); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateBodyProof: validate tx proof: %w",
+			err,
+		)
 	}
 	if err := b.ValidateSscProof(); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateBodyProof: validate ssc proof: %w",
+			err,
+		)
 	}
 	if err := checkPayloadHash(
 		"delegation", proof[bodyProofDlgIndex], b.Body.DlgPayloadCbor(),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateBodyProof: check payload hash: %w",
+			err,
+		)
 	}
 	if err := checkPayloadHash(
 		"update", proof[bodyProofUpdIndex], b.Body.UpdPayloadCbor(),
 	); err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.ValidateBodyProof: check payload hash: %w",
+			err,
+		)
 	}
 	return b.ValidatePayloads()
 }
@@ -128,7 +143,10 @@ func (b *ByronMainBlock) checkSscProof(verifyHashes bool) error {
 	}
 	proof, err := b.bodyProofArray()
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"ByronMainBlock.checkSscProof: body proof array: %w",
+			err,
+		)
 	}
 	payloadType, rest, err := decodeSscPayloadParts(b.Body.SscPayload)
 	if err != nil {
@@ -207,7 +225,7 @@ func (b *ByronMainBlock) validateTxProof(rawProof any) error {
 	if err := checkHash(
 		"tx merkle root", txProof[txProofMerkleIndex], MerkleRoot(bodies),
 	); err != nil {
-		return err
+		return fmt.Errorf("ByronMainBlock.validateTxProof: check hash: %w", err)
 	}
 
 	return checkHash(
@@ -290,7 +308,7 @@ func checkHash(
 ) error {
 	expectedBytes, err := checkHashShapeBytes(label, expected)
 	if err != nil {
-		return err
+		return fmt.Errorf("checkHash: check hash shape bytes: %w", err)
 	}
 	if !bytes.Equal(expectedBytes, actual[:]) {
 		return fmt.Errorf(

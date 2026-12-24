@@ -16,6 +16,7 @@ package dijkstra
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -61,17 +62,23 @@ func EvaluatePlutusScripts(
 	}
 	params, err := conwayPparams(pp)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("EvaluatePlutusScripts: conway pparams: %w", err)
 	}
 	levels, available, err := dijkstraScriptLevels(tx, ls)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScripts: dijkstra script levels: %w",
+			err,
+		)
 	}
 	if err := validateDijkstraPlutusScriptLevels(
 		levels,
 		available,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"EvaluatePlutusScripts: validate dijkstra plutus script levels: %w",
+			err,
+		)
 	}
 	return evaluateDijkstraPlutusLevels(levels, available, ls, params, &budget)
 }
@@ -111,7 +118,10 @@ func evaluateDijkstraPlutusLevels(
 		)
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
-				return nil, err
+				return nil, fmt.Errorf(
+					"evaluateDijkstraPlutusLevels: evaluate dijkstra plutus level: %w",
+					err,
+				)
 			}
 			err = PlutusScriptLevelFailedError{
 				SubTransactionIndex: level.subTxIndex,
@@ -154,7 +164,10 @@ func evaluateDijkstraPlutusLevel(
 ) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
 	v4Keys, err := dijkstraPlutusV4RedeemerKeys(level, available)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"evaluateDijkstraPlutusLevel: dijkstra plutus v4 redeemer keys: %w",
+			err,
+		)
 	}
 	used, err := conway.EvaluatePlutusScriptsWithLogs(
 		transactionWithoutRedeemers{
@@ -175,7 +188,10 @@ func evaluateDijkstraPlutusLevel(
 	var failure error
 	if err != nil {
 		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
-			return used, err
+			return used, fmt.Errorf(
+				"evaluateDijkstraPlutusLevel: conway evaluate plutus scripts with logs: %w",
+				err,
+			)
 		}
 		failure = err
 		budget = &common.ExUnits{}
@@ -194,7 +210,10 @@ func evaluateDijkstraPlutusLevel(
 		}
 		if err != nil {
 			if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
-				return used, err
+				return used, fmt.Errorf(
+					"evaluateDijkstraPlutusLevel: validate guarding plutus scripts: %w",
+					err,
+				)
 			}
 			if failure == nil {
 				failure = err
@@ -213,7 +232,10 @@ func evaluateDijkstraPlutusLevel(
 	}
 	if err != nil {
 		if _, ok := errors.AsType[common.PlutusScriptFailedError](err); !ok {
-			return used, err
+			return used, fmt.Errorf(
+				"evaluateDijkstraPlutusLevel: validate dijkstra plutus v4 scripts: %w",
+				err,
+			)
 		}
 		if failure == nil {
 			failure = err
