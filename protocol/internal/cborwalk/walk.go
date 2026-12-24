@@ -187,3 +187,84 @@ func ItemLengthWithin(data []byte, maxDepth int) (int, error) {
 	}
 	return pos, nil
 }
+
+// skipTags returns the offset after any run of tag heads at the start of data,
+// without reading the tagged content. The CBOR decoder skips such tags before
+// an array, so a caller gating a decode must see the same item.
+func skipTags(data []byte, selfDescribeOnly bool) (int, error) {
+	offset := 0
+	for {
+		head, ok, err := ReadHead(data, offset)
+		if err != nil {
+			return 0, err
+		}
+		if !ok || head.Major != 6 {
+			return offset, nil
+		}
+		if selfDescribeOnly && head.Argument != cbor.CborTagSelfDescribe {
+			return offset, nil
+		}
+		offset += head.EncodedSize
+	}
+}
+
+// ArrayElement returns data starting at the index'th element of the array at
+// the start of data, skipping the earlier elements without decoding them. Tags
+// before the array head are skipped.
+func ArrayElement(data []byte, index uint64) ([]byte, error) {
+	start, err := skipTags(data, false)
+	if err != nil {
+		return nil, err
+	}
+	data = data[start:]
+	head, ok, err := ReadHead(data, 0)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || head.Major != 4 {
+		return nil, errors.New("CBOR item is not an array")
+	}
+	if !head.Indefinite && head.Argument <= index {
+		return nil, errors.New("CBOR array element is missing")
+	}
+	offset := head.EncodedSize
+	for range index {
+		length, err := ItemLength(data[offset:])
+		if err != nil {
+			return nil, err
+		}
+		offset += length
+	}
+	if offset >= len(data) || data[offset] == 0xff {
+		return nil, errors.New("CBOR array element is missing")
+	}
+	return data[offset:], nil
+}
+
+// RequireTaggedByteString reports an error unless data starts with a tag
+// whose content is a byte string, definite or indefinite. Leading self-describe
+// tags are skipped, as the CBOR decoder skips them before a wrapper tag. It
+// reads only the item heads, so a caller can reject other content before any
+// decoder materializes it.
+func RequireTaggedByteString(data []byte) error {
+	start, err := skipTags(data, true)
+	if err != nil {
+		return err
+	}
+	data = data[start:]
+	tag, ok, err := ReadHead(data, 0)
+	if err != nil {
+		return err
+	}
+	if !ok || tag.Major != 6 {
+		return errors.New("CBOR item is not a tag")
+	}
+	content, ok, err := ReadHead(data, tag.EncodedSize)
+	if err != nil {
+		return err
+	}
+	if !ok || content.Major != 2 {
+		return errors.New("CBOR tag content must be a byte string")
+	}
+	return nil
+}
