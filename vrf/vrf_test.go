@@ -167,7 +167,7 @@ func TestPreparedProverDestroyPreservesSignerBehavior(t *testing.T) {
 	publicKey[0] ^= 0xff
 	require.NotEqual(t, publicKey, prover.PublicKey())
 	prover.Destroy()
-	for _, v := range prover.state.secretKey {
+	for _, v := range prover.state.seed {
 		require.Zero(t, v)
 	}
 	proof, output, err := prover.Prove([]byte("after destroy"))

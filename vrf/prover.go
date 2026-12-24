@@ -33,18 +33,18 @@ type preparedProverState struct {
 	// mu is held shared while proving and exclusively while destroying, so a
 	// proof never reads a seed that Destroy is wiping.
 	mu        sync.RWMutex
-	secretKey []byte
+	seed      []byte
 	publicKey [PublicKeySize]byte
 	destroyed bool
 }
 
 // NewPreparedProver derives the public key once from seed.
 func NewPreparedProver(seed []byte) (*PreparedProver, error) {
-	publicKey, secretKey, err := KeyGen(seed)
+	publicKey, seedCopy, err := KeyGen(seed)
 	if err != nil {
 		return nil, err
 	}
-	state := &preparedProverState{secretKey: secretKey}
+	state := &preparedProverState{seed: seedCopy}
 	copy(state.publicKey[:], publicKey)
 	return &PreparedProver{state: state}, nil
 }
@@ -59,9 +59,9 @@ func (p *PreparedProver) Prove(alpha []byte) ([]byte, []byte, error) {
 	if p.state.destroyed {
 		// Preserve the existing signer's post-Destroy behavior: its seed is
 		// zeroed, so the standalone path derives the zero seed's public key.
-		return Prove(p.state.secretKey, alpha)
+		return Prove(p.state.seed, alpha)
 	}
-	return prove(p.state.secretKey, alpha, p.state.publicKey[:])
+	return prove(p.state.seed, alpha, p.state.publicKey[:])
 }
 
 // Output evaluates the VRF input without constructing a proof. Use Prove when
@@ -73,9 +73,9 @@ func (p *PreparedProver) Output(alpha []byte) ([]byte, error) {
 	p.state.mu.RLock()
 	defer p.state.mu.RUnlock()
 	if p.state.destroyed {
-		return evaluateOutput(p.state.secretKey, alpha, nil)
+		return evaluateOutput(p.state.seed, alpha, nil)
 	}
-	return evaluateOutput(p.state.secretKey, alpha, p.state.publicKey[:])
+	return evaluateOutput(p.state.seed, alpha, p.state.publicKey[:])
 }
 
 // PublicKey returns an independent copy of the verification key. It is never
@@ -94,6 +94,6 @@ func (p *PreparedProver) Destroy() {
 	}
 	p.state.mu.Lock()
 	defer p.state.mu.Unlock()
-	cryptoutil.Wipe(p.state.secretKey)
+	cryptoutil.Wipe(p.state.seed)
 	p.state.destroyed = true
 }

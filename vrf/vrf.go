@@ -120,19 +120,19 @@ func KeyGen(seed []byte) ([]byte, []byte, error) {
 	return publicKey, secretKey, nil
 }
 
-// Prove generates a VRF proof for the given secret key and input.
+// Prove generates a VRF proof for the given seed and input.
 // Returns (proof, output) where proof is 80 bytes and output is 64 bytes.
 //
-// The secretKey is a 32-byte cryptographic seed, NOT a user password.
+// The seed is a 32-byte cryptographic seed, NOT a user password.
 // SHA-512 is the correct algorithm per IETF draft-irtf-cfrg-vrf-03.
-func Prove(secretKey []byte, alpha []byte) ([]byte, []byte, error) {
-	return prove(secretKey, alpha, nil)
+func Prove(seed []byte, alpha []byte) ([]byte, []byte, error) {
+	return prove(seed, alpha, nil)
 }
 
 // prove uses the public key encoding established by the key owner when it is
 // supplied. A nil encoding retains Prove's standalone key derivation.
-func prove(secretKey []byte, alpha []byte, publicKey []byte) ([]byte, []byte, error) {
-	if len(secretKey) != SeedSize {
+func prove(seed []byte, alpha []byte, publicKey []byte) ([]byte, []byte, error) {
+	if len(seed) != SeedSize {
 		return nil, nil, errors.New("secret key must be 32 bytes")
 	}
 
@@ -140,7 +140,7 @@ func prove(secretKey []byte, alpha []byte, publicKey []byte) ([]byte, []byte, er
 	// SHA-512 is mandated by RFC 8032 for Ed25519 and by the VRF spec.
 	// This is NOT password hashing - it's elliptic curve scalar derivation.
 	// #nosec G401 -- SHA-512 is cryptographically required by RFC 8032/VRF spec
-	skHash := sha512.Sum512(secretKey)
+	skHash := sha512.Sum512(seed)
 	defer cryptoutil.Wipe(skHash[:])
 
 	// Step 2: Compute public key Y = x * B unless the signer already did so.
@@ -211,11 +211,11 @@ func prove(secretKey []byte, alpha []byte, publicKey []byte) ([]byte, []byte, er
 
 // evaluateOutput derives the VRF output without constructing a proof. A
 // caller that publishes a VRF claim must use prove to obtain its proof.
-func evaluateOutput(secretKey, alpha, publicKey []byte) ([]byte, error) {
-	if len(secretKey) != SeedSize {
+func evaluateOutput(seed, alpha, publicKey []byte) ([]byte, error) {
+	if len(seed) != SeedSize {
 		return nil, errors.New("secret key must be 32 bytes")
 	}
-	skHash := sha512.Sum512(secretKey)
+	skHash := sha512.Sum512(seed)
 	defer cryptoutil.Wipe(skHash[:])
 	xScalar := edwards25519.NewScalar()
 	defer cryptoutil.WipeScalar(xScalar)
