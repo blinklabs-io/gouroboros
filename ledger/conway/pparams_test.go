@@ -575,11 +575,9 @@ func TestConwayProtocolParameterUpdateCostModelLanguageIDDomain(t *testing.T) {
 		})
 	}
 	var params conway.ConwayProtocolParameters
-	require.Panics(t, func() {
-		params.Update(&conway.ConwayProtocolParameterUpdate{
-			CostModels: map[uint][]int64{256: {1}},
-		})
-	})
+	require.Error(t, params.Update(&conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}))
 }
 
 func TestConwayProtocolParameterUpdateRejectsUnknownTags(t *testing.T) {
@@ -1789,7 +1787,8 @@ func TestConwayProtocolParameterUpdateToPlutusDataCostModels(t *testing.T) {
 		},
 	})
 
-	result := update.ToPlutusData()
+	result, err := update.ToPlutusData()
+	require.NoError(t, err)
 	assert.True(t, expected.Equal(result), "got %#v", result)
 }
 
@@ -2224,4 +2223,72 @@ func TestConwayUpdateFromGenesis_PlutusV3CostModelNotAliased(t *testing.T) {
 
 	v3[1] = -1
 	assert.Equal(t, int64(2), live[1])
+}
+
+func TestConwayUpdateReturnsErrorOnInvalidCostModelLanguageID(t *testing.T) {
+	base := &conway.ConwayProtocolParameters{
+		CostModels: map[uint][]int64{2: {1, 2, 3}},
+	}
+	upd := &conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	require.NotPanics(t, func() {
+		require.Error(t, base.Update(upd))
+	})
+	assert.Equal(t, map[uint][]int64{2: {1, 2, 3}}, base.CostModels)
+}
+
+func TestConwayUpdateToPlutusDataInvalidCostModelLanguageID(t *testing.T) {
+	minFeeA := uint(7)
+	upd := conway.ConwayProtocolParameterUpdate{
+		MinFeeA:    &minFeeA,
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	pd, err := upd.ToPlutusData()
+	require.Error(t, err)
+	assert.Nil(t, pd)
+	assert.NotNil(t, upd.CostModels, "receiver must not be mutated")
+
+	upd.CostModels = map[uint][]int64{2: {1}}
+	pd, err = upd.ToPlutusData()
+	require.NoError(t, err)
+	assert.NotNil(t, pd)
+}
+
+func TestConwayGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
+	invalid := conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	valid := conway.ConwayProtocolParameterUpdate{
+		CostModels: map[uint][]int64{2: {1}},
+	}
+	for name, tc := range map[string]struct {
+		update  conway.ConwayProtocolParameterUpdate
+		wantErr bool
+	}{
+		"invalid": {invalid, true},
+		"valid":   {valid, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			action := &conway.ConwayParameterChangeGovAction{
+				ParamUpdate: tc.update,
+			}
+			govAction := conway.ConwayGovAction{Action: action}
+			proposal := conway.ConwayProposalProcedure{PPGovAction: govAction}
+			conversions := map[string]func() (data.PlutusData, error){
+				"action":    action.ToPlutusData,
+				"govaction": govAction.ToPlutusData,
+				"proposal":  proposal.ToPlutusData,
+			}
+			for label, convert := range conversions {
+				pd, err := convert()
+				if tc.wantErr {
+					require.Error(t, err, label)
+					continue
+				}
+				require.NoError(t, err, label)
+				require.NotNil(t, pd, label)
+			}
+		})
+	}
 }

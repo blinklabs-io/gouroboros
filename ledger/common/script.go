@@ -16,6 +16,7 @@ package common
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -79,6 +80,34 @@ type ScriptRef struct {
 }
 
 func decodePlutusScript(script []byte, rejectTrailing bool) ([]byte, error) {
+	if len(script) > 0 && script[0]>>5 == 2 {
+		additional := script[0] & 0x1f
+		var size uint64
+		header := 0
+		switch {
+		case additional < 24:
+			size, header = uint64(additional), 1
+		case additional == 24 && len(script) >= 2:
+			size, header = uint64(script[1]), 2
+		case additional == 25 && len(script) >= 3:
+			size, header = uint64(binary.BigEndian.Uint16(script[1:])), 3
+		case additional == 26 && len(script) >= 5:
+			size, header = uint64(binary.BigEndian.Uint32(script[1:])), 5
+		case additional == 27 && len(script) >= 9:
+			size, header = binary.BigEndian.Uint64(script[1:]), 9
+		}
+		if header > 0 && size <= uint64(len(script)) &&
+			int(size) <= len(script)-header {
+			end := header + int(size)
+			if rejectTrailing && end != len(script) {
+				return nil, fmt.Errorf(
+					"trailing bytes after CBOR script wrapper: %d",
+					len(script)-end,
+				)
+			}
+			return script[header:end], nil
+		}
+	}
 	var innerScript []byte
 	bytesRead, err := cbor.Decode(script, &innerScript)
 	if err != nil {
@@ -865,6 +894,7 @@ type wellFormedScriptKey struct {
 // again each time block forging revalidates a mempool transaction. Failures
 // are never recorded.
 var wellFormedScripts = struct {
+	// RWMutex guards keys, both the map and its replacement.
 	sync.RWMutex
 	keys map[wellFormedScriptKey]struct{}
 }{keys: make(map[wellFormedScriptKey]struct{})}

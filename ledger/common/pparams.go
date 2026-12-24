@@ -369,9 +369,12 @@ func ConvertToUtxorpcCardanoCostModels(
 }
 
 // CostModelsToPlutusData converts ledger cost-model updates to a PlutusData map.
-func CostModelsToPlutusData(models map[uint][]int64) data.PlutusData {
+// It returns an error if a language ID is outside the Word8 domain.
+func CostModelsToPlutusData(
+	models map[uint][]int64,
+) (data.PlutusData, error) {
 	if err := ValidateCostModelLanguageIDs(models); err != nil {
-		panic(err)
+		return nil, err
 	}
 	keys := slices.Collect(maps.Keys(models))
 	slices.Sort(keys)
@@ -390,5 +393,5 @@ func CostModelsToPlutusData(models map[uint][]int64) data.PlutusData {
 			},
 		)
 	}
-	return data.NewMap(pairs)
+	return data.NewMap(pairs), nil
 }

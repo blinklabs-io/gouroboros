@@ -94,11 +94,23 @@ func (p *ConwayProposalProcedure) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (p ConwayProposalProcedure) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the proposal to PlutusData. It returns an error if its
+// governance action cannot be converted.
+func (p ConwayProposalProcedure) ToPlutusData() (data.PlutusData, error) {
+	govAction, err := p.PPGovAction.ToPlutusData()
+	if err != nil {
+		return nil, err
+	}
+	return p.plutusData(govAction), nil
+}
+
+func (p ConwayProposalProcedure) plutusData(
+	govAction data.PlutusData,
+) data.PlutusData {
 	return data.NewConstr(0,
 		data.NewInteger(new(big.Int).SetUint64(p.PPDeposit)),
 		p.PPRewardAccount.ToPlutusData(),
-		p.PPGovAction.ToPlutusData(),
+		govAction,
 	)
 }
 
@@ -123,7 +135,9 @@ type ConwayGovAction struct {
 	Action common.GovAction
 }
 
-func (g ConwayGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if the
+// underlying action cannot be converted.
+func (g ConwayGovAction) ToPlutusData() (data.PlutusData, error) {
 	return g.Action.ToPlutusData()
 }
 
@@ -275,7 +289,22 @@ type ConwayParameterChangeGovAction struct {
 
 var _ common.ParameterChangeGovAction = (*ConwayParameterChangeGovAction)(nil)
 
-func (a *ConwayParameterChangeGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if its
+// parameter update cannot be converted.
+func (a *ConwayParameterChangeGovAction) ToPlutusData() (
+	data.PlutusData,
+	error,
+) {
+	paramUpdate, err := a.ParamUpdate.ToPlutusData()
+	if err != nil {
+		return nil, err
+	}
+	return a.plutusData(paramUpdate), nil
+}
+
+func (a *ConwayParameterChangeGovAction) plutusData(
+	paramUpdate data.PlutusData,
+) data.PlutusData {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -289,7 +318,7 @@ func (a *ConwayParameterChangeGovAction) ToPlutusData() data.PlutusData {
 	}
 	return data.NewConstr(0,
 		actionId,
-		a.ParamUpdate.ToPlutusData(),
+		paramUpdate,
 		policyHash,
 	)
 }

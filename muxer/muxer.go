@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 )
 
 // Magic number chosen to represent unknown protocols
@@ -150,13 +152,17 @@ type Muxer struct {
 	// parkMutex orders closing parkedChan against closing doneChan and
 	// against Start and StartOnce, so parkedChan is never closed once the
 	// muxer has begun to stop or a start has been issued.
-	parkMutex              sync.Mutex
-	doneChan               chan bool
-	waitGroup              sync.WaitGroup
-	waitGroupMutex         sync.Mutex
-	protocolSenders        map[uint16]map[ProtocolRole]*segmentSender
-	protocolReceivers      map[uint16]map[ProtocolRole]*segmentChannel
-	protocolTombstones     map[uint16]map[ProtocolRole]struct{}
+	parkMutex sync.Mutex
+	doneChan  chan bool
+	waitGroup sync.WaitGroup
+	// waitGroupMutex serializes RegisterProtocol, which adds to waitGroup,
+	// with fenceRegistrations, which precedes waitGroup.Wait.
+	waitGroupMutex     sync.Mutex
+	protocolSenders    map[uint16]map[ProtocolRole]*segmentSender
+	protocolReceivers  map[uint16]map[ProtocolRole]*segmentChannel
+	protocolTombstones map[uint16]map[ProtocolRole]struct{}
+	// protocolReceiversMutex guards protocolSenders, protocolReceivers and
+	// protocolTombstones.
 	protocolReceiversMutex sync.Mutex
 	diffusionMode          atomic.Int64
 	onceStop               sync.Once
@@ -173,8 +179,7 @@ type Muxer struct {
 	// trusted local/NtC connection). See defaultSegmentReadTimeout's doc
 	// comment for the full rationale.
 	segmentReadTimeout time.Duration
-	// readBufferMu guards the connection-wide message reassembly
-	// allowance below.
+	// readBufferMu guards readBufferBudget and readBufferUsed.
 	readBufferMu sync.Mutex
 	// readBufferBudget is the total bytes every mini-protocol on this
 	// connection may hold in an incomplete-message reassembly buffer at
@@ -473,6 +478,7 @@ func (m *Muxer) ReadBufferInUse() int {
 // protocol role of one connection. It never calls back into a segmentChannel,
 // so a channel may use it while holding its own lock.
 type ingressAccount struct {
+	// mu guards every field below.
 	mu     sync.Mutex
 	budget int
 	room   chan struct{}
@@ -484,12 +490,16 @@ type ingressAccount struct {
 }
 
 // limitLocked returns the budget with every extension added, saturating
-// rather than overflowing. The caller must hold mu.
+// rather than overflowing. The caller must hold a.mu.
 func (a *ingressAccount) limitLocked() int {
+	lockcheck.Held(&a.mu)
 	return a.limit
 }
 
+// updateLimitLocked recomputes limit from budget and extended. The caller
+// must hold a.mu.
 func (a *ingressAccount) updateLimitLocked() {
+	lockcheck.Held(&a.mu)
 	maxExtension := big.NewInt(int64(math.MaxInt - a.budget))
 	if a.extended.Cmp(maxExtension) > 0 {
 		a.limit = math.MaxInt
@@ -512,7 +522,10 @@ func (a *ingressAccount) extend(delta int) {
 // maxBudgetExtension is the most one protocol role extends the budget by.
 const maxBudgetExtension = math.MaxInt / 64
 
+// wakeLocked wakes every reservation waiting for room. The caller must hold
+// a.mu.
 func (a *ingressAccount) wakeLocked() {
+	lockcheck.Held(&a.mu)
 	if a.room != nil {
 		close(a.room)
 		a.room = nil
@@ -608,8 +621,10 @@ type segmentChannel struct {
 	muxerDone <-chan bool
 	// account is the connection-wide ingress budget this queue draws on.
 	account *ingressAccount
-	// mu guards every field below it except the channels, which are
-	// written only at construction and in stop.
+	// mu guards limit, extension, backpressure, room, queue, pendingBytes,
+	// pendingCost, depthReports, closed, suspended, carry and carryPending,
+	// and is cond's lock. forward, the only sender on ch, also holds it to
+	// close and clear ch.
 	mu    sync.Mutex
 	limit int
 	// extension is this role's share of the connection budget's extension.
@@ -631,16 +646,16 @@ type segmentChannel struct {
 	// instance. carry holds bytes the previous instance had already read but
 	// not processed, which precede everything still queued. carryPending is
 	// set while that instance may still be reading, until it hands its carry
-	// over. All three are guarded by mu.
+	// over.
 	suspended    bool
 	carry        []byte
 	carryPending bool
 	// reportMu serializes reporting depthReports, which happens outside mu.
 	reportMu sync.Mutex
-	// callbackMu serializes callback admission with shutdown. Once stopping
-	// is set, no new callback begins. A stop called from a callback signals
-	// the forwarder and returns; the forwarder closes ch after all callbacks
-	// have returned.
+	// callbackMu guards callbacks, callbacksDone and stopping, serializing
+	// callback admission with shutdown. Once stopping is set, no new callback
+	// begins. A stop called from a callback signals the forwarder and returns;
+	// the forwarder closes ch after all callbacks have returned.
 	callbackMu    sync.Mutex
 	callbacks     int
 	callbacksDone chan struct{}
@@ -700,8 +715,9 @@ func (sc *segmentChannel) setBackpressure(enabled bool) {
 }
 
 // wakeEnqueueLocked wakes an enqueue waiting for room. The caller must hold
-// mu.
+// sc.mu.
 func (sc *segmentChannel) wakeEnqueueLocked() {
+	lockcheck.Held(&sc.mu)
 	if sc.room != nil {
 		close(sc.room)
 		sc.room = nil
@@ -709,8 +725,9 @@ func (sc *segmentChannel) wakeEnqueueLocked() {
 }
 
 // recordDepthLocked records the queue depth for reportDepths. The caller
-// must hold mu, which keeps the records in the order the queue changed.
+// must hold sc.mu, which keeps the records in the order the queue changed.
 func (sc *segmentChannel) recordDepthLocked() {
+	lockcheck.Held(&sc.mu)
 	if sc.metrics() != nil {
 		sc.depthReports = append(sc.depthReports, sc.pendingBytes)
 	}
@@ -948,7 +965,10 @@ type segmentSender struct {
 	ch       chan *Segment
 	done     chan struct{}
 	onceStop sync.Once
-	mu       sync.Mutex
+	// mu orders stop's closing of done and draining of ch against the sender
+	// goroutine's check of done for a segment it has just received. It guards
+	// no fields.
+	mu sync.Mutex
 }
 
 func (s *segmentSender) stop() {

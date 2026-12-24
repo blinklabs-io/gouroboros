@@ -76,7 +76,9 @@ type ApplyStage struct {
 	// passed" from "validation never ran" (both are nil).
 	requireValidation bool
 	maxPending        int
-	mu                sync.Mutex
+	// mu guards pending, nextSequence and inFlight. It is not held while an
+	// item is validated or applied.
+	mu sync.Mutex
 	// pending holds out-of-order items waiting to be applied
 	pending map[uint64]*BlockItem
 	// nextSequence is the next sequence number to apply
@@ -389,7 +391,8 @@ type ApplyStageRunner struct {
 	fatalErrorFunc func(error)
 	done           chan struct{}
 	running        bool
-	mu             sync.Mutex
+	// mu guards running and done.
+	mu sync.Mutex
 }
 
 // NewApplyStageRunner creates a new runner for the apply stage.

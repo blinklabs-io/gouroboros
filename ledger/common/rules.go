@@ -134,12 +134,13 @@ type utxoCacheKey struct {
 //
 // VerifyTransaction substitutes this wrapper for the state the caller passed
 // in, so it must not weaken that state's concurrency guarantees: mu guards the
-// cache for rules that resolve inputs from more than one goroutine. The
-// wrapped lookup runs with mu released, so concurrent misses on the same input
-// can reach the wrapped state twice. The UTxO view is fixed for the duration
-// of validation, so both calls observe the same result.
+// UTxO lookup cache for rules that resolve inputs from more than one
+// goroutine. The wrapped lookup runs with mu released, so concurrent misses on
+// the same input can reach the wrapped state twice. The UTxO view is fixed for
+// the duration of validation, so both calls observe the same result.
 type cachedLedgerState struct {
 	LedgerState
+	// mu guards lookups.
 	mu      sync.Mutex
 	lookups map[utxoCacheKey]cachedUtxoLookup
 	// signatures is the caller's pre-verified witness signature result, read
@@ -148,6 +149,9 @@ type cachedLedgerState struct {
 	// memo holds values derived from one transaction and this state, which
 	// several rules would otherwise each derive again. See
 	// TransactionScopedMemo.
+	//
+	// memoMu guards memo and writes to an entry's abandoned. An entry's
+	// value, err and abandoned are read after done is closed, without it.
 	memoMu sync.Mutex
 	memo   []*transactionScopedMemoEntry
 }
@@ -2467,6 +2471,7 @@ type langViewParamsEntry struct {
 // transaction uses, and the cost models change only with the protocol
 // parameters, so the encoding is almost always one already made.
 var langViewParamsMemo struct {
+	// Mutex guards entries.
 	sync.Mutex
 	entries []langViewParamsEntry
 }

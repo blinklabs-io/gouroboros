@@ -319,7 +319,7 @@ func TestStopUnblocksInitialRequestEnqueue(t *testing.T) {
 }
 
 func TestStopUnblocksPipelineRequestBurstEnqueue(t *testing.T) {
-	cfg := NewConfig(WithPipelineLimit(3))
+	cfg := mustNewConfig(WithPipelineLimit(3))
 	client, cleanup := newStartedTestClient(t, &cfg)
 	defer cleanup()
 

@@ -78,7 +78,8 @@ the normal protocol-error path.
 ## Usage
 
 ```go
-cfg := leiosvotes.NewConfig(
+// NewConfig returns an error if an option value is out of range
+cfg, err := leiosvotes.NewConfig(
     leiosvotes.WithRequestNextFunc(func(
         ctx leiosvotes.CallbackContext,
         count uint64,
@@ -92,4 +93,7 @@ cfg := leiosvotes.NewConfig(
         return handleVote(vote)
     }),
 )
+if err != nil {
+    return err
+}
 ```

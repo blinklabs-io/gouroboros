@@ -93,7 +93,7 @@ func newTipDuringSyncHarness(
 			return ctx.Server.RollForward(0, windowBlock(t, n), serverTip)
 		},
 	})
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(limit),
 		WithRollForwardRawFunc(func(
 			_ CallbackContext, _ uint, data []byte, _ Tip,

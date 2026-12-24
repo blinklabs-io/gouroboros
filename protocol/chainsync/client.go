@@ -44,10 +44,24 @@ const (
 // Client implements the ChainSync client
 type Client struct {
 	*protocol.Protocol
-	protocolMu             sync.RWMutex
-	config                 *Config
-	callbackContext        CallbackContext
-	busyMutex              sync.Mutex
+	// protocolMu guards the replacement of Protocol. It is replaced only with
+	// lifecycleMutex also held, so a holder of that lock, and the instance's
+	// own handlers, read it without protocolMu.
+	protocolMu      sync.RWMutex
+	config          *Config
+	callbackContext CallbackContext
+	// busyMutex is a busy gate serializing request operations: while it is
+	// held no sync loop is started and no other holder sends a request. It
+	// can be handed to a callee to unlock, as quiesceSync and StopAfterDrain
+	// do. A Stop that cannot get it proceeds without it.
+	busyMutex sync.Mutex
+	// lifecycleMutex guards lifecycleState, startingDone, stoppingDone,
+	// activeOperations, operationsDrained, protocolStarted,
+	// readyForNextBlockChan and sends on it, outstandingRequestNext,
+	// requestNextDrained, stoppedWithoutDone, syncLoopStop, syncLoopDone,
+	// syncStopRequests, the window* fields, awaitReplyCtx, awaitReplyCancel,
+	// lastTip and haveLastTip. It also orders syncLoopWaitGroup.Add before
+	// the Wait of a stop. It is taken after busyMutex.
 	lifecycleMutex         sync.Mutex
 	lifecycleState         clientLifecycleState
 	startingDone           chan struct{}
@@ -128,7 +142,7 @@ func NewClient(
 	cfg *Config,
 ) *Client {
 	if cfg == nil {
-		tmpCfg := NewConfig()
+		tmpCfg := defaultConfig()
 		cfg = &tmpCfg
 	}
 	// Apply defaults for zero values to handle Config{} created without NewConfig()

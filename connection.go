@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/blinklabs-io/gouroboros/connection"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/muxer"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	"github.com/blinklabs-io/gouroboros/protocol/blockfetch"
@@ -93,8 +94,12 @@ type Connection struct {
 	handshakeTimeout      time.Duration
 	handshakeStateTimeout time.Duration
 	queryReplyVersionMap  protocol.ProtocolVersionMap
-	protocolMu            sync.RWMutex
-	protocolsReady        bool
+	// protocolMu guards protocolsReady and the mini-protocol handler fields
+	// below (not their configs) as setupConnection publishes them to shutdown
+	// and allProtocolsIdle. setupConnection, their only writer, and the
+	// exported accessors read the handlers without it.
+	protocolMu     sync.RWMutex
+	protocolsReady bool
 	// Mini-protocols
 	blockFetch              *blockfetch.BlockFetch
 	blockFetchConfig        *blockfetch.Config
@@ -133,7 +138,9 @@ type Connection struct {
 	// setupMu orders setupConnection's writes of doneChan and muxer against
 	// Close and shutdown, which can run on another goroutine while Dial is
 	// still setting up: shutdown either finds the muxer and stops it, or
-	// setup finds doneChan closed and creates none.
+	// setup finds doneChan closed and creates none. It guards conn, doneChan,
+	// muxer and closeRequested across those goroutines; setupConnection, the
+	// goroutines it starts and Muxer read them without it.
 	setupMu sync.Mutex
 	// closeRequested is set by Close, under setupMu, so that a Dial or
 	// setup that has not yet published doneChan gives up.
@@ -216,7 +223,10 @@ func (c *Connection) synchronizeByronSlotsPerEpoch() error {
 		c.blockFetchConfig = &config
 	}
 	if c.chainSyncConfig == nil {
-		config := chainsync.NewConfig()
+		config, err := chainsync.NewConfig()
+		if err != nil {
+			return fmt.Errorf("create ChainSync config: %w", err)
+		}
 		c.chainSyncConfig = &config
 	}
 	c.blockFetchConfig.ByronSlotsPerEpoch = slotsPerEpoch
@@ -618,6 +628,7 @@ func (c *Connection) stopProtocols() {
 func (c *Connection) restartingServersLocked() []interface {
 	Stop(context.Context) error
 } {
+	lockcheck.Held(&c.protocolMu)
 	servers := make([]interface {
 		Stop(context.Context) error
 	}, 0, 8)
@@ -678,6 +689,7 @@ func (c *Connection) lockProtocolSetup() error {
 // protocolInstancesLocked returns the protocols constructed for this
 // connection. The caller must hold c.protocolMu for reading.
 func (c *Connection) protocolInstancesLocked() []*protocol.Protocol {
+	lockcheck.Held(&c.protocolMu)
 	protocols := make([]*protocol.Protocol, 0)
 	if c.handshake != nil {
 		if c.handshake.Client != nil {
@@ -1128,7 +1140,18 @@ func (c *Connection) setupConnection() error {
 			c.leiosFetch = leiosfetch.New(protoOptions, c.leiosFetchConfig)
 		}
 		if c.leiosVotesConfig != nil {
-			c.leiosVotes = leiosvotes.New(protoOptions, c.leiosVotesConfig)
+			leiosVotes, err := leiosvotes.New(
+				protoOptions,
+				c.leiosVotesConfig,
+			)
+			if err != nil {
+				// Release the setup lock first: Close takes it to stop
+				// the protocols.
+				c.protocolMu.Unlock()
+				_ = c.Close(context.Background())
+				return fmt.Errorf("create LeiosVotes protocol: %w", err)
+			}
+			c.leiosVotes = leiosVotes
 		}
 		if c.perasVotesConfig != nil {
 			if versionData, ok := c.handshakeVersionData.(interface {

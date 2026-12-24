@@ -339,9 +339,27 @@ func New(protoOptions protocol.ProtocolOptions, cfg *Config) *ChainSync {
 // ChainSyncOptionFunc represents a function used to modify the ChainSync protocol config
 type ChainSyncOptionFunc func(*Config)
 
-// NewConfig returns a new ChainSync config object with the provided options
-func NewConfig(options ...ChainSyncOptionFunc) Config {
-	c := Config{
+// NewConfig returns a new ChainSync config object with the provided options.
+// It returns an error if the resulting configuration is invalid.
+func NewConfig(options ...ChainSyncOptionFunc) (Config, error) {
+	c := defaultConfig()
+	// Apply provided options functions
+	for _, option := range options {
+		option(&c)
+	}
+
+	// Validate configuration against protocol limits
+	if err := c.validate(); err != nil {
+		return Config{}, fmt.Errorf("invalid ChainSync configuration: %w", err)
+	}
+
+	return c, nil
+}
+
+// defaultConfig returns a Config holding the default values, which are valid
+// by construction.
+func defaultConfig() Config {
+	return Config{
 		PipelineLimit:    DefaultPipelineLimit,
 		RecvQueueSize:    DefaultRecvQueueSize,
 		IntersectTimeout: IntersectTimeout,
@@ -350,17 +368,6 @@ func NewConfig(options ...ChainSyncOptionFunc) Config {
 		// have gaps up to ~240s between blocks.
 		BlockTimeout: MustReplyTimeoutMax,
 	}
-	// Apply provided options functions
-	for _, option := range options {
-		option(&c)
-	}
-
-	// Validate configuration against protocol limits
-	if err := c.validate(); err != nil {
-		panic("invalid ChainSync configuration: " + err.Error())
-	}
-
-	return c
 }
 
 // validate checks that the configuration values are within protocol limits
@@ -503,23 +510,6 @@ func WithByronSlotsPerEpoch(slotsPerEpoch uint64) ChainSyncOptionFunc {
 // is behind, so at the tip a single request is outstanding.
 func WithPipelineLimit(limit int) ChainSyncOptionFunc {
 	return func(c *Config) {
-		if limit < 0 {
-			panic(
-				fmt.Sprintf(
-					"PipelineLimit %d must be non-negative",
-					limit,
-				),
-			)
-		}
-		if limit > MaxPipelineLimit {
-			panic(
-				fmt.Sprintf(
-					"PipelineLimit %d exceeds maximum %d",
-					limit,
-					MaxPipelineLimit,
-				),
-			)
-		}
 		c.PipelineLimit = limit
 	}
 }
@@ -527,23 +517,6 @@ func WithPipelineLimit(limit int) ChainSyncOptionFunc {
 // WithRecvQueueSize specifies the size of the received messages queue
 func WithRecvQueueSize(size int) ChainSyncOptionFunc {
 	return func(c *Config) {
-		if size < 0 {
-			panic(
-				fmt.Sprintf(
-					"RecvQueueSize %d must be non-negative",
-					size,
-				),
-			)
-		}
-		if size > MaxRecvQueueSize {
-			panic(
-				fmt.Sprintf(
-					"RecvQueueSize %d exceeds maximum %d",
-					size,
-					MaxRecvQueueSize,
-				),
-			)
-		}
 		c.RecvQueueSize = size
 	}
 }
@@ -560,14 +533,6 @@ func WithPipeline(p *pipeline.BlockPipeline) ChainSyncOptionFunc {
 // WithPipelineBufferSize sets the prefetch buffer size when pipeline is enabled.
 func WithPipelineBufferSize(size int) ChainSyncOptionFunc {
 	return func(c *Config) {
-		if size < 0 {
-			panic(
-				fmt.Sprintf(
-					"PipelineBufferSize %d must be non-negative",
-					size,
-				),
-			)
-		}
 		c.PipelineBufferSize = size
 	}
 }
@@ -575,14 +540,6 @@ func WithPipelineBufferSize(size int) ChainSyncOptionFunc {
 // WithPipelineDrainTimeout sets the timeout for draining the pipeline before rollback.
 func WithPipelineDrainTimeout(timeout time.Duration) ChainSyncOptionFunc {
 	return func(c *Config) {
-		if timeout < 0 {
-			panic(
-				fmt.Sprintf(
-					"PipelineDrainTimeout %v must be non-negative",
-					timeout,
-				),
-			)
-		}
 		c.PipelineDrainTimeout = timeout
 	}
 }

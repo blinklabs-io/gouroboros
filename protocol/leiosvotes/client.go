@@ -26,20 +26,33 @@ import (
 
 type Client struct {
 	*protocol.Protocol
+	// busyMutex guards syncRunning. RequestNext holds it until all its votes
+	// arrive, so no other RequestNext or Sync overlaps it.
 	busyMutex       sync.Mutex
 	callbackContext CallbackContext
 	config          *Config
 	onceStart       sync.Once
 	onceStop        sync.Once
-	sendMutex       sync.Mutex
-	stopErr         error
-	stopping        bool
-	syncRunning     bool
-	voteChan        chan Vote
+	// sendMutex guards stopping and the write of stopErr. It is held from the
+	// check of stopping through the sends it allows, and by Stop while it
+	// sends MsgDone, so no request can follow MsgDone onto the wire.
+	sendMutex   sync.Mutex
+	stopErr     error
+	stopping    bool
+	syncRunning bool
+	voteChan    chan Vote
 }
 
-func NewClient(protoOptions protocol.ProtocolOptions, cfg *Config) *Client {
-	cfg = normalizeConfig(cfg)
+// NewClient returns a LeiosVotes client. It returns an error if cfg is
+// invalid.
+func NewClient(
+	protoOptions protocol.ProtocolOptions,
+	cfg *Config,
+) (*Client, error) {
+	cfg, err := normalizeConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	c := &Client{
 		config:   cfg,
 		voteChan: make(chan Vote),
@@ -65,7 +78,7 @@ func NewClient(protoOptions protocol.ProtocolOptions, cfg *Config) *Client {
 		InitialState:        StateIdle,
 	}
 	c.Protocol = protocol.New(protoConfig)
-	return c
+	return c, nil
 }
 
 // clientStateMap returns the client's copy of StateMap. Busy carries the

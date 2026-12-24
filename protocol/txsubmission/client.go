@@ -35,16 +35,22 @@ const (
 // Client implements the TxSubmission client
 type Client struct {
 	*protocol.Protocol
+	// protocolMu guards the replacement of Protocol. It is replaced only with
+	// lifecycleMutex also held, so a holder of that lock, and the instance's
+	// own handlers, read it without protocolMu.
 	protocolMu      sync.RWMutex
 	config          *Config
 	callbackContext CallbackContext
 	protoOptions    protocol.ProtocolOptions
-	lifecycleMutex  sync.Mutex
-	lifecycleState  clientLifecycleState
-	startingDone    chan struct{}
-	initSent        bool // tracks whether Init message has been sent
-	protoStarted    bool // tracks whether Protocol.Start() was called
-	unackedMu       sync.Mutex
+	// lifecycleMutex guards lifecycleState, startingDone, initSent and
+	// protoStarted, and serializes Start, Stop and Init.
+	lifecycleMutex sync.Mutex
+	lifecycleState clientLifecycleState
+	startingDone   chan struct{}
+	initSent       bool // tracks whether Init message has been sent
+	protoStarted   bool // tracks whether Protocol.Start() was called
+	// unackedMu guards unackedTxIds.
+	unackedMu sync.Mutex
 	// unackedTxIds are the transaction IDs sent in MsgReplyTxIds that the
 	// peer has not yet acknowledged. The protocol's count-only Ack removes a
 	// prefix of this list; RequestTxs must name IDs from the remaining list.

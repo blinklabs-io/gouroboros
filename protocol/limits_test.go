@@ -35,6 +35,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol/peersharing"
 	"github.com/blinklabs-io/gouroboros/protocol/txsubmission"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestChainSyncLimitsAreDefined validates that ChainSync limits are properly defined and positive
@@ -148,47 +149,35 @@ func TestChainSyncDefaultValuesAreReasonable(t *testing.T) {
 
 // TestChainSyncConfigurationValidation tests configuration validation and panic behavior
 func TestChainSyncConfigurationValidation(t *testing.T) {
-	// Test that invalid pipeline limit causes panic
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for invalid pipeline limit")
-		}
-	}()
-	chainsync.NewConfig(chainsync.WithPipelineLimit(-1))
+	// Test that invalid pipeline limit is reported as an error
+	_, err := chainsync.NewConfig(chainsync.WithPipelineLimit(-1))
+	require.Error(t, err, "expected error for invalid pipeline limit")
 }
 
 func TestChainSyncConfigurationValidationExceedsMax(t *testing.T) {
-	// Test that exceeding max pipeline limit causes panic
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for pipeline limit exceeding maximum")
-		}
-	}()
-	chainsync.NewConfig(
+	// Test that exceeding max pipeline limit is reported as an error
+	_, err := chainsync.NewConfig(
 		chainsync.WithPipelineLimit(chainsync.MaxPipelineLimit + 1),
+	)
+	require.Error(
+		t,
+		err,
+		"expected error for pipeline limit exceeding maximum",
 	)
 }
 
 func TestChainSyncQueueConfigurationValidation(t *testing.T) {
-	// Test that invalid queue size causes panic
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for invalid queue size")
-		}
-	}()
-	chainsync.NewConfig(chainsync.WithRecvQueueSize(-1))
+	// Test that invalid queue size is reported as an error
+	_, err := chainsync.NewConfig(chainsync.WithRecvQueueSize(-1))
+	require.Error(t, err, "expected error for invalid queue size")
 }
 
 func TestChainSyncQueueConfigurationValidationExceedsMax(t *testing.T) {
-	// Test that exceeding max queue size causes panic
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for queue size exceeding maximum")
-		}
-	}()
-	chainsync.NewConfig(
+	// Test that exceeding max queue size is reported as an error
+	_, err := chainsync.NewConfig(
 		chainsync.WithRecvQueueSize(chainsync.MaxRecvQueueSize + 1),
 	)
+	require.Error(t, err, "expected error for queue size exceeding maximum")
 }
 
 // TestBlockFetchLimitsAreDefined validates that BlockFetch limits are properly defined and positive
@@ -794,7 +783,8 @@ func TestProtocolStateTimeouts(t *testing.T) {
 	})
 
 	t.Run("LeiosVotes timeouts", func(t *testing.T) {
-		cfg := leiosvotes.NewConfig()
+		cfg, err := leiosvotes.NewConfig()
+		require.NoError(t, err)
 		assert.Greater(t, cfg.Timeout, time.Duration(0))
 		assert.GreaterOrEqual(t, cfg.Timeout, time.Second)
 		assert.LessOrEqual(t, cfg.Timeout, time.Hour)

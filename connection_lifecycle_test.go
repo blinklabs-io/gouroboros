@@ -152,7 +152,7 @@ func busyServer(
 	entered chan<- struct{},
 	release <-chan struct{},
 ) []ouroboros.ConnectionOptionFunc {
-	cfg := chainsync.NewConfig(
+	cfg := mustChainSyncConfig(
 		chainsync.WithFindIntersectFunc(
 			func(
 				chainsync.CallbackContext,
@@ -235,7 +235,7 @@ func TestConnectionLifecycleProtocolError(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
-	clientCfg := chainsync.NewConfig(
+	clientCfg := mustChainSyncConfig(
 		chainsync.WithIntersectTimeout(time.Second),
 	)
 	// Only node-to-node chain-sync has an intersect timeout.
