@@ -191,6 +191,19 @@ func ConsumedReferenceScriptSizePerBlock(
 	if block == nil {
 		return 0, errors.New("block is nil")
 	}
+	return ConsumedReferenceScriptSizePerBlockTransactions(
+		block.Transactions(), utxoState, includeProduced, sizeTx,
+	)
+}
+
+// ConsumedReferenceScriptSizePerBlockTransactions measures an already
+// assembled block transaction view in block order.
+func ConsumedReferenceScriptSizePerBlockTransactions(
+	txs []Transaction,
+	utxoState UtxoState,
+	includeProduced bool,
+	sizeTx TransactionReferenceScriptSizeFunc,
+) (uint64, error) {
 	if sizeTx == nil {
 		sizeTx = func(tx Transaction, state UtxoState) (uint64, error) {
 			return ConsumedReferenceScriptSize(tx, state)
@@ -202,7 +215,7 @@ func ConsumedReferenceScriptSizePerBlock(
 		unmeasured: make(map[transactionInputKey]struct{}),
 	}
 	var total uint64
-	for _, tx := range block.Transactions() {
+	for _, tx := range txs {
 		txState := utxoState
 		if includeProduced {
 			txState = state

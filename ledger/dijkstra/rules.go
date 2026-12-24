@@ -5551,6 +5551,26 @@ func ValidateRefScriptSizePerBlock(
 	pp common.ProtocolParameters,
 	utxoStates ...common.UtxoState,
 ) error {
+	return validateRefScriptSizePerBlock(block.Transactions, pp, utxoStates...)
+}
+
+// ValidateRefScriptSizePerBlockTransactions checks the Dijkstra block limit
+// using a transaction view already assembled from the block.
+func ValidateRefScriptSizePerBlockTransactions(
+	txs []common.Transaction,
+	pp common.ProtocolParameters,
+	utxoStates ...common.UtxoState,
+) error {
+	return validateRefScriptSizePerBlock(
+		func() []common.Transaction { return txs }, pp, utxoStates...,
+	)
+}
+
+func validateRefScriptSizePerBlock(
+	transactions func() []common.Transaction,
+	pp common.ProtocolParameters,
+	utxoStates ...common.UtxoState,
+) error {
 	maxSize, err := maxRefScriptSizePerBlock(pp)
 	if err != nil {
 		return err
@@ -5566,11 +5586,9 @@ func ValidateRefScriptSizePerBlock(
 	if err != nil {
 		return err
 	}
-	totalSize, err := common.ConsumedReferenceScriptSizePerBlock(
-		block,
-		utxoState,
-		conwayPp.ProtocolVersion.Major >= common.ProtocolVersionVanRossem,
-		nil,
+	includeProduced := conwayPp.ProtocolVersion.Major >= common.ProtocolVersionVanRossem
+	totalSize, err := common.ConsumedReferenceScriptSizePerBlockTransactions(
+		transactions(), utxoState, includeProduced, nil,
 	)
 	if err != nil {
 		return err
