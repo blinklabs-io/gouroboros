@@ -82,6 +82,25 @@ func corruptSignature(tx *conway.ConwayTransaction, kind witnessKind) {
 	}
 }
 
+func TestPreverifiedSignaturesMatchInlineFailure(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []witnessKind{vkeyWitness, bootstrapWitness} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			tx := newSignedConwayTx(t, kind, 1, true)
+			corruptSignature(tx, kind)
+
+			inlineErr := verifySignatureRule(tx, nil)
+			require.Error(t, inlineErr)
+			preverifiedErr := verifySignatureRule(
+				tx,
+				common.PreverifySignatures(tx),
+			)
+			require.EqualError(t, preverifiedErr, inlineErr.Error())
+		})
+	}
+}
+
 func verifySignatureRule(
 	tx common.Transaction,
 	signatures *common.PreverifiedSignatures,
