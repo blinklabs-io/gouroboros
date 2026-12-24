@@ -77,35 +77,31 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	if err != nil {
 		return err
 	}
-	// Retain the wire type of the required invalid-transaction array.
-	type tmpConwayBlock struct {
-		cbor.StructAsArray
-		BlockHeader            cbor.RawMessage
-		TransactionBodies      cbor.RawMessage
-		TransactionWitnessSets cbor.RawMessage
-		TransactionMetadataSet common.TransactionMetadataSet
-		InvalidTransactions    cbor.RawMessage
-	}
-
-	var tmp tmpConwayBlock
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	metadataRaw, invalidRaw, err := common.SegwitBlockAuxiliaryViews(cborData)
+	if err != nil {
 		return fmt.Errorf(
-			"ConwayBlock.UnmarshalCBOR: decode tmpConwayBlock: %w",
+			"ConwayBlock.UnmarshalCBOR: decode block components: %w",
 			err,
 		)
 	}
-	if len(tmp.InvalidTransactions) == 0 ||
-		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
+	var metadataSet common.TransactionMetadataSet
+	if _, err := cbor.Decode(metadataRaw, &metadataSet); err != nil {
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: decode auxiliary data: %w",
+			err,
+		)
+	}
+	if len(invalidRaw) == 0 || invalidRaw[0]&0xe0 != 0x80 {
 		return errors.New("block invalid transactions must be a CBOR array")
 	}
 	var invalidTransactions []uint64
-	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
+	if _, err := cbor.Decode(invalidRaw, &invalidTransactions); err != nil {
 		return fmt.Errorf(
 			"ConwayBlock.UnmarshalCBOR: decode CBOR array: %w",
 			err,
 		)
 	}
-	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
+	if err := metadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraConway,
 	); err != nil {
 		return fmt.Errorf(
@@ -138,7 +134,7 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	} else {
 		b.InvalidTransactions = result
 	}
-	if err := tmp.TransactionMetadataSet.ValidateIndices(
+	if err := metadataSet.ValidateIndices(
 		len(parts.Bodies),
 	); err != nil {
 		return fmt.Errorf(
@@ -151,7 +147,7 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	b.BlockHeader = parts.Header
 	b.TransactionBodies = parts.Bodies
 	b.TransactionWitnessSets = parts.Witnesses
-	b.TransactionMetadataSet = tmp.TransactionMetadataSet
+	b.TransactionMetadataSet = metadataSet
 
 	b.SetCbor(cborData)
 
