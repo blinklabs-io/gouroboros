@@ -330,7 +330,10 @@ type BlockPipeline struct {
 	stopping          atomic.Bool
 	stopped           atomic.Bool
 	wg                sync.WaitGroup
-	mu                sync.Mutex // protects Start and starting the teardown
+	// mu serializes Start with requestStop and guards teardownStarted and
+	// stopRequestedClosed. What Start sets up is read without mu once started
+	// is true.
+	mu sync.Mutex
 	// teardownStarted is set, under mu, by the first Stop after Start, or by
 	// the watcher once the context given to Start has ended; that call starts
 	// the teardown goroutine, which closes teardownDone.
@@ -343,18 +346,24 @@ type BlockPipeline struct {
 	stopRequestedClosed bool
 	watcherDone         chan struct{}
 
+	// fatalErrMu guards fatalErr.
 	fatalErrMu sync.RWMutex
 	fatalErr   error
 	// submitGate serializes successful submissions and Fence boundaries.
 	// Its channel form lets Fence stop waiting when its context is canceled.
-	submitGate     chan struct{}
+	submitGate chan struct{}
+	// completionMu guards completionChan. completedSequence is atomic and is
+	// stored before the channel is closed, so a waiter that checks it and
+	// takes the channel under completionMu cannot miss an advance.
 	completionMu   sync.Mutex
 	completionChan chan struct{}
-	rawBudgetMu    sync.Mutex
-	rawBytesInUse  uint64
-	rawBytesFreed  chan struct{}
-	activeItemsMu  sync.Mutex
-	activeItems    map[*BlockItem]struct{}
+	// rawBudgetMu guards rawBytesInUse and rawBytesFreed.
+	rawBudgetMu   sync.Mutex
+	rawBytesInUse uint64
+	rawBytesFreed chan struct{}
+	// activeItemsMu guards activeItems.
+	activeItemsMu sync.Mutex
+	activeItems   map[*BlockItem]struct{}
 	// Test hooks must be installed before Start. They make blocked Submit/Fence
 	// interleavings deterministic without changing production behavior.
 	testSubmitLocked func()

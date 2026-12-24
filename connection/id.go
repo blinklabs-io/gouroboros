@@ -64,7 +64,8 @@ func NewConnectionId(local, remote net.Addr) ConnectionId {
 // share. The pointers are weak: an address leaves the table once no id
 // references it, and a later id gets a new shared address. While any id
 // holding it remains, for example in a map awaiting a late close event, a new
-// connection on the same address gets that same pointer.
+// connection on the same address gets that same pointer. tcpAddrsMu guards
+// tcpAddrs.
 var (
 	tcpAddrsMu sync.Mutex
 	tcpAddrs   = map[string]weak.Pointer[net.TCPAddr]{}

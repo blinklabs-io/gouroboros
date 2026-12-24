@@ -27,7 +27,9 @@ type Client struct {
 	config          *Config
 	callbackContext CallbackContext
 	sharePeersChan  chan []PeerAddress
-	exchangeLock    sync.Locker
+	// exchangeLock serializes GetPeers from its request to the reply.
+	exchangeLock sync.Locker
+	// requestedMutex guards requestedAmount.
 	requestedMutex  sync.Mutex
 	requestedAmount int
 }

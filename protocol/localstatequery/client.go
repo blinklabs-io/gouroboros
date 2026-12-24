@@ -64,13 +64,17 @@ type Client struct {
 	enableGetLedgerPeerSnapshot   bool
 	enableLedgerPeerKind          bool
 	version                       uint16
-	busyMutex                     sync.Mutex
-	acquired                      bool
-	implicitAcquired              bool
-	queryResultChan               chan []byte
-	acquireResultChan             chan error
-	currentEra                    int
-	onceStart                     sync.Once
+	// busyMutex is held for each whole public call, serializing exchanges, and
+	// guards acquired, implicitAcquired and currentEra. The receive goroutine
+	// writes acquired and currentEra without it, while the holder is blocked
+	// on acquireResultChan.
+	busyMutex         sync.Mutex
+	acquired          bool
+	implicitAcquired  bool
+	queryResultChan   chan []byte
+	acquireResultChan chan error
+	currentEra        int
+	onceStart         sync.Once
 }
 
 // NewClient returns a new LocalStateQuery client object
