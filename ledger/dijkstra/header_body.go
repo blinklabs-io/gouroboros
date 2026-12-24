@@ -147,88 +147,62 @@ func decodeDijkstraHeaderBody(
 			err,
 		)
 	}
-	var bodyElems []cbor.RawMessage
-	if _, err := cbor.Decode(cborData, &bodyElems); err != nil {
-		return body, nil, fmt.Errorf(
-			"decodeDijkstraHeaderBody: decode CBOR array: %w",
-			err,
-		)
+	count, headSize, indefinite := cbor.ArrayInfo(cborData)
+	if indefinite || headSize == 0 {
+		return body, nil, errors.New("unexpected Dijkstra block header body")
 	}
+	cursor, err := cbor.NewImmutableCursor(cborData[headSize:])
+	if err != nil {
+		return body, nil, fmt.Errorf("decode Dijkstra header fields: %w", err)
+	}
+	var bodyElems [dijkstraHeaderBodyFieldCount][]byte
 	switch {
-	case len(bodyElems) == dijkstraHeaderBodyFieldCount:
-		if err := validateLeiosHeaderExtension(
-			bodyElems[babbageHeaderBodyFieldCount:],
-		); err != nil {
-			return body, nil, fmt.Errorf(
-				"decodeDijkstraHeaderBody: validate leios header extension: %w",
-				err,
-			)
-		}
-	case len(bodyElems) == babbageHeaderBodyFieldCount && !requireLeios:
+	case count == dijkstraHeaderBodyFieldCount:
+	case count == babbageHeaderBodyFieldCount && !requireLeios:
 	case requireLeios:
 		return body, nil, fmt.Errorf(
 			"unexpected Dijkstra block header body: expected %d fields, got %d",
 			dijkstraHeaderBodyFieldCount,
-			len(bodyElems),
+			count,
 		)
 	default:
 		return body, nil, fmt.Errorf(
 			"unexpected Dijkstra block header body: expected %d or %d fields, got %d",
 			babbageHeaderBodyFieldCount,
 			dijkstraHeaderBodyFieldCount,
-			len(bodyElems),
+			count,
 		)
 	}
-	babbageElems := append(
-		[]cbor.RawMessage(nil),
-		bodyElems[:babbageHeaderBodyFieldCount]...,
-	)
-	// From protocol version 12 the VRF result may use an indefinite-length
-	// array, which the Babbage header body decoder refuses. Hand it the
-	// definite form; the stored body CBOR below keeps the wire bytes.
-	if len(babbageElems[headerVrfResultIndex]) > 0 &&
-		babbageElems[headerVrfResultIndex][0] == 0x9f {
-		if err := common.ValidateCBORArrayLength(
-			babbageElems[headerVrfResultIndex],
-			2,
-			"VRF result",
-		); err != nil {
-			return body, nil, fmt.Errorf(
-				"decodeDijkstraHeaderBody: common validate cbor array length: %w",
-				err,
-			)
-		}
-		var vrfResult []cbor.RawMessage
-		if _, err := cbor.Decode(
-			babbageElems[headerVrfResultIndex],
-			&vrfResult,
-		); err != nil {
-			return body, nil, fmt.Errorf(
-				"decodeDijkstraHeaderBody: decode CBOR array: %w",
-				err,
-			)
-		}
-		definite, err := cbor.Encode(vrfResult)
+	for i := 0; i < count; i++ {
+		_, bodyElems[i], err = cursor.DecodeRawView()
 		if err != nil {
 			return body, nil, fmt.Errorf(
-				"decodeDijkstraHeaderBody: encode CBOR array: %w",
+				"decode Dijkstra header field %d: %w",
+				i,
 				err,
 			)
 		}
-		babbageElems[headerVrfResultIndex] = definite
 	}
-	babbageBodyCbor, err := cbor.Encode(babbageElems)
+	if cursor.Position() != len(cborData)-int(headSize) {
+		return body, nil, errors.New("trailing data after Dijkstra header body")
+	}
+	if count == dijkstraHeaderBodyFieldCount {
+		ext := []cbor.RawMessage{
+			bodyElems[babbageHeaderBodyFieldCount],
+			bodyElems[babbageHeaderBodyFieldCount+1],
+		}
+		if err := validateLeiosHeaderExtension(ext); err != nil {
+			return body, nil, fmt.Errorf(
+				"decodeDijkstraHeaderBody: validate leios header extension: %w",
+				err,
+			)
+		}
+	}
+	var babbageElems [babbageHeaderBodyFieldCount][]byte
+	copy(babbageElems[:], bodyElems[:babbageHeaderBodyFieldCount])
+	body, err = babbage.DecodeHeaderBodyFields(babbageElems, wireBody)
 	if err != nil {
-		return body, nil, fmt.Errorf(
-			"decodeDijkstraHeaderBody: encode CBOR array: %w",
-			err,
-		)
-	}
-	if _, err := cbor.Decode(babbageBodyCbor, &body); err != nil {
-		return body, nil, fmt.Errorf(
-			"decodeDijkstraHeaderBody: decode babbage.BabbageBlockHeaderBody: %w",
-			err,
-		)
+		return body, nil, fmt.Errorf("decode Babbage header fields: %w", err)
 	}
 	// vrf_cert = [bytes .size 64, bytes .size 80]; the Babbage decoder checks
 	// only the proof.
@@ -243,11 +217,14 @@ func decodeDijkstraHeaderBody(
 	// re-encoding the Babbage decoder saw -- see
 	// ledger.extractOriginalBodyCbor.
 	body.SetCbor(wireBody)
-	if len(bodyElems) != dijkstraHeaderBodyFieldCount {
+	if count != dijkstraHeaderBodyFieldCount {
 		return body, nil, nil
 	}
 	// The extension is retained as received, like the signed body.
-	wireElems := bodyElems
+	wireElems := []cbor.RawMessage{
+		bodyElems[babbageHeaderBodyFieldCount],
+		bodyElems[babbageHeaderBodyFieldCount+1],
+	}
 	if len(cborData) > 0 && &cborData[0] != &wireBody[0] {
 		wireElems = nil
 		if _, err := cbor.Decode(wireBody, &wireElems); err != nil {
@@ -257,10 +234,13 @@ func decodeDijkstraHeaderBody(
 			)
 		}
 		if len(wireElems) != dijkstraHeaderBodyFieldCount {
-			return body, nil, errors.New("unexpected Dijkstra block header body")
+			return body, nil, errors.New(
+				"unexpected Dijkstra block header body",
+			)
 		}
+		wireElems = wireElems[babbageHeaderBodyFieldCount:]
 	}
-	return body, wireElems[babbageHeaderBodyFieldCount:], nil
+	return body, wireElems, nil
 }
 
 func (b DijkstraBlockHeaderBody) MarshalCBOR() ([]byte, error) {
