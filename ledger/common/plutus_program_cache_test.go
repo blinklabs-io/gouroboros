@@ -15,6 +15,7 @@
 package common
 
 import (
+	"bytes"
 	"errors"
 	"math/big"
 	"runtime"
@@ -28,6 +29,63 @@ import (
 	"github.com/blinklabs-io/plutigo/syn"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDecodePlutusScriptBorrowsDefinitePayload(t *testing.T) {
+	for _, wrapped := range [][]byte{
+		{0x43, 0x01, 0x02, 0x03},
+		{0x58, 0x03, 0x01, 0x02, 0x03},
+		{0x59, 0x00, 0x03, 0x01, 0x02, 0x03},
+		{0x5a, 0x00, 0x00, 0x00, 0x03, 0x01, 0x02, 0x03},
+		{0x5b, 0, 0, 0, 0, 0, 0, 0, 3, 0x01, 0x02, 0x03},
+	} {
+		var expected []byte
+		_, err := cbor.Decode(wrapped, &expected)
+		require.NoError(t, err)
+		inner, err := decodePlutusScript(wrapped, true)
+		require.NoError(t, err)
+		require.Equal(t, expected, inner)
+		require.Same(t, &wrapped[len(wrapped)-3], &inner[0])
+	}
+}
+
+func TestDecodePlutusScriptFallbackAndTrailing(t *testing.T) {
+	for _, wrapped := range [][]byte{
+		{0x5f, 0x42, 1, 2, 0x41, 3, 0xff},
+		{0x58},
+		{0x59, 0x00},
+		{0x5a, 0x00, 0x00, 0x00},
+		{0x5b, 0, 0, 0, 0, 0, 0, 0},
+		{0x43, 1},
+		{0x01},
+	} {
+		var want []byte
+		_, wantErr := cbor.Decode(wrapped, &want)
+		got, err := decodePlutusScript(wrapped, false)
+		require.Equal(t, want, got)
+		if wantErr != nil {
+			require.EqualError(t, err, "decodePlutusScript: cbor decode: "+wantErr.Error())
+		} else {
+			require.NoError(t, err)
+		}
+	}
+	wrapper := []byte{0x43, 1, 2, 3, 0xff}
+	got, err := decodePlutusScript(wrapper, false)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal([]byte{1, 2, 3}, got))
+	_, err = decodePlutusScript(wrapper, true)
+	require.EqualError(t, err, "trailing bytes after CBOR script wrapper: 1")
+}
+
+func BenchmarkDecodePlutusScript(b *testing.B) {
+	wrapped := append([]byte{0x58, 0x40}, bytes.Repeat([]byte{0x42}, 64)...)
+	b.ReportAllocs()
+	for b.Loop() {
+		inner, err := decodePlutusScript(wrapped, true)
+		if err != nil || len(inner) != 64 {
+			b.Fatalf("decode wrapper: %v", err)
+		}
+	}
+}
 
 // programCacheTestScript returns a unit-returning program at the given UPLC
 // version. salt makes the bytes unique so tests sharing defaultProgramCache
