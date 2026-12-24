@@ -47,28 +47,18 @@ func BenchmarkDijkstraLeiosTransactionDecode(b *testing.B) {
 }
 
 func BenchmarkDijkstraMusashiBlockTransactionDecode(b *testing.B) {
-	hexData, err := os.ReadFile(
-		"testdata/musashi_eb_e88834bf_tx914.hex",
-	)
-	require.NoError(b, err)
-	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
-	require.NoError(b, err)
+	txCbor := loadMusashiBlockTransactionCbor(b)
 	b.SetBytes(int64(len(txCbor)))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		_, err := newDijkstraBlockTransactionFromCbor(txCbor)
+		_, err := NewDijkstraBlockTransactionFromCbor(txCbor)
 		require.NoError(b, err)
 	}
 }
 
 func BenchmarkDijkstraMusashiBlockBodyDecode(b *testing.B) {
-	hexData, err := os.ReadFile(
-		"testdata/musashi_eb_e88834bf_tx914.hex",
-	)
-	require.NoError(b, err)
-	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
-	require.NoError(b, err)
+	txCbor := loadMusashiBlockTransactionCbor(b)
 	blockBody := make([]byte, 0, len(txCbor)+4)
 	blockBody = append(blockBody, 0x83, 0x81)
 	blockBody = append(blockBody, txCbor...)
@@ -80,6 +70,35 @@ func BenchmarkDijkstraMusashiBlockBodyDecode(b *testing.B) {
 		var body DijkstraBlockBody
 		require.NoError(b, body.UnmarshalCBOR(blockBody))
 	}
+}
+
+func loadMusashiBlockTransactionCbor(t testing.TB) []byte {
+	t.Helper()
+	hexData, err := os.ReadFile(
+		"testdata/musashi_eb_e88834bf_tx914.hex",
+	)
+	require.NoError(t, err)
+	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(t, err)
+	return txCbor
+}
+
+func TestDijkstraMusashiBlockTransactionDecodeMatchesBlockBody(t *testing.T) {
+	txCbor := loadMusashiBlockTransactionCbor(t)
+	direct, err := NewDijkstraBlockTransactionFromCbor(txCbor)
+	require.NoError(t, err)
+	bodyCbor := make([]byte, 0, len(txCbor)+4)
+	bodyCbor = append(bodyCbor, 0x83, 0x81)
+	bodyCbor = append(bodyCbor, txCbor...)
+	bodyCbor = append(bodyCbor, 0xf6, 0xf6)
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(bodyCbor))
+	require.Len(t, body.Transactions, 1)
+	require.Equal(t, body.Transactions[0].Cbor(), direct.Cbor())
+	require.Equal(t, body.Transactions[0].Body.Cbor(), direct.Body.Cbor())
+	require.Equal(t, body.Transactions[0].WitnessSet.Cbor(), direct.WitnessSet.Cbor())
+	require.Equal(t, body.Transactions[0].Id(), direct.Id())
+	require.Equal(t, body.Transactions[0].TxIsValid, direct.TxIsValid)
 }
 
 // The decoders scan their input for indefinite-length containers before
