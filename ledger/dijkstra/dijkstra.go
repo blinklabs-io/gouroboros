@@ -28,6 +28,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/babbage"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/gouroboros/ledger/peras"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
@@ -314,6 +315,17 @@ type DijkstraBlockBody struct {
 	// Dijkstra CDDL defines as an opaque byte string (peras_certificate =
 	// bytes; peras_certificate / nil). It is nil when the field is CBOR null.
 	PerasCertificate []byte
+}
+
+// DecodePerasCertificate decodes the peras_certificate field as a Peras V1
+// certificate. It returns nil without error when the field is null. The
+// field itself stays opaque bytes so that the block body round-trips
+// unchanged whatever it holds.
+func (b DijkstraBlockBody) DecodePerasCertificate() (*peras.Certificate, error) {
+	if b.PerasCertificate == nil {
+		return nil, nil
+	}
+	return peras.DecodeCertificate(b.PerasCertificate)
 }
 
 // maxDijkstraBlockTransactions is the CDDL bound on block_body transactions
