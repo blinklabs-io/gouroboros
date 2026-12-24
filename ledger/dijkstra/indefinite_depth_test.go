@@ -16,9 +16,8 @@ package dijkstra
 
 import (
 	"bytes"
-	"math"
+	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -40,40 +39,55 @@ func nestedWideIndefinite(depth, leafSize int) []byte {
 	return out
 }
 
-// The rewrite writes into a buffer sized for the input, and a 24-element
-// container's definite head takes as many bytes as its indefinite head and
-// break, so the cost of shifting descendants shows up as time, not as
-// allocation.
+// nestedWideDefinite is nestedWideIndefinite in definite-length form.
+func nestedWideDefinite(depth, leafSize int) []byte {
+	var out []byte
+	for range depth {
+		out = append(out, 0x98, 24)
+		out = append(out, bytes.Repeat([]byte{0x00}, 23)...)
+	}
+	out = append(out, 0x5a, byte(leafSize>>24), byte(leafSize>>16), byte(leafSize>>8), byte(leafSize))
+	out = append(out, bytes.Repeat([]byte{0xab}, leafSize)...)
+	return out
+}
+
+// Each container's definite head needs two bytes where the rewrite writes a
+// one-byte placeholder. Shifting the written descendants to make room would
+// move the leaf once per level, so the walk must leave everything it has
+// written in place and defer the longer heads to a single final pass. The
+// bytes the walk has written are therefore exactly the input less the one
+// byte each container saves, whatever the depth.
 func TestDijkstraHeaderNormalizationIsLinearInDepth(t *testing.T) {
 	t.Parallel()
-	const (
-		leafSize     = 1 << 20
-		shallowDepth = 4
-		deepDepth    = 256
-	)
-	measure := func(depth int) time.Duration {
-		data := nestedWideIndefinite(depth, leafSize)
-		best := time.Duration(math.MaxInt64)
-		for range 7 {
-			var h DijkstraBlockHeader
-			start := time.Now()
-			// The shape is invalid; the work done before rejecting it is
-			// what is measured.
-			err := h.UnmarshalCBOR(data)
-			best = min(best, time.Since(start))
-			require.Error(t, err)
-		}
-		return best
+	const leafSize = 1 << 10
+	for _, depth := range []int{4, 256} {
+		t.Run(fmt.Sprintf("depth %d", depth), func(t *testing.T) {
+			t.Parallel()
+			raw := nestedWideIndefinite(depth, leafSize)
+			walker := &definiteWalker{}
+			out := make([]byte, 0, len(raw))
+			end, err := walker.walk(raw, 0, &out, 0)
+			require.NoError(t, err)
+			require.Equal(t, len(raw), end)
+			require.Len(
+				t,
+				walker.heads,
+				depth,
+				"every container's head is applied once, after the walk",
+			)
+			require.Len(
+				t,
+				out,
+				len(raw)-depth,
+				"the walk wrote %d bytes for %d input bytes; extra bytes mean "+
+					"descendants were shifted to widen a head",
+				len(out), len(raw),
+			)
+			require.Equal(
+				t,
+				nestedWideDefinite(depth, leafSize),
+				walker.applyHeads(out),
+			)
+		})
 	}
-	shallow, deep := measure(shallowDepth), measure(deepDepth)
-	// The leaf dominates a linear rewrite, so both depths cost about the
-	// same; shifting the leaf once per level makes the deep input cost
-	// roughly deepDepth/shallowDepth times as much.
-	require.Less(
-		t,
-		deep,
-		shallow*4,
-		"normalizing took %s at depth %d and %s at depth %d",
-		shallow, shallowDepth, deep, deepDepth,
-	)
 }
