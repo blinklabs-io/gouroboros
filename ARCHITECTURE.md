@@ -61,6 +61,7 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/` | Ledger types and validation by era |
 | `ledger/common/` | Shared types, interfaces, utilities |
 | `ledger/{era}/` | Era-specific implementations |
+| `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
@@ -166,6 +167,10 @@ Leios is not a ledger era. It is a higher-throughput overlay protocol
 introduced with Dijkstra; its shared ledger types live in
 `ledger/common/leios*.go`, and its mini-protocols live under
 `protocol/leios{fetch,notify,votes}/`.
+
+Peras is not a ledger era either. The certificate carried in the Dijkstra
+block body's `peras_certificate` field is decoded and verified by
+`ledger/peras/`, reached through `DijkstraBlockBody.DecodePerasCertificate`.
 
 ### Validation Pattern
 

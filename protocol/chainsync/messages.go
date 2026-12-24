@@ -20,6 +20,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
+	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // Message types
@@ -164,6 +165,23 @@ func NewMsgRollForwardNtC(
 }
 
 func (m *MsgRollForwardNtC) UnmarshalCBOR(data []byte) error {
+	// Check the wrapped block tag holds a byte string before the generic
+	// decode below materializes any other content.
+	wrapped, err := cborwalk.ArrayElement(data, 1)
+	if err != nil {
+		return fmt.Errorf(
+			"%s: decode error: wrapped block: %w",
+			ProtocolName,
+			err,
+		)
+	}
+	if err := cborwalk.RequireTaggedByteString(wrapped); err != nil {
+		return fmt.Errorf(
+			"%s: decode error: wrapped block tag content must be []byte: %w",
+			ProtocolName,
+			err,
+		)
+	}
 	// Decode message
 	type tMsgRollForwardNtC MsgRollForwardNtC
 	var tmp tMsgRollForwardNtC
