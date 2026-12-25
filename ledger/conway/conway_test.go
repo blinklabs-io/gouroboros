@@ -874,36 +874,70 @@ func TestConwayTransactionBodyRejectsDuplicateTaggedSetFields(t *testing.T) {
 	}
 }
 
-func TestConwayTransactionBodyRejectsDuplicatePoolOwners(t *testing.T) {
-	var owner common.AddrKeyHash
-	owner[0] = 1
+// poolRegistrationCertificates returns one pool registration listing the
+// given owners.
+func poolRegistrationCertificates(
+	t *testing.T,
+	owners ...common.AddrKeyHash,
+) []common.CertificateWrapper {
+	t.Helper()
 	certificate := &common.PoolRegistrationCertificate{
-		CertType: uint(common.CertificateTypePoolRegistration),
-		Margin:   cbor.Rat{Rat: big.NewRat(0, 1)},
-		PoolOwners: []common.AddrKeyHash{
-			owner,
-			owner,
-		},
+		CertType:   uint(common.CertificateTypePoolRegistration),
+		Margin:     cbor.Rat{Rat: big.NewRat(0, 1)},
+		PoolOwners: owners,
 	}
 	require.NoError(t, certificate.SetRewardAccountCredential(
 		common.Credential{CredType: common.CredentialTypeAddrKeyHash},
 		common.AddressNetworkTestnet,
 	))
-	body := ConwayTransactionBody{
-		TxInputs:  NewConwayTransactionInputSet(nil),
-		TxOutputs: []babbage.BabbageTransactionOutput{},
-		TxFee:     0,
-		TxCertificates: []common.CertificateWrapper{{
-			Type:        uint(common.CertificateTypePoolRegistration),
-			Certificate: certificate,
-		}},
+	return []common.CertificateWrapper{{
+		Type:        uint(common.CertificateTypePoolRegistration),
+		Certificate: certificate,
+	}}
+}
+
+func TestConwayTransactionBodyRejectsDuplicatePoolOwners(t *testing.T) {
+	t.Parallel()
+	var first, second common.AddrKeyHash
+	first[0] = 1
+	second[0] = 2
+	newBody := func(owners ...common.AddrKeyHash) ConwayTransactionBody {
+		return ConwayTransactionBody{
+			TxInputs:       NewConwayTransactionInputSet(nil),
+			TxOutputs:      []babbage.BabbageTransactionOutput{},
+			TxCertificates: poolRegistrationCertificates(t, owners...),
+		}
 	}
-	encoded, err := cbor.Encode(body)
+	// The encoder refuses a repeated owner, so build the wire bytes from a
+	// body with distinct owners and overwrite the second owner.
+	encoded, err := cbor.Encode(newBody(first, second))
 	require.NoError(t, err)
+	require.Equal(t, 1, bytes.Count(encoded, second[:]))
+	encoded = bytes.Replace(encoded, second[:], first[:], 1)
 
 	var decoded ConwayTransactionBody
-	err = decoded.UnmarshalCBOR(encoded)
-	assert.ErrorContains(t, err, "duplicate owner")
+	decodeErr := decoded.UnmarshalCBOR(encoded)
+	require.ErrorContains(t, decodeErr, "duplicate owner")
+
+	dupBody := newBody(first, first)
+	_, encodeErr := dupBody.MarshalCBOR()
+	require.ErrorContains(t, encodeErr, "contains duplicate owner "+first.String())
+	require.ErrorContains(
+		t,
+		decodeErr,
+		"pool registration certificate 0 contains duplicate owner "+first.String(),
+	)
+	require.ErrorContains(
+		t,
+		encodeErr,
+		"pool registration certificate 0 contains duplicate owner "+first.String(),
+	)
+
+	valid := newBody(first, second)
+	validCbor, err := valid.MarshalCBOR()
+	require.NoError(t, err)
+	var roundTrip ConwayTransactionBody
+	require.NoError(t, roundTrip.UnmarshalCBOR(validCbor))
 }
 
 func TestConwayTransactionBodyEncodesOrderedSetsWithTag258(t *testing.T) {
@@ -1458,4 +1492,71 @@ func TestConwayRedeemersDuplicateKeyLenient(t *testing.T) {
 		r.Redeemers[key].ExUnits,
 		"duplicate key should resolve last-wins",
 	)
+}
+
+func TestConwayTransactionBodyMarshalRejectsDuplicateWithdrawalAccounts(t *testing.T) {
+	t.Parallel()
+	newAccount := func(last byte) *common.Address {
+		raw := make([]byte, 29)
+		raw[0] = 0xe0
+		raw[28] = last
+		addr, err := common.NewAddressFromBytes(raw)
+		require.NoError(t, err)
+		return &addr
+	}
+	newBody := func(first, second byte) ConwayTransactionBody {
+		return ConwayTransactionBody{
+			TxInputs:  NewConwayTransactionInputSet(nil),
+			TxOutputs: []babbage.BabbageTransactionOutput{},
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(first):  1,
+				newAccount(second): 2,
+			},
+		}
+	}
+	valid := newBody(1, 2)
+	encoded, err := valid.MarshalCBOR()
+	require.NoError(t, err)
+	var decoded ConwayTransactionBody
+	require.NoError(t, decoded.UnmarshalCBOR(encoded))
+
+	dup := newBody(1, 1)
+	_, err = dup.MarshalCBOR()
+	require.ErrorContains(t, err, "duplicate withdrawal reward account")
+}
+
+func TestConwayTransactionBodyMarshalValueFormAndTypedNilCertificates(t *testing.T) {
+	t.Parallel()
+	valueCert := func(last byte) common.CertificateWrapper {
+		return common.CertificateWrapper{
+			Type: uint(common.CertificateTypeRegistration),
+			Certificate: common.RegistrationCertificate{
+				CertType: uint(common.CertificateTypeRegistration),
+				StakeCredential: common.Credential{
+					CredType: common.CredentialTypeAddrKeyHash,
+					Credential: common.NewBlake2b224(
+						append(make([]byte, 27), last),
+					),
+				},
+				Amount: 2_000_000,
+			},
+		}
+	}
+	newBody := func(certs ...common.CertificateWrapper) ConwayTransactionBody {
+		return ConwayTransactionBody{
+			TxInputs:       NewConwayTransactionInputSet(nil),
+			TxOutputs:      []babbage.BabbageTransactionOutput{},
+			TxCertificates: certs,
+		}
+	}
+	valid := newBody(valueCert(1), valueCert(2))
+	_, err := valid.MarshalCBOR()
+	require.NoError(t, err)
+
+	bad := newBody(valueCert(1), common.CertificateWrapper{
+		Type:        uint(common.CertificateTypeRegistration),
+		Certificate: (*common.RegistrationCertificate)(nil),
+	})
+	_, err = bad.MarshalCBOR()
+	require.Error(t, err)
 }
