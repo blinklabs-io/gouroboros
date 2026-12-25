@@ -1757,6 +1757,12 @@ func (b DijkstraTransactionBody) MarshalCBOR() ([]byte, error) {
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
 	}
+	if err := common.ValidateWithdrawalAddresses(b.TxWithdrawals); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
+	}
 	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
 		return nil, fmt.Errorf(
 			"DijkstraTransactionBody.MarshalCBOR: common validate certificate set: %w",
@@ -2247,6 +2253,12 @@ func (b DijkstraSubTransactionBody) MarshalCBOR() ([]byte, error) {
 	// returned as is.
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
+	}
+	if err := common.ValidateWithdrawalAddresses(b.TxWithdrawals); err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
 	}
 	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
 		return nil, fmt.Errorf(

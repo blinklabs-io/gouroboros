@@ -278,3 +278,106 @@ func TestDijkstraTransactionBodyMarshalRejectsDuplicateSubTransactionBodyIDs(
 		require.NoError(t, decoded.UnmarshalCBOR(encoded))
 	})
 }
+
+func TestDijkstraBodiesMarshalRejectDuplicateWithdrawalAccounts(t *testing.T) {
+	t.Parallel()
+	newAccount := func(t *testing.T, last byte) *common.Address {
+		t.Helper()
+		raw := make([]byte, 29)
+		raw[0] = 0xe0
+		raw[28] = last
+		addr, err := common.NewAddressFromBytes(raw)
+		require.NoError(t, err)
+		return &addr
+	}
+	t.Run("transaction body", func(t *testing.T) {
+		t.Parallel()
+		valid := DijkstraTransactionBody{
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(t, 1): 1,
+				newAccount(t, 2): 2,
+			},
+		}
+		encoded, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var decoded DijkstraTransactionBody
+		require.NoError(t, decoded.UnmarshalCBOR(encoded))
+
+		dup := DijkstraTransactionBody{
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(t, 1): 1,
+				newAccount(t, 1): 2,
+			},
+		}
+		_, err = dup.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate withdrawal reward account")
+	})
+	t.Run("sub transaction body", func(t *testing.T) {
+		t.Parallel()
+		valid := DijkstraSubTransactionBody{
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(t, 1): 1,
+				newAccount(t, 2): 2,
+			},
+		}
+		encoded, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var decoded DijkstraSubTransactionBody
+		require.NoError(t, decoded.UnmarshalCBOR(encoded))
+
+		dup := DijkstraSubTransactionBody{
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(t, 1): 1,
+				newAccount(t, 1): 2,
+			},
+		}
+		_, err = dup.MarshalCBOR()
+		require.ErrorContains(t, err, "duplicate withdrawal reward account")
+	})
+}
+
+func TestDijkstraBodiesMarshalValueFormAndTypedNilCertificates(t *testing.T) {
+	t.Parallel()
+	valueCert := func(last byte) common.CertificateWrapper {
+		return common.CertificateWrapper{
+			Type: uint(common.CertificateTypeRegistration),
+			Certificate: common.RegistrationCertificate{
+				CertType: uint(common.CertificateTypeRegistration),
+				StakeCredential: common.Credential{
+					CredType: common.CredentialTypeAddrKeyHash,
+					Credential: common.NewBlake2b224(
+						append(make([]byte, 27), last),
+					),
+				},
+				Amount: 2_000_000,
+			},
+		}
+	}
+	typedNil := common.CertificateWrapper{
+		Type:        uint(common.CertificateTypeRegistration),
+		Certificate: (*common.RegistrationCertificate)(nil),
+	}
+	certs := []common.CertificateWrapper{valueCert(1), valueCert(2)}
+	t.Run("transaction body", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraTransactionBody{TxCertificates: certs}
+		_, err := b.MarshalCBOR()
+		require.NoError(t, err)
+		bad := DijkstraTransactionBody{
+			TxCertificates: []common.CertificateWrapper{valueCert(1), typedNil},
+		}
+		_, err = bad.MarshalCBOR()
+		require.Error(t, err)
+	})
+	t.Run("sub transaction body", func(t *testing.T) {
+		t.Parallel()
+		b := DijkstraSubTransactionBody{TxCertificates: certs}
+		_, err := b.MarshalCBOR()
+		require.NoError(t, err)
+		bad := DijkstraSubTransactionBody{
+			TxCertificates: []common.CertificateWrapper{valueCert(1), typedNil},
+		}
+		_, err = bad.MarshalCBOR()
+		require.Error(t, err)
+	})
+}

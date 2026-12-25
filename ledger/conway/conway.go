@@ -1023,6 +1023,12 @@ func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
 	}
+	if err := common.ValidateWithdrawalAddresses(b.TxWithdrawals); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
+	}
 	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
 		return nil, fmt.Errorf(
 			"ConwayTransactionBody.MarshalCBOR: common validate certificate set: %w",

@@ -1493,3 +1493,70 @@ func TestConwayRedeemersDuplicateKeyLenient(t *testing.T) {
 		"duplicate key should resolve last-wins",
 	)
 }
+
+func TestConwayTransactionBodyMarshalRejectsDuplicateWithdrawalAccounts(t *testing.T) {
+	t.Parallel()
+	newAccount := func(last byte) *common.Address {
+		raw := make([]byte, 29)
+		raw[0] = 0xe0
+		raw[28] = last
+		addr, err := common.NewAddressFromBytes(raw)
+		require.NoError(t, err)
+		return &addr
+	}
+	newBody := func(first, second byte) ConwayTransactionBody {
+		return ConwayTransactionBody{
+			TxInputs:  NewConwayTransactionInputSet(nil),
+			TxOutputs: []babbage.BabbageTransactionOutput{},
+			TxWithdrawals: map[*common.Address]uint64{
+				newAccount(first):  1,
+				newAccount(second): 2,
+			},
+		}
+	}
+	valid := newBody(1, 2)
+	encoded, err := valid.MarshalCBOR()
+	require.NoError(t, err)
+	var decoded ConwayTransactionBody
+	require.NoError(t, decoded.UnmarshalCBOR(encoded))
+
+	dup := newBody(1, 1)
+	_, err = dup.MarshalCBOR()
+	require.ErrorContains(t, err, "duplicate withdrawal reward account")
+}
+
+func TestConwayTransactionBodyMarshalValueFormAndTypedNilCertificates(t *testing.T) {
+	t.Parallel()
+	valueCert := func(last byte) common.CertificateWrapper {
+		return common.CertificateWrapper{
+			Type: uint(common.CertificateTypeRegistration),
+			Certificate: common.RegistrationCertificate{
+				CertType: uint(common.CertificateTypeRegistration),
+				StakeCredential: common.Credential{
+					CredType: common.CredentialTypeAddrKeyHash,
+					Credential: common.NewBlake2b224(
+						append(make([]byte, 27), last),
+					),
+				},
+				Amount: 2_000_000,
+			},
+		}
+	}
+	newBody := func(certs ...common.CertificateWrapper) ConwayTransactionBody {
+		return ConwayTransactionBody{
+			TxInputs:       NewConwayTransactionInputSet(nil),
+			TxOutputs:      []babbage.BabbageTransactionOutput{},
+			TxCertificates: certs,
+		}
+	}
+	valid := newBody(valueCert(1), valueCert(2))
+	_, err := valid.MarshalCBOR()
+	require.NoError(t, err)
+
+	bad := newBody(valueCert(1), common.CertificateWrapper{
+		Type:        uint(common.CertificateTypeRegistration),
+		Certificate: (*common.RegistrationCertificate)(nil),
+	})
+	_, err = bad.MarshalCBOR()
+	require.Error(t, err)
+}
