@@ -168,6 +168,11 @@ func plutusItem(item any) any {
 		return plutusInteger(&value)
 	case IndefLengthMap:
 		return plutusMap(value)
+	case nil, bool, string, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, float32, float64:
+		// A scalar is encoded as given; only slices, arrays and maps of
+		// unknown type need the reflection below.
+		return item
 	}
 	if data, ok := plutusByteKind(item); ok {
 		return plutusBytes(data)
