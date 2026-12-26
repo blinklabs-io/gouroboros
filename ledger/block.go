@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -103,7 +102,7 @@ func NewBlockFromCbor(
 	}
 	if !cfg.SkipHeaderValidation {
 		header := block.Header()
-		if header == nil || reflect.ValueOf(header).IsNil() {
+		if isNilBlockHeader(header) {
 			return nil, errors.New("block header is nil")
 		}
 	}

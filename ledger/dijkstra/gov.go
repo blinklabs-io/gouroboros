@@ -19,10 +19,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/ledger/conway"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
@@ -116,11 +116,28 @@ type DijkstraGovAction struct {
 // isNilGovAction reports whether action is nil, including an interface that
 // contains a typed-nil pointer.
 func isNilGovAction(action common.GovAction) bool {
-	if action == nil {
+	switch a := action.(type) {
+	case nil:
 		return true
+	case *common.HardForkInitiationGovAction:
+		return a == nil
+	case *common.TreasuryWithdrawalGovAction:
+		return a == nil
+	case *common.NoConfidenceGovAction:
+		return a == nil
+	case *common.UpdateCommitteeGovAction:
+		return a == nil
+	case *common.NewConstitutionGovAction:
+		return a == nil
+	case *common.InfoGovAction:
+		return a == nil
+	case *DijkstraParameterChangeGovAction:
+		return a == nil
+	case *conway.ConwayParameterChangeGovAction:
+		return a == nil
+	default:
+		return false
 	}
-	rv := reflect.ValueOf(action)
-	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
 // ToPlutusData converts the action to PlutusData. It returns an error if the

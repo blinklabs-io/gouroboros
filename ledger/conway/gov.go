@@ -426,13 +426,32 @@ func conwayGovActionType(action common.GovAction) (uint, error) {
 }
 
 // isNilGovAction reports whether action is nil, including an interface that
-// contains a typed-nil pointer.
+// contains a typed-nil pointer. Reflection is used only for action types this
+// package does not know.
 func isNilGovAction(action common.GovAction) bool {
-	if action == nil {
+	switch a := action.(type) {
+	case nil:
 		return true
+	case *common.HardForkInitiationGovAction:
+		return a == nil
+	case *common.TreasuryWithdrawalGovAction:
+		return a == nil
+	case *common.NoConfidenceGovAction:
+		return a == nil
+	case *common.UpdateCommitteeGovAction:
+		return a == nil
+	case *common.NewConstitutionGovAction:
+		return a == nil
+	case *common.InfoGovAction:
+		return a == nil
+	case *ConwayParameterChangeGovAction:
+		return a == nil
+	default:
+		// Action types defined outside this package (for example the
+		// Dijkstra parameter change) cannot be enumerated here.
+		rv := reflect.ValueOf(action)
+		return rv.Kind() == reflect.Pointer && rv.IsNil()
 	}
-	rv := reflect.ValueOf(action)
-	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
 // NewConwayProposalProcedure builds a Conway proposal procedure from a deposit,
