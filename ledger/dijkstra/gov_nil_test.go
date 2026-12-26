@@ -63,3 +63,22 @@ func TestDijkstraLedgerStateIsNilForms(t *testing.T) {
 	require.True(t, dijkstraLedgerStateIsNil((*mockledger.MockLedgerState)(nil)))
 	require.False(t, dijkstraLedgerStateIsNil(&mockledger.MockLedgerState{}))
 }
+
+// foreignParameterChange stands in for a parameter change action defined
+// outside this package that embeds the Dijkstra one.
+type foreignParameterChange struct {
+	*DijkstraParameterChangeGovAction
+}
+
+// TestIsNilGovActionForeignTypes pins that a typed-nil pointer of an action
+// type this package does not list is nil, and a live one is not.
+func TestIsNilGovActionForeignTypes(t *testing.T) {
+	t.Parallel()
+	typedNil := common.GovAction((*foreignParameterChange)(nil))
+	require.True(t, typedNil != nil)
+	require.True(t, isNilGovAction(typedNil))
+	live := common.GovAction(&foreignParameterChange{
+		DijkstraParameterChangeGovAction: &DijkstraParameterChangeGovAction{},
+	})
+	require.False(t, isNilGovAction(live))
+}
