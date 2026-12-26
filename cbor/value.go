@@ -828,9 +828,19 @@ func (v *Value) processArray(
 }
 
 func isReflexiveMapKey(key any) bool {
-	if key == nil {
+	switch k := key.(type) {
+	case nil, bool, string, int64, uint64, int, uint, *big.Int:
 		return true
+	case float64:
+		// NaN is the one value that does not equal itself.
+		return k == k //nolint:staticcheck // NaN self-comparison is the check
+	case float32:
+		return k == k //nolint:staticcheck // NaN self-comparison is the check
+	case []any, map[any]any:
+		return false
 	}
+	// Any other type is only known at run time, so ask reflect whether
+	// comparing it can panic.
 	return reflect.ValueOf(key).Comparable() && key == key
 }
 
