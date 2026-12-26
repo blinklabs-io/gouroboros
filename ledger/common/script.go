@@ -1140,39 +1140,19 @@ func (n NativeScript) Item() any {
 func (n *NativeScript) UnmarshalCBOR(data []byte) error {
 	n.SetCbor(data)
 	raw := n.Cbor()
-	decoded, _, err := parseNativeScriptReference(raw, 0)
+	decoded, _, err := parseNativeScript(raw, 0)
 	if err != nil {
 		return fmt.Errorf(
 			"NativeScript.UnmarshalCBOR: parse native script reference: %w",
 			err,
 		)
 	}
-	*n = decoded.nativeScript()
+	*n = decoded
 	n.SetCborReference(raw)
 	return nil
 }
 
-// nativeScriptReference keeps every nested script's CBOR as a slice of the
-// root NativeScript's owned buffer.
-type nativeScriptReference struct {
-	cbor.DecodeStoreCbor
-	item any
-}
-
-type nativeScriptListReference struct {
-	cbor.StructAsArray
-	Type    uint
-	Scripts []nativeScriptReference
-}
-
-type nativeScriptNofKReference struct {
-	cbor.StructAsArray
-	Type    uint
-	N       int64
-	Scripts []nativeScriptReference
-}
-
-// parseNativeScriptReference decodes the native script at the start of data
+// parseNativeScript decodes the native script at the start of data
 // and returns it with the number of bytes it occupies. Container scripts are
 // walked in place rather than handed whole to the CBOR decoder, which would
 // re-validate every nested script at each level and make decode time
@@ -1181,11 +1161,11 @@ type nativeScriptNofKReference struct {
 //
 // Every script level occupies two CBOR nesting levels (its own array and its
 // child list), so the depth bound matches the decoder's cbor.MaxNestedLevels.
-func parseNativeScriptReference(
+func parseNativeScript(
 	data []byte,
 	depth int,
-) (nativeScriptReference, int, error) {
-	var ret nativeScriptReference
+) (NativeScript, int, error) {
+	var ret NativeScript
 	if 2*depth+2 > cbor.MaxNestedLevels {
 		return ret, 0, errors.New("native script nesting is too deep")
 	}
@@ -1268,14 +1248,17 @@ func parseNativeScriptReference(
 		pos++
 	}
 	ret.SetCborReference(data[:pos:pos])
-	if id == 3 {
-		ret.item = &nativeScriptNofKReference{
+	switch id {
+	case 3:
+		ret.item = &NativeScriptNofK{
 			Type:    id,
 			N:       threshold,
 			Scripts: children,
 		}
-	} else {
-		ret.item = &nativeScriptListReference{Type: id, Scripts: children}
+	case 1:
+		ret.item = &NativeScriptAll{Type: id, Scripts: children}
+	default:
+		ret.item = &NativeScriptAny{Type: id, Scripts: children}
 	}
 	return ret, pos, nil
 }
@@ -1286,7 +1269,7 @@ func parseNativeScriptReference(
 func parseNativeScriptChildren(
 	data []byte,
 	depth int,
-) ([]nativeScriptReference, int, error) {
+) ([]NativeScript, int, error) {
 	if len(data) == 0 {
 		return nil, 0, errors.New("native script child list is missing")
 	}
@@ -1295,11 +1278,12 @@ func parseNativeScriptChildren(
 		return nil, 0, errors.New("native script children must be an array")
 	}
 	pos := int(headerLength)
-	// No preallocation from the declared length: each nesting level would
-	// reserve capacity for the rest of the buffer before its first child is
-	// read, so a chain of lists with oversized lengths costs memory
-	// quadratic in depth. append grows only with children actually parsed.
-	var children []nativeScriptReference
+	var children []NativeScript
+	// Bound reservations so oversized declared lengths at every nesting level
+	// cannot make a short, deeply nested script retain quadratic storage.
+	if !indefinite && length > 1 && length <= 8 {
+		children = make([]NativeScript, 0, length)
+	}
 	for i := 0; indefinite || i < length; i++ {
 		if pos >= len(data) {
 			return nil, 0, errors.New("native script child list is truncated")
@@ -1307,7 +1291,7 @@ func parseNativeScriptChildren(
 		if indefinite && data[pos] == 0xff {
 			return children, pos + 1, nil
 		}
-		child, consumed, err := parseNativeScriptReference(
+		child, consumed, err := parseNativeScript(
 			data[pos:],
 			depth+1,
 		)
@@ -1318,34 +1302,6 @@ func parseNativeScriptChildren(
 		pos += consumed
 	}
 	return children, pos, nil
-}
-
-func (n nativeScriptReference) nativeScript() NativeScript {
-	ret := NativeScript{item: n.item}
-	ret.SetCborReference(n.Cbor())
-	switch item := n.item.(type) {
-	case *nativeScriptListReference:
-		scripts := make([]NativeScript, len(item.Scripts))
-		for i := range item.Scripts {
-			scripts[i] = item.Scripts[i].nativeScript()
-		}
-		if item.Type == 1 {
-			ret.item = &NativeScriptAll{Type: item.Type, Scripts: scripts}
-		} else {
-			ret.item = &NativeScriptAny{Type: item.Type, Scripts: scripts}
-		}
-	case *nativeScriptNofKReference:
-		scripts := make([]NativeScript, len(item.Scripts))
-		for i := range item.Scripts {
-			scripts[i] = item.Scripts[i].nativeScript()
-		}
-		ret.item = &NativeScriptNofK{
-			Type:    item.Type,
-			N:       item.N,
-			Scripts: scripts,
-		}
-	}
-	return ret
 }
 
 // ValidatePreAllegraNativeScripts rejects native-script forms that are not
