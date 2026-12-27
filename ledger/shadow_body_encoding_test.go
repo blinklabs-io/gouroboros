@@ -75,6 +75,10 @@ func genericBody(t *testing.T, body common.TransactionBody) []byte {
 	// Conway then writes its certificates and proposals as tagged sets.
 	fields, _, err := cbor.DecodeRawMap[uint](ret)
 	require.NoError(t, err)
+	require.NotNil(t, fields)
+	if fields == nil {
+		return ret
+	}
 	if len(conwayBody.TxCertificates) > 0 {
 		set := cbor.NewSetType(conwayBody.TxCertificates, true)
 		fields[4], err = cbor.Encode(&set)
