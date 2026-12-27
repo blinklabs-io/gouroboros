@@ -117,6 +117,14 @@ func (e *egress) acquire(
 			return true, errors.New("shutting down")
 		default:
 		}
+		// The grant and the stop can both be ready, and select picks
+		// either; a segment stopped before it wrote does not write.
+		select {
+		case <-stopped:
+			e.release()
+			return true, errSenderStopped
+		default:
+		}
 		return true, nil
 	case <-done:
 		e.abandon(granted)

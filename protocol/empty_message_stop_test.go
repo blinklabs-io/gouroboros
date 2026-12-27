@@ -72,6 +72,14 @@ func TestEmptyInitialStateMessageStopsProtocol(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("protocol kept running without a read loop")
 			}
+			// DoneChan can close before stop unregisters the role; Stop
+			// joins that work.
+			stopCtx, cancel := context.WithTimeout(
+				context.Background(),
+				5*time.Second,
+			)
+			defer cancel()
+			require.NoError(t, p.Stop(stopCtx))
 			require.Zero(
 				t,
 				m.IngressLimit(protocolId, muxer.ProtocolRoleResponder),
