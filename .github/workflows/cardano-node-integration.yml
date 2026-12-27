@@ -35,7 +35,7 @@ jobs:
       - name: go vet
         run: go vet -tags=cardano_node_integration ./internal/test/cardano-node-integration
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0 https://github.com/golangci/golangci-lint-action/releases/tag/v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0 https://github.com/golangci/golangci-lint-action/releases/tag/v10.0.0
         with:
           version: latest
           args: --build-tags=cardano_node_integration --tests ./internal/test/cardano-node-integration/...
