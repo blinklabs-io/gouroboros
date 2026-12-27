@@ -1385,7 +1385,13 @@ func (m *Muxer) RegisterProtocol(
 				default:
 				}
 				sender.mu.Unlock()
-				err := m.send(msg, sender.done)
+				// A continuation is written even if the role stops: its
+				// earlier fragments may already be with the peer.
+				stopped := sender.done
+				if msg.continuation {
+					stopped = nil
+				}
+				err := m.send(msg, stopped)
 				if errors.Is(err, errSenderStopped) {
 					msg.reportDelivery(errors.New("protocol unregistered"))
 					return

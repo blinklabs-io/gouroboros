@@ -44,6 +44,16 @@ type Segment struct {
 	deliveryChan chan<- error
 	writtenFunc  func()
 	writeSpans   *writeSpan
+	continuation bool
+}
+
+// SetContinuation marks the segment as a later fragment of a message whose
+// earlier fragments were handed to the muxer first. Once its sender has
+// written the earlier fragments, the muxer writes a continuation even if the
+// protocol role is stopped meanwhile, so the peer never sees a truncated
+// message.
+func (s *Segment) SetContinuation() {
+	s.continuation = true
 }
 
 // AddWriteSpan attaches a message fragment to its transport trace. offset is

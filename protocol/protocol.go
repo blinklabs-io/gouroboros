@@ -1806,6 +1806,9 @@ waitSendReadyChan:
 				)
 				return
 			}
+			if segmentOffset > 0 {
+				segment.SetContinuation()
+			}
 			segmentEnd := segmentOffset + segmentPayloadLength
 			for _, observation := range observed {
 				if observation.start < segmentEnd && observation.end > segmentOffset {
