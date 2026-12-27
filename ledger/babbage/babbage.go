@@ -1172,6 +1172,9 @@ func decodeBabbageTransactionOutput(
 				"babbage transaction output map is missing the value (key 1)",
 			)
 		}
+		if err := common.CheckOutputAddress(tmp.OutputAddress); err != nil {
+			return fmt.Errorf("decodeBabbageTransactionOutput: %w", err)
+		}
 		*o = BabbageTransactionOutput(tmp)
 		if err := common.CheckAddressFullyConsumed(o.OutputAddress); err != nil {
 			return fmt.Errorf(
