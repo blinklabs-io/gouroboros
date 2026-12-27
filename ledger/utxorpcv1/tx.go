@@ -19,16 +19,19 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"slices"
 
+	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/dijkstra"
 	v1 "github.com/utxorpc/go-codegen/utxorpc/v1/cardano"
 	v1alpha "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
 
-// BlockToUtxorpc converts a block and its transactions.
+// BlockToUtxorpc converts a block and the transactions it carries. The
+// timestamp is left unset, as it depends on the network's slot configuration.
 func BlockToUtxorpc(block common.Block) (*v1.Block, error) {
 	var txs []*v1.Tx
 	for _, t := range block.Transactions() {
@@ -38,14 +41,44 @@ func BlockToUtxorpc(block common.Block) (*v1.Block, error) {
 		}
 		txs = append(txs, tx)
 	}
-	return &v1.Block{
+	ret := &v1.Block{
 		Header: &v1.BlockHeader{
 			Hash:   block.Hash().Bytes(),
 			Height: block.BlockNumber(),
 			Slot:   block.SlotNumber(),
 		},
 		Body: &v1.BlockBody{Tx: txs},
-	}, nil
+	}
+	if b, ok := block.(*dijkstra.DijkstraBlock); ok {
+		if err := setDijkstraBlockFields(ret, b); err != nil {
+			return nil, fmt.Errorf("block: %w", err)
+		}
+	}
+	return ret, nil
+}
+
+// setDijkstraBlockFields sets the Leios and Peras fields of a Dijkstra block.
+func setDijkstraBlockFields(dst *v1.Block, b *dijkstra.DijkstraBlock) error {
+	if h := b.BlockHeader; h != nil {
+		dst.Header.BodyContainsLeiosCertificate, _ = h.LeiosCertified()
+		if hash, size, ok := h.LeiosAnnouncement(); ok {
+			if size > math.MaxUint32 {
+				return errors.New("endorser block size exceeds uint32 range")
+			}
+			dst.Header.EndorserBlockAnnouncement = &v1.EndorserBlockAnnouncement{
+				ReferencesHash: hash.Bytes(),
+				ReferencesSize: uint32(size),
+			}
+		}
+	}
+	if c := b.BlockBody.LeiosCertificate; c != nil {
+		dst.Body.LeiosCertificate = &v1.LeiosCertificate{
+			Signers:   bytes.Clone(c.Signers),
+			Signature: bytes.Clone(c.AggregatedSignature),
+		}
+	}
+	dst.Body.PerasCertificate = bytes.Clone(b.BlockBody.PerasCertificate)
+	return nil
 }
 
 // TransactionToUtxorpc converts a transaction, including its witnesses,
@@ -84,8 +117,14 @@ func TransactionToUtxorpc(tx common.Transaction) (*v1.Tx, error) {
 		dijkstraTx.Body.TxGuards,
 		dijkstraTx.Body.TxRequiredTopLevelGuards,
 		dijkstraTx.Body.TxDirectDeposits,
+		dijkstraTx.Body.TxBalanceIntervals,
 	); err != nil {
 		return nil, fmt.Errorf("transaction: %w", err)
+	}
+	if ret.StartingAccountBalanceIntervals, err = accountBalanceIntervals(
+		dijkstraTx.Body.TxStartingBalanceIntervals,
+	); err != nil {
+		return nil, fmt.Errorf("transaction starting balance intervals: %w", err)
 	}
 	subTxs := dijkstraTx.Body.TxSubTransactions.Items()
 	for i := range subTxs {
@@ -104,6 +143,7 @@ func TransactionToUtxorpc(tx common.Transaction) (*v1.Tx, error) {
 			sub.Body.TxGuards,
 			sub.Body.TxRequiredTopLevelGuards,
 			sub.Body.TxDirectDeposits,
+			sub.Body.TxAccountBalanceIntervals,
 		); err != nil {
 			return nil, fmt.Errorf("sub-transaction %d: %w", i, err)
 		}
@@ -124,15 +164,19 @@ func TransactionOutputToUtxorpc(
 	if err != nil {
 		return nil, err
 	}
-	if err := setScript(ret, output); err != nil {
+	if err := completeOutput(ret, output); err != nil {
 		return nil, err
 	}
 	return ret, nil
 }
 
-// setScript replaces the reference script, which the v1alpha conversion omits
-// when v1alpha cannot express it.
-func setScript(dst *v1.TxOutput, src common.TransactionOutput) error {
+// completeOutput sets the fields of an output that its v1alpha form lacks: the
+// original CBOR, when the output was decoded, and the reference script, which
+// the v1alpha conversion omits when v1alpha cannot express it.
+func completeOutput(dst *v1.TxOutput, src common.TransactionOutput) error {
+	if raw := src.Cbor(); len(raw) > 0 {
+		dst.OriginalCbor = bytes.Clone(raw)
+	}
 	script := src.ScriptRef()
 	if script == nil {
 		return nil
@@ -176,13 +220,16 @@ func txCommon(
 		return nil, nil, fmt.Errorf("outputs: %w", err)
 	}
 	for i, output := range tx.Outputs() {
-		if err := setScript(ret.GetOutputs()[i], output); err != nil {
+		if err := completeOutput(ret.GetOutputs()[i], output); err != nil {
 			return nil, nil, fmt.Errorf("output %d: %w", i, err)
 		}
 	}
 	if ret.Certificates, err = transcodeAll[v1.Certificate](
 		old.GetCertificates(),
 	); err != nil {
+		return nil, nil, fmt.Errorf("certificates: %w", err)
+	}
+	if err := setBlsKeys(ret.GetCertificates(), tx.Certificates()); err != nil {
 		return nil, nil, fmt.Errorf("certificates: %w", err)
 	}
 	if ret.Withdrawals, err = transcodeAll[v1.Withdrawal](
@@ -198,6 +245,12 @@ func txCommon(
 		old,
 	); err != nil {
 		return nil, nil, fmt.Errorf("proposals: %w", err)
+	}
+	if ret.Votes, err = votes(tx.VotingProcedures()); err != nil {
+		return nil, nil, fmt.Errorf("votes: %w", err)
+	}
+	if err := setBodyFields(ret, tx); err != nil {
+		return nil, nil, err
 	}
 	for _, hash := range tx.RequiredSigners() {
 		guard, err := stakeCredential(common.Credential{
@@ -224,7 +277,7 @@ func txCommon(
 		return nil, nil, fmt.Errorf("collateral: %w", err)
 	}
 	if output := tx.CollateralReturn(); output != nil {
-		if err := setScript(
+		if err := completeOutput(
 			collateral.GetCollateralReturn(),
 			output,
 		); err != nil {
@@ -239,6 +292,65 @@ func txCommon(
 	}
 	attachRedeemers(tx, ret)
 	return ret, collateral, nil
+}
+
+// setBlsKeys sets the pool BLS key, which v1alpha has no field for, on each
+// converted pool registration. certificates holds the ledger certificates in
+// the order of converted.
+func setBlsKeys(
+	converted []*v1.Certificate,
+	certificates []common.Certificate,
+) error {
+	if len(converted) != len(certificates) {
+		return fmt.Errorf(
+			"converted %d of %d certificates",
+			len(converted),
+			len(certificates),
+		)
+	}
+	for i, c := range certificates {
+		pool, ok := c.(*common.PoolRegistrationCertificate)
+		if !ok || pool == nil || pool.LeiosKey == nil {
+			continue
+		}
+		registration := converted[i].GetPoolRegistration()
+		if registration == nil {
+			return fmt.Errorf("certificate %d is not a pool registration", i)
+		}
+		registration.BlsKey = &v1.PoolBlsKey{
+			BlsPubkey:          bytes.Clone(pool.LeiosKey.PublicKey),
+			BlsPossessionProof: bytes.Clone(pool.LeiosKey.PossessionProof),
+		}
+	}
+	return nil
+}
+
+// setBodyFields sets the optional body fields that v1alpha has no field for.
+func setBodyFields(ret *v1.TxCommon, tx common.TransactionBody) error {
+	if hash := tx.AuxDataHash(); hash != nil {
+		ret.AuxiliaryDataHash = hash.Bytes()
+	}
+	if hash := tx.ScriptDataHash(); hash != nil {
+		ret.ScriptDataHash = hash.Bytes()
+	}
+	if body, ok := tx.(interface{ NetworkId() *uint8 }); ok {
+		if id := body.NetworkId(); id != nil {
+			ret.NetworkId = new(uint32(*id))
+		}
+	}
+	var err error
+	if value := tx.CurrentTreasuryValue(); value != nil {
+		if ret.TreasuryValue, err = bigInt(value); err != nil {
+			return fmt.Errorf("treasury value: %w", err)
+		}
+	}
+	// A donation is a positive coin when present, so zero means absent.
+	if donation := tx.Donation(); donation != nil && donation.Sign() > 0 {
+		if ret.TreasuryDonation, err = bigInt(donation); err != nil {
+			return fmt.Errorf("treasury donation: %w", err)
+		}
+	}
+	return nil
 }
 
 func mint(
@@ -273,7 +385,21 @@ func witnessSet(ws common.TransactionWitnessSet) (*v1.WitnessSet, error) {
 	for _, w := range ws.Vkey() {
 		ret.Vkeywitness = append(
 			ret.Vkeywitness,
-			&v1.VKeyWitness{Vkey: w.Vkey, Signature: w.Signature},
+			&v1.VKeyWitness{
+				Vkey:      bytes.Clone(w.Vkey),
+				Signature: bytes.Clone(w.Signature),
+			},
+		)
+	}
+	for _, w := range ws.Bootstrap() {
+		ret.BootstrapWitnesses = append(
+			ret.BootstrapWitnesses,
+			&v1.BootstrapWitness{
+				Vkey:       bytes.Clone(w.PublicKey),
+				Signature:  bytes.Clone(w.Signature),
+				ChainCode:  bytes.Clone(w.ChainCode),
+				Attributes: bytes.Clone(w.Attributes),
+			},
 		)
 	}
 	for _, s := range common.WitnessSetScripts(ws) {
@@ -309,7 +435,7 @@ func witnessSet(ws common.TransactionWitnessSet) (*v1.WitnessSet, error) {
 				Memory: uint64(value.ExUnits.Memory),
 				Steps:  uint64(value.ExUnits.Steps),
 			},
-			OriginalCbor: value.Data.Cbor(),
+			OriginalCbor: bytes.Clone(value.Data.Cbor()),
 		})
 	}
 	return ret, nil
@@ -428,6 +554,7 @@ func setDijkstraFields(
 	guards *dijkstra.DijkstraGuards,
 	required dijkstra.DijkstraRequiredTopLevelGuards,
 	deposits dijkstra.DijkstraDirectDeposits,
+	intervals dijkstra.DijkstraAccountBalanceIntervals,
 ) error {
 	// Body key 14 replaces the key-hash signers already set, as it can also
 	// hold script credentials.
@@ -450,6 +577,9 @@ func setDijkstraFields(
 	}
 	keys := make([]*common.Credential, 0, len(required))
 	for c := range required {
+		if c == nil {
+			return errors.New("required top-level guard has a nil credential")
+		}
 		keys = append(keys, c)
 	}
 	// cardano-ledger orders script credentials before key credentials.
@@ -472,27 +602,124 @@ func setDijkstraFields(
 		}
 		ret.RequiredTopLevelGuards = append(ret.RequiredTopLevelGuards, guard)
 	}
-	accounts := make(map[*common.Address]uint64, len(deposits))
-	for raw, coin := range deposits {
+	if err := byRewardAccount(
+		deposits,
+		func(account []byte, coin uint64) error {
+			converted, err := bigInt(new(big.Int).SetUint64(coin))
+			if err != nil {
+				return err
+			}
+			ret.DirectDeposits = append(
+				ret.DirectDeposits,
+				&v1.DirectDeposit{RewardAccount: account, Coin: converted},
+			)
+			return nil
+		},
+	); err != nil {
+		return fmt.Errorf("direct deposits: %w", err)
+	}
+	var err error
+	if ret.AccountBalanceIntervals, err = accountBalanceIntervals(
+		intervals,
+	); err != nil {
+		return fmt.Errorf("account balance intervals: %w", err)
+	}
+	return nil
+}
+
+// byRewardAccount calls f for each entry of a reward-account keyed map, in the
+// order cardano-ledger serializes the map.
+func byRewardAccount[M ~map[cbor.ByteString]V, V any](
+	m M,
+	f func(account []byte, value V) error,
+) error {
+	accounts := make(map[*common.Address]V, len(m))
+	for raw, value := range m {
 		account, err := common.NewAddressFromBytes(raw.Bytes())
 		if err != nil {
-			return fmt.Errorf("direct deposit account: %w", err)
+			return fmt.Errorf("reward account: %w", err)
 		}
-		accounts[&account] = coin
+		accounts[&account] = value
 	}
 	for _, account := range common.SortRewardAccountAddresses(accounts) {
 		raw, err := account.Bytes()
 		if err != nil {
-			return fmt.Errorf("direct deposit account: %w", err)
+			return fmt.Errorf("reward account: %w", err)
 		}
-		coin, err := bigInt(new(big.Int).SetUint64(accounts[account]))
-		if err != nil {
+		if err := f(raw, accounts[account]); err != nil {
 			return err
 		}
-		ret.DirectDeposits = append(
-			ret.DirectDeposits,
-			&v1.DirectDeposit{RewardAccount: raw, Coin: coin},
-		)
 	}
 	return nil
+}
+
+// accountBalanceIntervals converts the account balance intervals of body key
+// 26 or 27.
+func accountBalanceIntervals(
+	intervals dijkstra.DijkstraAccountBalanceIntervals,
+) ([]*v1.AccountBalanceInterval, error) {
+	var ret []*v1.AccountBalanceInterval
+	err := byRewardAccount(
+		intervals,
+		func(
+			account []byte,
+			interval *dijkstra.DijkstraAccountBalanceInterval,
+		) error {
+			converted, err := accountBalanceInterval(interval)
+			if err != nil {
+				return err
+			}
+			converted.RewardAccount = account
+			ret = append(ret, converted)
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return ret, nil
+}
+
+func accountBalanceInterval(
+	interval *dijkstra.DijkstraAccountBalanceInterval,
+) (*v1.AccountBalanceInterval, error) {
+	if interval == nil {
+		return nil, errors.New("account balance interval is nil")
+	}
+	coin := func(v *uint64) (*v1.BigInt, error) {
+		if v == nil {
+			return nil, nil
+		}
+		return bigInt(new(big.Int).SetUint64(*v))
+	}
+	if interval.Exact != nil {
+		exact, err := coin(interval.Exact)
+		if err != nil {
+			return nil, err
+		}
+		return &v1.AccountBalanceInterval{
+			Interval: &v1.AccountBalanceInterval_Exact{Exact: exact},
+		}, nil
+	}
+	if interval.LowerBound == nil && interval.UpperBound == nil {
+		return nil, errors.New(
+			"account balance interval requires a lower or upper bound",
+		)
+	}
+	lower, err := coin(interval.LowerBound)
+	if err != nil {
+		return nil, err
+	}
+	upper, err := coin(interval.UpperBound)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.AccountBalanceInterval{
+		Interval: &v1.AccountBalanceInterval_Range{
+			Range: &v1.AccountBalanceRange{
+				InclusiveLowerBound: lower,
+				ExclusiveUpperBound: upper,
+			},
+		},
+	}, nil
 }

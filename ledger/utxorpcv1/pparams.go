@@ -185,11 +185,11 @@ func paramUpdate(
 		MinFeeScriptRefCostPerByte:      full.GetMinFeeScriptRefCostPerByte(),
 		PoolVotingThresholds:            full.GetPoolVotingThresholds(),
 		DrepVotingThresholds:            full.GetDrepVotingThresholds(),
-		CommitteeTermLimit:              u.CommitteeTermLimit,
-		GovernanceActionValidityPeriod:  u.GovActionValidityPeriod,
+		CommitteeTermLimit:              widen(u.CommitteeTermLimit),
+		GovernanceActionValidityPeriod:  widen(u.GovActionValidityPeriod),
 		GovernanceActionDeposit:         full.GetGovernanceActionDeposit(),
 		DrepDeposit:                     full.GetDrepDeposit(),
-		DrepInactivityPeriod:            u.DRepInactivityPeriod,
+		DrepInactivityPeriod:            widen(u.DRepInactivityPeriod),
 	}
 	if u.MinCommitteeSize != nil {
 		ret.MinCommitteeSize = new(full.GetMinCommitteeSize())
