@@ -21,7 +21,6 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/internal/test/restartwindow"
 	"github.com/blinklabs-io/gouroboros/protocol"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,13 +58,17 @@ func TestServerStopAfterRestartBeganReleasesReceiver(t *testing.T) {
 	}
 	require.Same(t, original, server.ProtocolInstance(),
 		"a stopped server installed a new protocol instance")
+	// The restart releases the receiver after the hook returns, on the old
+	// instance's receive loop. Stop joins that loop.
+	ctx, cancel := context.WithTimeout(t.Context(), restartwindow.Timeout)
+	defer cancel()
+	require.NoError(t, original.Stop(ctx), "the restart never returned")
 	// More segments than a receiver's channel and forwarder hold, so any
 	// that are still being received stay charged.
 	for range 20 {
 		h.Send(NewMsgDone())
 	}
 	h.Settle()
-	held := func() bool { return h.Server.IngressInUse() > 0 }
-	assert.Never(t, held, 200*time.Millisecond, 5*time.Millisecond,
+	require.Zero(t, h.Server.IngressInUse(),
 		"a stopped server's receiver is still buffering ingress")
 }
