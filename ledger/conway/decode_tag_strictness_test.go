@@ -278,6 +278,22 @@ func TestConwayTransactionAcceptsTagsTheLedgerAllows(t *testing.T) {
 			),
 		},
 		{
+			name: "bignum rational components",
+			tx: tagTestTx(
+				tagTestBody(
+					tagTestInputs, tagTestOutputs, tagTestFee,
+					"14d9010281"+"84"+"1a000f4240"+tagTestReward+
+						"8400f6"+"a10ad81e82c24101c24102"+"f6"+tagTestAnchor,
+				),
+				"a0", "f5",
+			),
+		},
+		{
+			name: "three-component transaction with tagged auxiliary data",
+			tx: "83" + tagTestBody(tagTestInputs, tagTestOutputs, tagTestFee) +
+				"a0" + "d90103a0",
+		},
+		{
 			name: "bignum plutus data",
 			tx: tagTestTx(
 				tagTestBody(tagTestInputs, tagTestOutputs, tagTestFee),

@@ -50,6 +50,9 @@ const (
 	TagCbor = 24
 	// TagRational marks a rational (unit_interval, nonnegative_interval).
 	TagRational = 30
+
+	tagPositiveBignum = 2
+	tagNegativeBignum = 3
 )
 
 var errTruncated = errors.New("truncated CBOR")
@@ -229,8 +232,34 @@ func Set(elem Rule) Rule {
 	return OptionalTag(TagSet, ArrayOf(elem))
 }
 
-// Rational accepts a rational, optionally under tag 30.
-var Rational = OptionalTag(TagRational, NoTags)
+// Integer accepts an integer: an unsigned or negative integer, or a byte
+// string under tag 2 or 3, the bignums cardano-ledger's decodeInteger reads.
+func Integer(data []byte) (int, error) {
+	h, err := readHead(data)
+	if err != nil {
+		return 0, err
+	}
+	if h.major != majorTag || (h.arg != tagPositiveBignum &&
+		h.arg != tagNegativeBignum) {
+		return NoTags(data)
+	}
+	inner, err := readHead(data[h.size:])
+	if err != nil {
+		return 0, err
+	}
+	if inner.major != majorBytes {
+		return 0, tagError(h.arg)
+	}
+	n, err := NoTags(data[h.size:])
+	if err != nil {
+		return 0, err
+	}
+	return h.size + n, nil
+}
+
+// Rational accepts a rational, optionally under tag 30. cardano-ledger reads
+// its numerator and denominator with decodeInteger, so each may be a bignum.
+var Rational = OptionalTag(TagRational, Tuple(Integer, Integer))
 
 // container walks the items of an untagged array or map, calling item with
 // each item's index and bytes. For a map, items alternate key and value.

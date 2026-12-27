@@ -118,10 +118,17 @@ var (
 	// The body and witness set check their own contents when they decode,
 	// so the enclosing transaction and block only refuse a tag in front of
 	// them, which the typed decoder would drop before they see it.
-	conwayTagRuleTransaction = cbortags.Tuple(
+	conwayTagRuleTransactionWithValidity = cbortags.Tuple(
 		cbortags.Untagged,
 		cbortags.Untagged,
 		cbortags.NoTags,
+		conwayTagRuleAuxiliaryData,
+	)
+
+	// A transaction without the validity flag holds its auxiliary data third.
+	conwayTagRuleTransactionWithoutValidity = cbortags.Tuple(
+		cbortags.Untagged,
+		cbortags.Untagged,
 		conwayTagRuleAuxiliaryData,
 	)
 
@@ -133,6 +140,14 @@ var (
 		cbortags.NoTags,
 	)
 )
+
+// conwayTagRuleTransaction checks a transaction by its component count.
+func conwayTagRuleTransaction(data []byte) (int, error) {
+	if len(data) > 0 && data[0] == 0x83 {
+		return conwayTagRuleTransactionWithoutValidity(data)
+	}
+	return conwayTagRuleTransactionWithValidity(data)
+}
 
 // rejectLeadingTag refuses data that starts with a tag. The typed decoder
 // drops tag 55799 before calling a type's UnmarshalCBOR, so a top-level
