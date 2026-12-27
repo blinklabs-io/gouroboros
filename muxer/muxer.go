@@ -969,9 +969,8 @@ type segmentSender struct {
 	ch       chan *Segment
 	done     chan struct{}
 	onceStop sync.Once
-	// mu orders stop's closing of done and draining of ch against the sender
-	// goroutine's check of done for a segment it has just received. It guards
-	// no fields.
+	// mu orders stop's closing of done against the sender goroutine's check of
+	// done for a segment it has just received. It guards no fields.
 	mu sync.Mutex
 }
 
@@ -980,19 +979,6 @@ func (s *segmentSender) stop() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		close(s.done)
-		for {
-			select {
-			case msg, ok := <-s.ch:
-				if !ok {
-					return
-				}
-				if msg != nil {
-					msg.reportDelivery(errors.New("protocol unregistered"))
-				}
-			default:
-				return
-			}
-		}
 	})
 }
 
@@ -1363,6 +1349,58 @@ func (m *Muxer) RegisterProtocol(
 	}
 	// Start Goroutine to handle outbound messages
 	m.waitGroup.Go(func() {
+		// Whatever is still queued when the goroutine ends is abandoned.
+		defer func() {
+			for {
+				select {
+				case msg, ok := <-senderChan:
+					if !ok {
+						return
+					}
+					msg.reportDelivery(errors.New("protocol unregistered"))
+				default:
+					return
+				}
+			}
+		}()
+		// written is true while the previous segment was written, so a
+		// continuation that follows it finishes a message the peer has begun.
+		written := false
+		// handle returns false when the muxer must stop sending.
+		handle := func(msg *Segment) bool {
+			sender.mu.Lock()
+			stopped := sender.done
+			isStopped := false
+			select {
+			case <-stopped:
+				isStopped = true
+			default:
+			}
+			sender.mu.Unlock()
+			// A continuation is written even if the role stops: its
+			// earlier fragments may already be with the peer.
+			finishing := msg.continuation && written
+			if finishing {
+				stopped = nil
+			} else if isStopped {
+				written = false
+				msg.reportDelivery(errors.New("protocol unregistered"))
+				return true
+			}
+			err := m.send(msg, stopped)
+			if errors.Is(err, errSenderStopped) {
+				written = false
+				msg.reportDelivery(errors.New("protocol unregistered"))
+				return true
+			}
+			msg.reportDelivery(err)
+			if err != nil {
+				m.sendError(err)
+				return false
+			}
+			written = true
+			return true
+		}
 		for {
 			select {
 			case _, ok := <-m.doneChan:
@@ -1371,34 +1409,20 @@ func (m *Muxer) RegisterProtocol(
 					return
 				}
 			case <-sender.done:
-				return
+				// Segments already queued are abandoned, except the
+				// continuations of a message that has been started.
+				for {
+					select {
+					case msg, ok := <-senderChan:
+						if !ok || !handle(msg) {
+							return
+						}
+					default:
+						return
+					}
+				}
 			case msg, ok := <-senderChan:
-				if !ok {
-					return
-				}
-				sender.mu.Lock()
-				select {
-				case <-sender.done:
-					sender.mu.Unlock()
-					msg.reportDelivery(errors.New("protocol unregistered"))
-					continue
-				default:
-				}
-				sender.mu.Unlock()
-				// A continuation is written even if the role stops: its
-				// earlier fragments may already be with the peer.
-				stopped := sender.done
-				if msg.continuation {
-					stopped = nil
-				}
-				err := m.send(msg, stopped)
-				if errors.Is(err, errSenderStopped) {
-					msg.reportDelivery(errors.New("protocol unregistered"))
-					return
-				}
-				msg.reportDelivery(err)
-				if err != nil {
-					m.sendError(err)
+				if !ok || !handle(msg) {
 					return
 				}
 			}
