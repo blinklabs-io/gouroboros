@@ -330,10 +330,15 @@ func TestBlockLayoutRepresentableKeepsEncodingRejection(t *testing.T) {
 	var components []cbor.RawMessage
 	_, err = cbor.Decode(blockCbor, &components)
 	require.NoError(t, err)
+	if len(components) < 2 {
+		t.Fatalf("block has %d components", len(components))
+	}
 	var bodies []cbor.RawMessage
 	_, err = cbor.Decode(components[1], &bodies)
 	require.NoError(t, err)
-	require.NotEmpty(t, bodies)
+	if len(bodies) == 0 {
+		t.Fatal("block has no transaction bodies")
+	}
 	bodies[0] = append([]byte{0xd9, 0xd9, 0xf7}, bodies[0]...)
 	components[1], err = cbor.Encode(bodies)
 	require.NoError(t, err)
