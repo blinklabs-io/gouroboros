@@ -757,6 +757,21 @@ func CheckAddressFullyConsumed(a Address) error {
 	return nil
 }
 
+// CheckOutputAddress rejects a reward address used as a transaction output
+// address. cardano-ledger decodes an output address as a payment address,
+// Shelley or Byron, and its decoder refuses the reward address headers.
+func CheckOutputAddress(a Address) error {
+	switch a.Type() {
+	case AddressTypeNoneKey, AddressTypeNoneScript:
+		return fmt.Errorf(
+			"reward address type %d is not a valid output address",
+			a.Type(),
+		)
+	default:
+		return nil
+	}
+}
+
 // CheckAccountAddress enforces the AccountAddress wire shape used by
 // governance proposal return accounts.
 func CheckAccountAddress(a Address) error {

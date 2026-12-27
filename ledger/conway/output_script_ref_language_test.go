@@ -16,6 +16,7 @@ package conway_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,51 @@ func TestConwayOutputScriptRefLanguage(t *testing.T) {
 				tagTestTx(tagTestBody(
 					tagTestInputs, tagTestOutputs, tagTestFee,
 					"10"+output(tc.language),
+				), "a0", "f5"),
+			} {
+				err := decodeTagTestTx(t, txHex)
+				if tc.ok {
+					require.NoError(t, err)
+				} else {
+					require.Error(t, err)
+				}
+			}
+		})
+	}
+}
+
+func TestConwayOutputRejectsRewardAddress(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		address string
+		ok      bool
+	}{
+		{name: "enterprise", address: tagTestAddress, ok: true},
+		{name: "reward key", address: tagTestReward},
+		{
+			name:    "reward script",
+			address: "581df0" + strings.Repeat("22", 28),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			arrayOutput := "82" + tc.address + "1a000f4240"
+			mapOutput := "a200" + tc.address + "011a000f4240"
+			for _, txHex := range []string{
+				tagTestTx(tagTestBody(
+					tagTestInputs, "0181"+arrayOutput, tagTestFee,
+				), "a0", "f5"),
+				tagTestTx(tagTestBody(
+					tagTestInputs, "0181"+mapOutput, tagTestFee,
+				), "a0", "f5"),
+				tagTestTx(tagTestBody(
+					tagTestInputs, tagTestOutputs, tagTestFee,
+					"10"+arrayOutput,
+				), "a0", "f5"),
+				tagTestTx(tagTestBody(
+					tagTestInputs, tagTestOutputs, tagTestFee,
+					"10"+mapOutput,
 				), "a0", "f5"),
 			} {
 				err := decodeTagTestTx(t, txHex)
