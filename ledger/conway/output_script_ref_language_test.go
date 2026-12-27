@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +52,7 @@ func TestConwayOutputScriptRefLanguage(t *testing.T) {
 				if tc.ok {
 					require.NoError(t, err)
 				} else {
-					require.Error(t, err)
+					require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
 				}
 			}
 		})
@@ -96,7 +97,7 @@ func TestConwayOutputRejectsRewardAddress(t *testing.T) {
 				if tc.ok {
 					require.NoError(t, err)
 				} else {
-					require.Error(t, err)
+					require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
 				}
 			}
 		})

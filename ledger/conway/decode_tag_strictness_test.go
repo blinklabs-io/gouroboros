@@ -210,7 +210,7 @@ func TestConwayTransactionRejectsMisplacedTags(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Error(t, decodeTagTestTx(t, tc.tx))
+			require.ErrorIs(t, decodeTagTestTx(t, tc.tx), common.ErrDecodeNotAccepted)
 		})
 	}
 }
@@ -356,7 +356,7 @@ func TestConwayBlockRejectsSelfDescribeTagOnTransactionParts(t *testing.T) {
 				tagged,
 				common.VerifyConfig{SkipBodyHashValidation: true},
 			)
-			require.Error(t, err)
+			require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
 		})
 	}
 }
@@ -373,11 +373,11 @@ func TestConwayDecodeRejectsSelfDescribeTagAtTopLevel(t *testing.T) {
 	_, err = conway.NewConwayTransactionBodyFromCbor(
 		append(selfDescribe, body...),
 	)
-	require.Error(t, err)
+	require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
 	tx := append([]byte{0x84}, body...)
 	tx = append(tx, 0xa0, 0xf5, 0xf6)
 	_, err = conway.NewConwayTransactionFromCbor(tx)
 	require.NoError(t, err)
 	_, err = conway.NewConwayTransactionFromCbor(append(selfDescribe, tx...))
-	require.Error(t, err)
+	require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
 }
