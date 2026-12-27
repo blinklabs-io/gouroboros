@@ -24,6 +24,7 @@ import (
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/internal/cbortags"
 	"github.com/blinklabs-io/gouroboros/internal/transactionwire"
 	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
 	"github.com/blinklabs-io/gouroboros/ledger/babbage"
@@ -76,6 +77,9 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	)
 	if err != nil {
 		return err
+	}
+	if err := cbortags.Check(conwayTagRuleBlock, cborData); err != nil {
+		return fmt.Errorf("ConwayBlock.UnmarshalCBOR: %w", err)
 	}
 	metadataRaw, invalidRaw, err := common.SegwitBlockAuxiliaryViews(cborData)
 	if err != nil {
@@ -565,6 +569,9 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 	); err != nil {
 		return fmt.Errorf("invalid Conway witness set: %w", err)
 	}
+	if err := cbortags.Check(conwayTagRuleWitnessSet, cborData); err != nil {
+		return fmt.Errorf("invalid Conway witness set: %w", err)
+	}
 	previous := *w
 	*w = ConwayTransactionWitnessSet{}
 	type tConwayTransactionWitnessSet ConwayTransactionWitnessSet
@@ -803,6 +810,9 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 			"ConwayTransactionBody.UnmarshalCBOR: cbor decode raw map view: %w",
 			err,
 		)
+	}
+	if err := cbortags.Check(conwayTagRuleBody, cborData); err != nil {
+		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: %w", err)
 	}
 	if err := validateConwayTransactionBodyFields(fields); err != nil {
 		return fmt.Errorf(
@@ -1314,6 +1324,9 @@ func (t *ConwayTransaction) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
+	if err := cbortags.Check(conwayTagRuleTransaction, cborData); err != nil {
+		return fmt.Errorf("ConwayTransaction.UnmarshalCBOR: %w", err)
+	}
 
 	// Decode body
 	if _, err := cbor.Decode(envelope.Body, &t.Body); err != nil {
@@ -1650,6 +1663,9 @@ func NewConwayBlockHeaderFromCbor(data []byte) (*ConwayBlockHeader, error) {
 func NewConwayTransactionBodyFromCbor(
 	data []byte,
 ) (*ConwayTransactionBody, error) {
+	if err := rejectLeadingTag(data); err != nil {
+		return nil, fmt.Errorf("decode Conway transaction body error: %w", err)
+	}
 	var conwayTx ConwayTransactionBody
 	if _, err := cbor.DecodeExact(data, &conwayTx); err != nil {
 		return nil, fmt.Errorf("decode Conway transaction body error: %w", err)
@@ -1658,6 +1674,9 @@ func NewConwayTransactionBodyFromCbor(
 }
 
 func NewConwayTransactionFromCbor(data []byte) (*ConwayTransaction, error) {
+	if err := rejectLeadingTag(data); err != nil {
+		return nil, fmt.Errorf("decode Conway transaction error: %w", err)
+	}
 	var conwayTx ConwayTransaction
 	if _, err := cbor.DecodeExact(data, &conwayTx); err != nil {
 		return nil, fmt.Errorf("decode Conway transaction error: %w", err)
