@@ -133,12 +133,21 @@ type Protocol struct {
 	// pendingRecvBytes, pendingPipelinedRequests and
 	// pendingPipelinedReplies. When both are needed, currentStateMu is taken
 	// first.
-	pendingBytesMu           sync.Mutex
+	pendingBytesMu sync.Mutex
+	// sendDrainedChan, guarded by pendingBytesMu, is closed once no queued or
+	// unwritten send bytes remain; it is nil while nobody waits for that.
+	// recvConsumedChan, set by New, receives a token when received bytes are
+	// consumed.
+	sendDrainedChan          chan struct{}
+	recvConsumedChan         chan struct{}
 	pendingSendBytes         int
 	unwrittenSendBytes       int // taken off the queue, not yet written
 	pendingRecvBytes         int
 	pendingPipelinedRequests int
 	pendingPipelinedReplies  int
+	// admissionChangedChan, guarded by pendingBytesMu, is closed when the
+	// state or a pipelined count changes. It is nil until readLoop asks for it.
+	admissionChangedChan chan struct{}
 	// currentStateMu guards currentState, currentStateGeneration,
 	// stateChangedChan, peerAgencyReserved and pipelinedTypeGenerations. It
 	// also makes a state change and its sendReadyChan token one step.
@@ -361,6 +370,7 @@ func New(config ProtocolConfig) *Protocol {
 		stopChan:         make(chan struct{}),
 		recvDoneChan:     make(chan struct{}),
 		sendDoneChan:     make(chan struct{}),
+		recvConsumedChan: make(chan struct{}, 1),
 		// The send queue exists from the start, so a message sent before
 		// Start is queued for sendLoop instead of blocking on a nil
 		// channel, and the field is never written after New.
@@ -852,31 +862,44 @@ func (p *Protocol) IsInTerminalOrIdleState() bool {
 // been written to the connection, and reports true, or until the protocol
 // begins shutting down or the timeout expires, and reports false.
 func (p *Protocol) WaitSendQueueDrained(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		// Treat shutdown as "not drained"
-		select {
-		case <-p.stopChan:
-			return false
-		case <-p.doneChan:
-			return false
-		default:
-		}
-
-		p.pendingBytesMu.Lock()
-		pending := p.pendingSendBytes + p.unwrittenSendBytes
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	// Treat shutdown as "not drained"
+	select {
+	case <-p.stopChan:
+		return false
+	case <-p.doneChan:
+		return false
+	default:
+	}
+	p.pendingBytesMu.Lock()
+	if p.pendingSendBytes+p.unwrittenSendBytes == 0 {
 		p.pendingBytesMu.Unlock()
-		queueLen := 0
-		if p.sendQueueChan != nil {
-			queueLen = len(p.sendQueueChan)
-		}
-		if pending == 0 && queueLen == 0 {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(2 * time.Millisecond)
+		return true
+	}
+	if p.sendDrainedChan == nil {
+		p.sendDrainedChan = make(chan struct{})
+	}
+	drained := p.sendDrainedChan
+	p.pendingBytesMu.Unlock()
+	select {
+	case <-drained:
+		return true
+	case <-p.stopChan:
+	case <-p.doneChan:
+	case <-timer.C:
+	}
+	return false
+}
+
+// signalSendDrainedLocked wakes WaitSendQueueDrained callers once no send
+// bytes remain. The caller must hold pendingBytesMu.
+func (p *Protocol) signalSendDrainedLocked() {
+	lockcheck.Held(&p.pendingBytesMu)
+	if p.sendDrainedChan != nil &&
+		p.pendingSendBytes+p.unwrittenSendBytes == 0 {
+		close(p.sendDrainedChan)
+		p.sendDrainedChan = nil
 	}
 }
 
@@ -1196,6 +1219,7 @@ func (p *Protocol) enqueueMessage(
 	// The message was accounted for above but never reached the queue.
 	p.pendingBytesMu.Lock()
 	p.pendingSendBytes -= msgLen
+	p.signalSendDrainedLocked()
 	p.pendingBytesMu.Unlock()
 	if enqueueErr != nil {
 		return enqueueErr
@@ -1824,6 +1848,7 @@ waitSendReadyChan:
 			segment.SetWrittenFunc(func() {
 				p.pendingBytesMu.Lock()
 				p.unwrittenSendBytes -= segmentPayloadLength
+				p.signalSendDrainedLocked()
 				p.pendingBytesMu.Unlock()
 			})
 			select {
@@ -1884,7 +1909,48 @@ func (p *Protocol) errReadBufferBudget(size int) error {
 func (p *Protocol) addPendingPipelinedRequest() {
 	p.pendingBytesMu.Lock()
 	p.pendingPipelinedRequests++
+	p.signalAdmissionChangedLocked()
 	p.pendingBytesMu.Unlock()
+}
+
+// signalAdmissionChangedLocked wakes an inbound admission wait. The caller
+// must hold pendingBytesMu.
+func (p *Protocol) signalAdmissionChangedLocked() {
+	lockcheck.Held(&p.pendingBytesMu)
+	if p.admissionChangedChan != nil {
+		close(p.admissionChangedChan)
+		p.admissionChangedChan = nil
+	}
+}
+
+func (p *Protocol) admissionChanged() <-chan struct{} {
+	p.pendingBytesMu.Lock()
+	defer p.pendingBytesMu.Unlock()
+	if p.admissionChangedChan == nil {
+		p.admissionChangedChan = make(chan struct{})
+	}
+	return p.admissionChangedChan
+}
+
+// newInboundAdmissionWait returns a wait that blocks until the admission
+// inputs change, and reports false if the protocol is stopping. Create it
+// before the first check of those inputs, so that a change made between a
+// check and the wait is not missed.
+func (p *Protocol) newInboundAdmissionWait() func() bool {
+	changed := p.admissionChanged()
+	return func() bool {
+		select {
+		case <-p.stopChan:
+			return false
+		case <-p.sendDoneChan:
+			return false
+		case <-p.muxerDoneChan:
+			return false
+		case <-changed:
+			changed = p.admissionChanged()
+			return true
+		}
+	}
 }
 
 type inboundAdmission struct {
@@ -2015,6 +2081,7 @@ func (p *Protocol) releasePipelinedReplyAdmission() {
 	p.pendingBytesMu.Lock()
 	if p.pendingPipelinedReplies > 0 {
 		p.pendingPipelinedReplies--
+		p.signalAdmissionChangedLocked()
 	}
 	p.pendingBytesMu.Unlock()
 }
@@ -2025,25 +2092,12 @@ func (p *Protocol) waitForInboundAdmission(
 	generation uint64,
 	hadUnreservedPipelinedRequest bool,
 ) (State, inboundAdmission, inboundAdmissionResult, bool) {
-	poll := time.NewTicker(time.Millisecond)
-	defer poll.Stop()
 	return p.waitForInboundAdmissionWithWait(
 		messageType,
 		initialState,
 		generation,
 		hadUnreservedPipelinedRequest,
-		func() bool {
-			select {
-			case <-p.stopChan:
-				return false
-			case <-p.sendDoneChan:
-				return false
-			case <-p.muxerDoneChan:
-				return false
-			case <-poll.C:
-				return true
-			}
-		},
+		p.newInboundAdmissionWait(),
 	)
 }
 
@@ -2250,7 +2304,7 @@ func (p *Protocol) readLoop() {
 				return false
 			case <-p.muxerDoneChan:
 				return false
-			case <-time.After(time.Millisecond):
+			case <-p.recvConsumedChan:
 			}
 		}
 	}
@@ -2351,24 +2405,13 @@ func (p *Protocol) readLoop() {
 				return
 			}
 			if scanResult.started && !messageStateSet {
-				poll := time.NewTicker(time.Millisecond)
 				var snapshotted bool
 				messageState,
 					messageGeneration,
 					messageHadUnreservedPipelinedRequest,
-					snapshotted = p.waitForInboundSnapshot(func() bool {
-					select {
-					case <-p.stopChan:
-						return false
-					case <-p.sendDoneChan:
-						return false
-					case <-p.muxerDoneChan:
-						return false
-					case <-poll.C:
-						return true
-					}
-				})
-				poll.Stop()
+					snapshotted = p.waitForInboundSnapshot(
+					p.newInboundAdmissionWait(),
+				)
 				if !snapshotted {
 					return
 				}
@@ -2622,6 +2665,12 @@ func (p *Protocol) recvLoop() {
 				p.pendingRecvBytes = 0
 			}
 			p.pendingBytesMu.Unlock()
+			// readLoop is the only waiter, and it rechecks the budget after
+			// each token, so one buffered token is enough.
+			select {
+			case p.recvConsumedChan <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -2714,6 +2763,9 @@ func (p *Protocol) stateLoop(ch <-chan protocolStateTransition) {
 		case agencyNeither:
 			skipTimeout = true
 		}
+		p.pendingBytesMu.Lock()
+		p.signalAdmissionChangedLocked()
+		p.pendingBytesMu.Unlock()
 		p.currentStateMu.Unlock()
 		select {
 		case p.recvStateChangedChan <- struct{}{}:

@@ -373,7 +373,9 @@ func TestStopLeavesRestartedInstanceRequests(t *testing.T) {
 		require.NotSame(t, oldProto, c.ProtocolInstance(),
 			"Start did not install a new protocol instance")
 		newReq = c.appendTestRequest(1)
-		newToken, _ = c.acquireBusy()
+		var err error
+		newToken, _, err = c.acquireBusy(context.Background())
+		require.NoError(t, err)
 	}
 	require.NoError(t, c.Stop(context.Background()))
 	require.NotNil(t, newReq, "the hook did not run")
