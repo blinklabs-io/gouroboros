@@ -62,6 +62,7 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/common/` | Shared types, interfaces, utilities |
 | `ledger/{era}/` | Era-specific implementations |
 | `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
+| `ledger/utxorpcv1/` | Conversions to the UTxO RPC `utxorpc.v1` Cardano types; `Utxorpc()` methods return `v1alpha` |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
