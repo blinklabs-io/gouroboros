@@ -1816,8 +1816,17 @@ func (b DijkstraTransactionBody) MarshalCBOR() ([]byte, error) {
 			err,
 		)
 	}
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tDijkstraTransactionBody DijkstraTransactionBody
+	encoded, err := cbor.Encode((*tDijkstraTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -2312,8 +2321,17 @@ func (b DijkstraSubTransactionBody) MarshalCBOR() ([]byte, error) {
 			err,
 		)
 	}
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tDijkstraSubTransactionBody DijkstraSubTransactionBody
+	encoded, err := cbor.Encode((*tDijkstraSubTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"DijkstraSubTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 	)

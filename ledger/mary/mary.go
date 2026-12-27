@@ -332,8 +332,17 @@ func (b MaryTransactionBody) MarshalCBOR() ([]byte, error) {
 		return b.Cbor(), nil
 	}
 	b.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tMaryTransactionBody MaryTransactionBody
+	encoded, err := cbor.Encode((*tMaryTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"MaryTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -961,7 +970,8 @@ func (v *MaryTransactionOutputValue) MarshalCBOR() ([]byte, error) {
 	if v.Assets == nil || v.Assets.PolicyCount() == 0 {
 		return cbor.Encode(v.Amount)
 	} else {
-		return cbor.EncodeGeneric(v)
+		type tMaryTransactionOutputValue MaryTransactionOutputValue
+		return cbor.Encode((*tMaryTransactionOutputValue)(v))
 	}
 }
 

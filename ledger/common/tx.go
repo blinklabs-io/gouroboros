@@ -646,7 +646,9 @@ func (b *TransactionBodyBase) recordFieldPresence(
 
 // EncodeTransactionBodyWithValidityIntervalUpperBound encodes a constructed
 // transaction body while retaining explicitly present zero values. Required
-// fields are supplied by eras whose wire schema requires them.
+// fields are supplied by eras whose wire schema requires them. It builds the
+// field map reflectively; a caller that knows the concrete body type can
+// encode the map itself and use EncodeTransactionBodyFromFieldMap.
 func EncodeTransactionBodyWithValidityIntervalUpperBound(
 	body TransactionBody,
 	requiredFields ...uint,
@@ -658,6 +660,18 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 			err,
 		)
 	}
+	return EncodeTransactionBodyFromFieldMap(body, cborData, requiredFields...)
+}
+
+// EncodeTransactionBodyFromFieldMap finishes the encoding of a constructed
+// transaction body. fieldMap is the CBOR map of body's struct fields, encoded
+// through a type without body's MarshalCBOR method. The result retains
+// explicitly present zero values and contains the required fields.
+func EncodeTransactionBodyFromFieldMap(
+	body TransactionBody,
+	fieldMap []byte,
+	requiredFields ...uint,
+) ([]byte, error) {
 	upperBound, present := TransactionValidityIntervalUpperBound(body)
 	lowerBound, lowerBoundPresent := TransactionValidityIntervalLowerBound(body)
 	preserveLowerBoundZero := lowerBoundPresent && lowerBound == 0
@@ -678,9 +692,10 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 	preserveTotalCollateralZero := TransactionTotalCollateralPresent(body) &&
 		totalCollateral != nil && totalCollateral.Sign() == 0
 	bodyFields := make(map[uint]cbor.RawMessage)
-	if _, err := cbor.DecodeLedgerMap(cborData, &bodyFields); err != nil {
+	_, err := cbor.DecodeLedgerMap(fieldMap, &bodyFields)
+	if err != nil {
 		return nil, fmt.Errorf(
-			"EncodeTransactionBodyWithValidityIntervalUpperBound: decode CBOR map: %w",
+			"EncodeTransactionBodyFromFieldMap: decode CBOR map: %w",
 			err,
 		)
 	}
@@ -695,7 +710,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedWithdrawals, err = EncodeRewardAccountMap(withdrawals)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: encode CBOR map: %w",
+				"EncodeTransactionBodyFromFieldMap: encode CBOR map: %w",
 				err,
 			)
 		}
@@ -722,7 +737,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encoded, err := cbor.Encode(value)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -732,7 +747,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedUpperBound, err := cbor.Encode(upperBound)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -742,7 +757,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedLowerBound, err := cbor.Encode(lowerBound)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -752,7 +767,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedTreasuryValue, err := cbor.Encode(uint64(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -762,7 +777,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedNetworkId, err := cbor.Encode(uint8(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -772,7 +787,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedTotalCollateral, err := cbor.Encode(uint64(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}

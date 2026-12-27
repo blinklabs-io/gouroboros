@@ -182,8 +182,9 @@ func (p *MaryProtocolParameterUpdate) MarshalCBOR() ([]byte, error) {
 	if p.Cbor() != nil {
 		return p.Cbor(), nil
 	}
-	// Otherwise, encode generically
-	return cbor.EncodeGeneric(p)
+	// Otherwise, encode the fields
+	type tMaryProtocolParameterUpdate MaryProtocolParameterUpdate
+	return cbor.Encode((*tMaryProtocolParameterUpdate)(p))
 }
 
 // ratOutOfRange reports whether r's numerator or denominator cannot be
