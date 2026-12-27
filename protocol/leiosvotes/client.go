@@ -190,7 +190,9 @@ func (c *Client) Sync() error {
 	if c.syncRunning {
 		return errors.New("vote sync loop is already running")
 	}
-	pipelineLimit := max(c.config.PipelineLimit, 1)
+	// The requests are queued before the vote loop starts, so no more of them
+	// may be outstanding than the send queue holds.
+	pipelineLimit := min(max(c.config.PipelineLimit, 1), protocol.SendQueueSize)
 	c.sendMutex.Lock()
 	for range pipelineLimit {
 		if c.stopping || c.IsDone() {
@@ -207,29 +209,30 @@ func (c *Client) Sync() error {
 	c.sendMutex.Unlock()
 	// The loop cannot start once the protocol's goroutines have been joined
 	// or the connection has begun to close.
-	if !c.startVoteLoop(
-		uint64(uint(pipelineLimit)) * c.config.RequestNextCount,
-	) {
+	if !c.startVoteLoop(pipelineLimit) {
 		return protocol.ErrProtocolShuttingDown
 	}
 	c.syncRunning = true
 	return nil
 }
 
-func (c *Client) startVoteLoop(outstanding uint64) bool {
+func (c *Client) startVoteLoop(pipelineLimit int) bool {
 	return c.RunLoop("vote loop", func() {
-		c.voteLoop(outstanding)
+		c.voteLoop(pipelineLimit)
 	})
 }
 
-func (c *Client) voteLoop(outstanding uint64) {
+// voteLoop consumes the votes answering pipelineLimit outstanding requests,
+// and replaces each request as its votes arrive.
+func (c *Client) voteLoop(pipelineLimit int) {
 	defer func() {
 		c.busyMutex.Lock()
 		c.syncRunning = false
 		c.busyMutex.Unlock()
 	}()
-	refillThreshold := uint64(max(c.config.PipelineLimit-1, 0)) *
+	refillThreshold := uint64(uint(pipelineLimit-1)) *
 		c.config.RequestNextCount
+	outstanding := refillThreshold + c.config.RequestNextCount
 	for {
 		select {
 		case vote := <-c.voteChan:

@@ -149,6 +149,8 @@ type LeiosVotes struct {
 }
 
 type Config struct {
+	// PipelineLimit is how many requests Sync keeps outstanding, up to
+	// protocol.SendQueueSize.
 	PipelineLimit    int
 	RequestNextCount uint64
 	RequestNextFunc  RequestNextFunc
