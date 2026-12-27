@@ -102,6 +102,10 @@ var ErrIngressOverflow = errors.New(
 // than treating it as a protocol violation.
 var errSegmentChannelClosed = errors.New("segment channel closed")
 
+// errSenderStopped marks a segment abandoned because its protocol role was
+// unregistered or suspended while it waited for its turn to write.
+var errSenderStopped = errors.New("protocol sender stopped")
+
 // errMuxerStopping marks ingress abandoned because the muxer is stopping
 // while the read loop waited for room under backpressure.
 var errMuxerStopping = errors.New("muxer stopping")
@@ -1381,7 +1385,11 @@ func (m *Muxer) RegisterProtocol(
 				default:
 				}
 				sender.mu.Unlock()
-				err := m.Send(msg)
+				err := m.send(msg, sender.done)
+				if errors.Is(err, errSenderStopped) {
+					msg.reportDelivery(errors.New("protocol unregistered"))
+					return
+				}
 				msg.reportDelivery(err)
 				if err != nil {
 					m.sendError(err)
@@ -1536,7 +1544,14 @@ func (m *Muxer) fenceRegistrations() {
 // waiting Praos segments go before Leios ones, each class in arrival order, and a waiting Leios segment
 // goes next after a bounded run of Praos segments. Leios segments are never dropped for waiting: segments
 // carry no message boundary, so a dropped one would desynchronize the peer's stream.
-func (m *Muxer) Send(msg *Segment) (retErr error) {
+func (m *Muxer) Send(msg *Segment) error {
+	return m.send(msg, nil)
+}
+
+// send is Send for a protocol role's sender. A segment still waiting for its
+// turn when stopped is closed is not written, and send returns an error
+// wrapping errSenderStopped. A segment that has the turn is written in full.
+func (m *Muxer) send(msg *Segment, stopped <-chan struct{}) (retErr error) {
 	for span := msg.writeSpans; span != nil; span = span.next {
 		span.trace.claim()
 	}
@@ -1549,7 +1564,7 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 	}
 	// Only one protocol can write at a time; egress picks whose turn is next.
 	waitStart := time.Now()
-	blocked, err := m.egress.acquire(msg, m.doneChan)
+	blocked, err := m.egress.acquire(msg, m.doneChan, stopped)
 	em, _ := m.getMetrics().(EgressMetrics)
 	if err != nil {
 		msg.failWrite(WriteFailureAbandoned)

@@ -2325,6 +2325,9 @@ func (p *Protocol) readLoop() {
 					),
 				)
 			}
+			// Nothing reads the muxer receiver once this loop returns, so
+			// stop the protocol to unregister it.
+			p.stop(false)
 			return
 		}
 		var scanResult messageScanResult
@@ -2436,6 +2439,8 @@ func (p *Protocol) readLoop() {
 					),
 				)
 			}
+			// As above, unregister the receiver this loop stops reading.
+			p.stop(false)
 			return
 		}
 		msgData := readBuffer.Bytes()[:scanResult.messageLength]

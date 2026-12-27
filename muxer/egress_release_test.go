@@ -100,7 +100,7 @@ func isClosed(c chan struct{}) bool {
 // round-robin of Network/Mux/Egress.hs.
 func TestEgressPraosGrantedInQueueOrder(t *testing.T) {
 	var e egress
-	_, err := e.acquire(newTestSegment(2), nil)
+	_, err := e.acquire(newTestSegment(2), nil, nil)
 	require.NoError(t, err)
 	var waiters []<-chan error
 	for _, id := range []uint16{2, 3, 4} {
