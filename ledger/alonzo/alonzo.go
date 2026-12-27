@@ -656,6 +656,9 @@ func (o *AlonzoTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
+	if err := common.CheckOutputAddress(address); err != nil {
+		return fmt.Errorf("AlonzoTransactionOutput.UnmarshalCBOR: %w", err)
+	}
 	o.OutputAddress = address
 	o.OutputAmount = amount
 	o.OutputDatumHash = datumHash

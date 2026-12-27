@@ -929,6 +929,9 @@ func (o *ShelleyTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
+	if err := common.CheckOutputAddress(address); err != nil {
+		return fmt.Errorf("ShelleyTransactionOutput.UnmarshalCBOR: %w", err)
+	}
 	o.OutputAddress = address
 	o.OutputAmount = tmp.OutputAmount
 	o.SetCbor(cborData)

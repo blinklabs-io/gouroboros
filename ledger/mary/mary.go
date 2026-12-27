@@ -759,6 +759,9 @@ func (o *MaryTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
+	if err := common.CheckOutputAddress(address); err != nil {
+		return fmt.Errorf("MaryTransactionOutput.UnmarshalCBOR: %w", err)
+	}
 	o.OutputAddress = address
 	o.OutputAmount = tmp.OutputAmount
 	o.SetCborReference(cborData)
