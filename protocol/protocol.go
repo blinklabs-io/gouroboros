@@ -75,6 +75,12 @@ const maxReadBufferSize = 16 * 1024 * 1024 // 16MB
 // DefaultRecvQueueSize is the default capacity for the recv queue channel
 const DefaultRecvQueueSize = 55
 
+// SendQueueSize is how many messages a protocol holds queued for sending.
+// SendMessage blocks once it is full, so a client that queues a burst of
+// requests from the goroutine that consumes the replies must keep the burst no
+// larger than this.
+const SendQueueSize = 80
+
 // Protocol implements the base functionality of an Ouroboros mini-protocol
 type Protocol struct {
 	config   ProtocolConfig
@@ -358,7 +364,7 @@ func New(config ProtocolConfig) *Protocol {
 		// The send queue exists from the start, so a message sent before
 		// Start is queued for sendLoop instead of blocking on a nil
 		// channel, and the field is never written after New.
-		sendQueueChan: make(chan outboundMessage, 80),
+		sendQueueChan: make(chan outboundMessage, SendQueueSize),
 		loopsDoneChan: make(chan struct{}),
 	}
 	p.callbackCtx = context.WithValue(
