@@ -392,6 +392,28 @@ func ByKind(kinds map[uint64]Rule) Rule {
 	}
 }
 
+// ByCount accepts an array checked by the rule for its item count, which may
+// be encoded with any length form, or by fallback for other items and counts.
+func ByCount(rules map[int]Rule, fallback Rule) Rule {
+	return func(data []byte) (int, error) {
+		count := 0
+		if _, err := container(data, majorArray, func(_ int, d []byte) (int, error) {
+			count++
+			return Any(d)
+		}); err != nil {
+			return 0, err
+		}
+		h, err := readHead(data)
+		if err != nil {
+			return 0, err
+		}
+		if rule, ok := rules[count]; ok && h.major == majorArray {
+			return rule(data)
+		}
+		return fallback(data)
+	}
+}
+
 // MapOrArray checks a map with mapRule and anything else with arrayRule.
 func MapOrArray(mapRule, arrayRule Rule) Rule {
 	return func(data []byte) (int, error) {

@@ -294,6 +294,16 @@ func TestConwayTransactionAcceptsTagsTheLedgerAllows(t *testing.T) {
 				"a0" + "d90103a0",
 		},
 		{
+			name: "indefinite three-component transaction with tagged auxiliary data",
+			tx: "9f" + tagTestBody(tagTestInputs, tagTestOutputs, tagTestFee) +
+				"a0" + "d90103a0" + "ff",
+		},
+		{
+			name: "one-byte-length three-component transaction with tagged auxiliary data",
+			tx: "9803" + tagTestBody(tagTestInputs, tagTestOutputs, tagTestFee) +
+				"a0" + "d90103a0",
+		},
+		{
 			name: "bignum plutus data",
 			tx: tagTestTx(
 				tagTestBody(tagTestInputs, tagTestOutputs, tagTestFee),

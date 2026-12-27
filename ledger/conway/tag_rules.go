@@ -141,13 +141,12 @@ var (
 	)
 )
 
-// conwayTagRuleTransaction checks a transaction by its component count.
-func conwayTagRuleTransaction(data []byte) (int, error) {
-	if len(data) > 0 && data[0] == 0x83 {
-		return conwayTagRuleTransactionWithoutValidity(data)
-	}
-	return conwayTagRuleTransactionWithValidity(data)
-}
+// conwayTagRuleTransaction checks a transaction by its component count,
+// whatever length encoding the array uses.
+var conwayTagRuleTransaction = cbortags.ByCount(
+	map[int]cbortags.Rule{3: conwayTagRuleTransactionWithoutValidity},
+	conwayTagRuleTransactionWithValidity,
+)
 
 // rejectLeadingTag refuses data that starts with a tag. The typed decoder
 // drops tag 55799 before calling a type's UnmarshalCBOR, so a top-level
