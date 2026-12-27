@@ -906,6 +906,11 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		); err != nil {
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
+		if err := checkConwayScriptRefLanguage(
+			tmp.TxOutputs[idx].TxOutScriptRef,
+		); err != nil {
+			return fmt.Errorf("transaction output %d: %w", idx, err)
+		}
 	}
 	if tmp.TxCollateralReturn != nil {
 		if err := checkMultiAssetEncoding(
@@ -918,10 +923,28 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 		); err != nil {
 			return fmt.Errorf("collateral return: %w", err)
 		}
+		if err := checkConwayScriptRefLanguage(
+			tmp.TxCollateralReturn.TxOutScriptRef,
+		); err != nil {
+			return fmt.Errorf("collateral return: %w", err)
+		}
 	}
 	*b = ConwayTransactionBody(tmp)
 	b.RecordTransactionBodyFieldPresence(fields)
 	b.SetCborReference(cborData)
+	return nil
+}
+
+// checkConwayScriptRefLanguage refuses a reference script in a language
+// the Conway era does not know. The shared script reference decoder accepts
+// Plutus V4 for every era, while Conway's languages end at Plutus V3.
+func checkConwayScriptRefLanguage(ref *common.ScriptRef) error {
+	if ref != nil && ref.Type > common.ScriptRefTypePlutusV3 {
+		return fmt.Errorf(
+			"reference script language %d is not supported in Conway",
+			ref.Type,
+		)
+	}
 	return nil
 }
 
