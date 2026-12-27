@@ -318,3 +318,36 @@ func TestBlockLayoutRepresentableControls(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, fixture))
 }
+
+// A Conway block the decoder read in full but refused for an encoding the
+// ledger does not accept, here tag 55799 on a transaction body, keeps its
+// rejection: it must not reach the raw fallback, where a tampered body would
+// skip the body-hash check.
+func TestBlockLayoutRepresentableKeepsEncodingRejection(t *testing.T) {
+	t.Parallel()
+	blockCbor, err := hex.DecodeString(strings.TrimSpace(testdata.ConwayBlockHex))
+	require.NoError(t, err)
+	var components []cbor.RawMessage
+	_, err = cbor.Decode(blockCbor, &components)
+	require.NoError(t, err)
+	var bodies []cbor.RawMessage
+	_, err = cbor.Decode(components[1], &bodies)
+	require.NoError(t, err)
+	require.NotEmpty(t, bodies)
+	bodies[0] = append([]byte{0xd9, 0xd9, 0xf7}, bodies[0]...)
+	components[1], err = cbor.Encode(bodies)
+	require.NoError(t, err)
+	tagged, err := cbor.Encode(components)
+	require.NoError(t, err)
+
+	_, err = ledger.NewBlockFromCbor(
+		ledger.BlockTypeConway,
+		tagged,
+		common.VerifyConfig{
+			SkipBodyHashValidation: true,
+			SkipHeaderValidation:   true,
+		},
+	)
+	require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
+	require.True(t, blockLayoutRepresentable(ledger.BlockTypeConway, tagged))
+}

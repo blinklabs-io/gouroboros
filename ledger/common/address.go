@@ -764,7 +764,8 @@ func CheckOutputAddress(a Address) error {
 	switch a.Type() {
 	case AddressTypeNoneKey, AddressTypeNoneScript:
 		return fmt.Errorf(
-			"reward address type %d is not a valid output address",
+			"%w: reward address type %d is not a valid output address",
+			ErrDecodeNotAccepted,
 			a.Type(),
 		)
 	default:

@@ -40,8 +40,9 @@ import (
 // and validate that layout.
 //
 // A decode that fails only because a value exceeded a CDDL bound (a
-// transaction count, a signer bitfield) read the whole layout, so it counts
-// as representable and keeps its rejection.
+// transaction count, a signer bitfield) or held an encoding the ledger does
+// not accept (a misplaced tag, a reward address as an output address) read
+// the whole layout, so it counts as representable and keeps its rejection.
 //
 // Asking the decoder beats matching on error types, which every era would
 // have to keep in sync: the body-hash checks return a typed
@@ -60,8 +61,10 @@ func blockLayoutRepresentable(blockType uint, raw []byte) bool {
 			SkipHeaderValidation:   true,
 		},
 	)
-	// A bound violation was read in full: the verdict stands.
-	return err == nil || errors.Is(err, lcommon.ErrDecodeBoundExceeded)
+	// A bound violation or an encoding the ledger does not accept was read
+	// in full: the verdict stands.
+	return err == nil || errors.Is(err, lcommon.ErrDecodeBoundExceeded) ||
+		errors.Is(err, lcommon.ErrDecodeNotAccepted)
 }
 
 // blockHeaderBodyMinFields is the number of leading block-header-body fields

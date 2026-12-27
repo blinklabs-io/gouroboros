@@ -941,7 +941,8 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 func checkConwayScriptRefLanguage(ref *common.ScriptRef) error {
 	if ref != nil && ref.Type > common.ScriptRefTypePlutusV3 {
 		return fmt.Errorf(
-			"reference script language %d is not supported in Conway",
+			"%w: reference script language %d is not supported in Conway",
+			common.ErrDecodeNotAccepted,
 			ref.Type,
 		)
 	}

@@ -15,9 +15,10 @@
 package conway
 
 import (
-	"errors"
+	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/internal/cbortags"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
 // The rules below list the positions of the Conway CDDL where cardano-ledger
@@ -153,7 +154,10 @@ var conwayTagRuleTransaction = cbortags.ByCount(
 // decode entry point has to look at the bytes itself.
 func rejectLeadingTag(data []byte) error {
 	if len(data) > 0 && data[0]>>5 == 6 {
-		return errors.New("item must not start with a CBOR tag")
+		return fmt.Errorf(
+			"%w: item must not start with a CBOR tag",
+			common.ErrDecodeNotAccepted,
+		)
 	}
 	return nil
 }

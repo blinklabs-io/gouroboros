@@ -86,3 +86,14 @@ func TestOutputRejectsRewardAddress(t *testing.T) {
 		}
 	}
 }
+
+// A reward address in an output is a read encoding the ledger refuses, not
+// an unreadable layout.
+func TestCheckOutputAddressRejectionIsNotAccepted(t *testing.T) {
+	t.Parallel()
+	addr, err := common.NewAddressFromBytes(
+		append([]byte{0xe0}, make([]byte, 28)...),
+	)
+	require.NoError(t, err)
+	require.ErrorIs(t, common.CheckOutputAddress(addr), common.ErrDecodeNotAccepted)
+}

@@ -31,6 +31,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
 const (
@@ -110,7 +112,11 @@ func readHead(data []byte) (head, error) {
 }
 
 func tagError(number uint64) error {
-	return fmt.Errorf("CBOR tag %d is not allowed here", number)
+	return fmt.Errorf(
+		"%w: CBOR tag %d is not allowed here",
+		common.ErrDecodeNotAccepted,
+		number,
+	)
 }
 
 // walk returns the length of the first item in data, refusing any tag in
