@@ -40,6 +40,8 @@ type Client struct {
 	// request can follow MsgQuit onto the wire.
 	sendMutex sync.Mutex
 	quitting  atomic.Bool
+	// quitChan is closed when Stop begins, before it waits for sendMutex.
+	quitChan  chan struct{}
 	onceStart sync.Once
 	onceStop  sync.Once
 }
@@ -52,6 +54,7 @@ func NewClient(protoOptions protocol.ProtocolOptions, cfg *Config) *Client {
 	c := &Client{
 		config:           cfg,
 		notificationChan: make(chan protocol.Message),
+		quitChan:         make(chan struct{}),
 	}
 	c.callbackContext = CallbackContext{
 		Client:             c,
@@ -107,9 +110,12 @@ func (c *Client) Stop(ctx context.Context) error {
 				"protocol", ProtocolName,
 				"connection_id", c.callbackContext.ConnectionId.String(),
 			)
+		c.quitting.Store(true)
+		// A refill holds sendMutex until the send queue has taken it all,
+		// which can need further replies to be read.
+		close(c.quitChan)
 		c.sendMutex.Lock()
 		defer c.sendMutex.Unlock()
-		c.quitting.Store(true)
 		err = stopping.SendDone(ctx, c.Protocol, NewMsgQuit())
 	})
 	if err := c.Protocol.Stop(ctx); err != nil {
@@ -160,6 +166,17 @@ func (c *Client) notificationLoop() {
 		c.notificationRunning = false
 		c.busyMutex.Unlock()
 	}()
+	// Refills are queued on their own goroutine: queueing can block until the
+	// protocol has handled further replies, which this loop must keep taking.
+	// A refill is asked for only once every earlier request has been
+	// answered, so one slot is enough for the ask never to block.
+	refillChan := make(chan int, 1)
+	defer close(refillChan)
+	if !c.RunLoop("notification requester", func() {
+		c.requestLoop(refillChan)
+	}) {
+		return
+	}
 	for {
 		// Wait for a notification to be received
 		select {
@@ -190,16 +207,24 @@ func (c *Client) notificationLoop() {
 		}
 		// Request the next notification(s)
 		msgCount := max(c.config.PipelineLimit, 1)
+		c.pipelinedRequestNext = msgCount - 1
 		c.busyMutex.Unlock()
-		if err := c.sendRequests(msgCount); err != nil {
+		if c.quitting.Load() {
+			return
+		}
+		refillChan <- msgCount
+	}
+}
+
+// requestLoop queues the refills the notification loop asks for.
+func (c *Client) requestLoop(refillChan <-chan int) {
+	for count := range refillChan {
+		if err := c.sendRequests(count); err != nil {
 			if !errors.Is(err, protocol.ErrProtocolShuttingDown) {
 				c.SendError(err)
 			}
 			return
 		}
-		c.busyMutex.Lock()
-		c.pipelinedRequestNext = msgCount - 1
-		c.busyMutex.Unlock()
 	}
 }
 
@@ -287,6 +312,7 @@ func (c *Client) handleVotesOffer(msg protocol.Message) {
 }
 
 // deliverNotification hands msg to the notification loop. It also gives up
+// once Stop has begun, when the notification is no longer wanted, and
 // once the protocol is stopping: the loop may already have returned (a
 // failing NotificationFunc stops the protocol and ends it), and DoneChan
 // closes only after this receive loop handler returns, so waiting on DoneChan
@@ -295,6 +321,7 @@ func (c *Client) deliverNotification(msg protocol.Message) {
 	select {
 	case <-c.DoneChan():
 	case <-c.StopChan():
+	case <-c.quitChan:
 	case c.notificationChan <- msg:
 	}
 }
