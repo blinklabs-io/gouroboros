@@ -33,14 +33,9 @@ func wireFields(t *testing.T, data VersionData) int {
 	return len(fields)
 }
 
-// The node-to-node versions this node proposes: 14 and 15 carry four data
-// fields [magic, initiatorOnly, peerSharing 0|1, query]; 16 and 17 add the
-// Peras field. The reference moved that field from 16 to 17 (ouroboros-network
-// 7732e7ec, cardano-diffusion NodeToNode/Version.hs, minPerasVersion), so
-// version 16 is proposed with five fields for peers on the earlier release
-// and a peer on the later one, which offers 17, never decodes it. Every
-// version from 14 runs keep-alive, full duplex and peer sharing with the
-// two-mode encoding.
+// Versions 14 through 16 carry four fields. The Peras capability is
+// introduced at version 17, independently of which later versions a peer
+// enables.
 func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 	const magic = 764824073
 	versions := GetProtocolVersionsNtN()
@@ -50,7 +45,7 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 	}{
 		{14, 4},
 		{15, 4},
-		{16, 5},
+		{16, 4},
 		{17, 5},
 	} {
 		require.Contains(t, versions, test.version)
@@ -78,7 +73,7 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 				want = 1
 			}
 			require.Equal(t, want, fields[2], "version %d", test.version)
-			// The Peras field is carried, and only carried, from 16.
+			// The Peras field is carried, and only carried, from 17.
 			_, carriesPeras := data.(interface{ PerasSupported() bool })
 			require.Equal(t, test.fields == 5, carriesPeras)
 			decoded, err := info.NewVersionDataFromCborFunc(encoded)
@@ -86,15 +81,13 @@ func TestNodeToNodeVersionsMatchReference(t *testing.T) {
 			require.Equal(t, peerSharing, decoded.PeerSharing())
 		}
 	}
-	// Without the Peras option the version 16 and 17 field is sent as false.
+	// Without the Peras option the version 17 field is sent as false.
 	data := GetProtocolVersionMap(
 		ProtocolModeNodeToNode, magic, DiffusionModeInitiatorOnly, true, false,
 	)
-	for _, version := range []uint16{16, 17} {
-		peras, ok := data[version].(interface{ PerasSupported() bool })
-		require.True(t, ok)
-		require.False(t, peras.PerasSupported())
-	}
+	peras, ok := data[17].(interface{ PerasSupported() bool })
+	require.True(t, ok)
+	require.False(t, peras.PerasSupported())
 }
 
 // The latest node-to-client version of the reference
@@ -151,7 +144,7 @@ func TestNodeToNodeVersionDataWireFormByVersion(t *testing.T) {
 	}{
 		{14, four, [][]byte{four}, [][]byte{five}},
 		{15, four, [][]byte{four}, [][]byte{five}},
-		{16, five, [][]byte{four, five}, nil},
+		{16, four, [][]byte{four, five}, nil},
 		{17, five, [][]byte{five}, [][]byte{four}},
 	} {
 		data := table[test.version]

@@ -28,12 +28,12 @@ import (
 // network magic is the local one, already checked equal; the diffusion mode
 // is initiator-only if either side is; peer sharing and Peras support hold
 // only if both sides offer them; query is set if either side asks. Every
-// rule is commutative and idempotent, so a peer that combines the agreed
-// data with its own again reaches the same result. DMQ node-to-node
+// field agreement is commutative and idempotent. DMQ node-to-node
 // versions share the Cardano data type but not its rule: dmq-node also
 // disables peer sharing when the agreed mode is initiator-only, so the
 // version decides. Version 16 data may have four or five fields, and a pair
-// of one of each, in either order, agrees as the four-field data. Data of a
+// of one of each has no Peras support. Its wire form matches the remote
+// data so a legacy five-field client can decode MsgAcceptVersion. Data of a
 // type it does not know, or of other mismatched types, is returned as local. A table entry held as a pointer agrees as the value
 // it points to.
 func agreedVersionData(
@@ -58,11 +58,23 @@ func agreedVersionData(
 			return agreedVersionDataNtN11(l, r)
 		}
 	case protocol.VersionDataNtN13andUp:
-		// A four-field local table entry for version 16 (a caller's own
-		// version map) agreed with five-field remote data: the agreement is
-		// four fields, the same result as the reverse pair below.
 		if r, ok := remote.(protocol.VersionDataNtN16andUp); ok {
-			remote = fourFieldNtN(r)
+			four := fourFieldNtN(r)
+			if version == 16 {
+				// Legacy clients cannot decode a four-field acceptance. The
+				// local four-field table does not offer Peras, so it stays off.
+				agreed := agreedVersionDataNtN11(
+					l.VersionDataNtN11to12,
+					four.VersionDataNtN11to12,
+				)
+				return protocol.VersionDataNtN16andUp{
+					CborNetworkMagic:                       agreed.CborNetworkMagic,
+					CborInitiatorAndResponderDiffusionMode: agreed.DiffusionMode(),
+					CborPeerSharing:                        agreed.CborPeerSharing,
+					CborQuery:                              agreed.CborQuery,
+				}
+			}
+			remote = four
 		}
 		if r, ok := remote.(protocol.VersionDataNtN13andUp); ok {
 			l.VersionDataNtN11to12 = agreedVersionDataNtN11(
