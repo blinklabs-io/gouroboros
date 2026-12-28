@@ -68,6 +68,8 @@ func WithNetworkMagic(networkMagic uint32) ConnectionOptionFunc {
 // data are rejected by NewConnection before handshaking. Without this option,
 // the default version map is unchanged. Entries are copied when this option is
 // created, so later caller changes cannot alter a connection's proposal.
+// Query mode requires every selected entry to support queries. Historical wire
+// encodings do not enable capabilities below their supported version.
 func WithProtocolVersionMap(
 	versions protocol.ProtocolVersionMap,
 ) ConnectionOptionFunc {

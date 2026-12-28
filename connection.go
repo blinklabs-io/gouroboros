@@ -276,6 +276,12 @@ func (c *Connection) protocolVersionMap() (protocol.ProtocolVersionMap, error) {
 				entry.CborPeerSharing,
 			)
 		}
+		if c.queryMode && !data.Query() {
+			return nil, fmt.Errorf(
+				"protocol version %d does not support handshake queries",
+				version,
+			)
+		}
 		if data.NetworkMagic() != expected.NetworkMagic() ||
 			data.Query() != expected.Query() ||
 			data.DiffusionMode() != expected.DiffusionMode() ||
@@ -286,13 +292,21 @@ func (c *Connection) protocolVersionMap() (protocol.ProtocolVersionMap, error) {
 			)
 		}
 		if peras, ok := data.(protocol.VersionDataNtN16andUp); ok &&
-			peras.CborPerasSupport &&
-			c.perasVotesConfig == nil {
-			return nil, fmt.Errorf(
-				"protocol version %d advertises Peras without a configuration",
-				version,
-			)
+			peras.CborPerasSupport {
+			if version < 17 {
+				return nil, fmt.Errorf(
+					"protocol version %d cannot advertise Peras support",
+					version,
+				)
+			}
+			if c.perasVotesConfig == nil {
+				return nil, fmt.Errorf(
+					"protocol version %d advertises Peras without a configuration",
+					version,
+				)
+			}
 		}
+
 		selected[version] = data
 	}
 	return selected, nil
@@ -983,6 +997,11 @@ func (c *Connection) setupConnection() error {
 	if c.useDMQProtocol && c.useNodeToNodeProto {
 		return errors.New("WithDMQ and WithNodeToNode are mutually exclusive")
 	}
+	protoVersions, err := c.protocolVersionMap()
+	if err != nil {
+		return err
+	}
+
 	// Start Goroutine to shutdown when doneChan is closed
 	doneChan := make(chan any)
 	c.setupMu.Lock()
@@ -1067,10 +1086,6 @@ func (c *Connection) setupConnection() error {
 	} else {
 		protoOptions.Role = protocol.ProtocolRoleClient
 	}
-	protoVersions, err := c.protocolVersionMap()
-	if err != nil {
-		return err
-	}
 	// Perform handshake
 	var handshakeFullDuplex bool
 	handshakeOptions := []handshake.HandshakeOptionFunc{}
@@ -1086,6 +1101,12 @@ func (c *Connection) setupConnection() error {
 			func(ctx handshake.CallbackContext, version uint16, versionData protocol.VersionData) error {
 				// Only a query reply finishes without a negotiated version,
 				// and mini-protocols are not started in query mode.
+				if c.queryMode &&
+					(version != 0 || c.queryReplyVersionMap == nil) {
+					return errors.New(
+						"handshake query finished without a query reply",
+					)
+				}
 				knownVersion := protocol.GetProtocolVersion(version).
 					NewVersionDataFromCborFunc != nil
 				if !c.queryMode && (!knownVersion || versionData == nil) {
@@ -1240,7 +1261,7 @@ func (c *Connection) setupConnection() error {
 			}
 			c.leiosVotes = leiosVotes
 		}
-		if c.perasVotesConfig != nil {
+		if c.perasVotesConfig != nil && c.handshakeVersion >= 17 {
 			if versionData, ok := c.handshakeVersionData.(interface {
 				PerasSupported() bool
 			}); ok && versionData.PerasSupported() {
