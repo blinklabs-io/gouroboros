@@ -337,8 +337,17 @@ func (b AllegraTransactionBody) MarshalCBOR() ([]byte, error) {
 		return b.Cbor(), nil
 	}
 	b.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tAllegraTransactionBody AllegraTransactionBody
+	encoded, err := cbor.Encode((*tAllegraTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AllegraTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,

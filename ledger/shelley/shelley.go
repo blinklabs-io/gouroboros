@@ -525,8 +525,17 @@ func (b *ShelleyTransactionBody) MarshalCBOR() ([]byte, error) {
 	}
 	body := *b
 	body.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tShelleyTransactionBody ShelleyTransactionBody
+	encoded, err := cbor.Encode((*tShelleyTransactionBody)(&body))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ShelleyTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&body,
+		encoded,
 		0,
 		1,
 		2,
@@ -1073,7 +1082,8 @@ func (w *ShelleyTransactionWitnessSet) MarshalCBOR() ([]byte, error) {
 	if w.Cbor() != nil {
 		return w.Cbor(), nil
 	}
-	return cbor.EncodeGeneric(w)
+	type tShelleyTransactionWitnessSet ShelleyTransactionWitnessSet
+	return cbor.Encode((*tShelleyTransactionWitnessSet)(w))
 }
 
 func (w ShelleyTransactionWitnessSet) Vkey() []common.VkeyWitness {

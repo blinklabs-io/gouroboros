@@ -787,8 +787,17 @@ func (b BabbageTransactionBody) MarshalCBOR() ([]byte, error) {
 		return b.Cbor(), nil
 	}
 	b.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tBabbageTransactionBody BabbageTransactionBody
+	encoded, err := cbor.Encode((*tBabbageTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"BabbageTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -1291,7 +1300,8 @@ func (o *BabbageTransactionOutput) MarshalCBOR() ([]byte, error) {
 		}
 		return cbor.Encode(&tmpOutput)
 	}
-	return cbor.EncodeGeneric(o)
+	type tBabbageTransactionOutput BabbageTransactionOutput
+	return cbor.Encode((*tBabbageTransactionOutput)(o))
 }
 
 func (o BabbageTransactionOutput) MarshalJSON() ([]byte, error) {
