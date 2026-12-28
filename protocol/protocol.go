@@ -99,10 +99,13 @@ type Protocol struct {
 	loopsDoneChan chan struct{}
 	// callbackCtx is the context returned by CallbackContext. It is built
 	// once so that a callback on a hot path does not allocate one.
-	callbackCtx          context.Context
-	muxerSendChan        chan *muxer.Segment
-	muxerRecvChan        chan *muxer.Segment
-	muxerDoneChan        chan bool
+	callbackCtx   context.Context
+	muxerSendChan chan *muxer.Segment
+	muxerRecvChan chan *muxer.Segment
+	muxerDoneChan chan bool
+	// muxerSenderDone is closed once the muxer's sender for this protocol has
+	// returned, after which nothing handed to muxerSendChan is written.
+	muxerSenderDone      <-chan struct{}
 	sendQueueChan        chan outboundMessage
 	recvDoneChan         chan struct{}
 	recvQueueChan        chan inboundMessage
@@ -393,7 +396,7 @@ func (p *Protocol) ensureRegistered() {
 		// connection-wide reassembly allowance before any segment can
 		// arrive for it.
 		p.config.Muxer.RaiseReadBufferBudget(p.config.maxReadBufferSize())
-		p.muxerSendChan, p.muxerRecvChan, p.muxerDoneChan = p.config.Muxer.RegisterProtocol(
+		p.muxerSendChan, p.muxerRecvChan, p.muxerDoneChan, p.muxerSenderDone = p.config.Muxer.RegisterProtocolWithSenderDone(
 			p.config.ProtocolId,
 			muxerProtocolRole,
 		)
@@ -1838,10 +1841,12 @@ waitSendReadyChan:
 			if handedOver {
 				// The earlier fragments are with the muxer, which keeps
 				// taking this message's fragments after the protocol
-				// stops, so the peer never sees a truncated message. Only
-				// the end of the connection abandons the rest.
+				// stops, so the peer never sees a truncated message. The
+				// rest is abandoned only once the sender has returned: at
+				// the end of the connection, or because the stop reached
+				// it before it took the first fragment.
 				select {
-				case <-p.muxerDoneChan:
+				case <-p.muxerSenderDone:
 					return
 				case p.muxerSendChan <- segment:
 				}

@@ -1291,12 +1291,27 @@ func (m *Muxer) RegisterProtocol(
 	protocolId uint16,
 	protocolRole ProtocolRole,
 ) (chan *Segment, chan *Segment, chan bool) {
+	sendChan, recvChan, doneChan, _ := m.RegisterProtocolWithSenderDone(
+		protocolId,
+		protocolRole,
+	)
+	return sendChan, recvChan, doneChan
+}
+
+// RegisterProtocolWithSenderDone is RegisterProtocol that also returns a
+// channel closed once the role's sender has returned. A protocol that hands
+// the muxer a message in fragments watches it, because segments handed to a
+// sender that has returned are never written.
+func (m *Muxer) RegisterProtocolWithSenderDone(
+	protocolId uint16,
+	protocolRole ProtocolRole,
+) (chan *Segment, chan *Segment, chan bool, <-chan struct{}) {
 	m.waitGroupMutex.Lock()
 	defer m.waitGroupMutex.Unlock()
 	// Check for shutdown
 	select {
 	case <-m.doneChan:
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	default:
 	}
 	if m.registerHook != nil {
@@ -1319,7 +1334,7 @@ func (m *Muxer) RegisterProtocol(
 	select {
 	case <-m.doneChan:
 		m.protocolReceiversMutex.Unlock()
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	default:
 	}
 	// A suspended role keeps its receiver, so ingress that arrived while
@@ -1478,7 +1493,7 @@ func (m *Muxer) RegisterProtocol(
 			}
 		}
 	})
-	return senderChan, receiver, m.doneChan
+	return senderChan, receiver, m.doneChan, sender.finished
 }
 
 // senderFinished marks a sender's goroutine as returned and forgets the
