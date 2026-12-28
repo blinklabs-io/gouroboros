@@ -599,6 +599,9 @@ func decodeDijkstraLeiosCertificate(
 	if isCborNull(raw) {
 		return nil, nil
 	}
+	if err := rejectIndefiniteByteStrings(raw, nil); err != nil {
+		return nil, fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
+	}
 	var cert DijkstraLeiosCertificate
 	if _, err := cbor.Decode(raw, &cert); err != nil {
 		return nil, fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
@@ -615,6 +618,9 @@ func decodeDijkstraPerasCertificate(
 ) ([]byte, error) {
 	if isCborNull(raw) {
 		return nil, nil
+	}
+	if err := rejectIndefiniteByteStrings(raw, nil); err != nil {
+		return nil, fmt.Errorf("decode Dijkstra Peras certificate: %w", err)
 	}
 	var cert []byte
 	if _, err := cbor.Decode(raw, &cert); err != nil {
@@ -952,7 +958,7 @@ type DijkstraTransactionOutput struct {
 }
 
 func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionOutput.UnmarshalCBOR: definite length form: %w",
@@ -1085,7 +1091,7 @@ type DijkstraGuards struct {
 }
 
 func (g *DijkstraGuards) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraGuards.UnmarshalCBOR: definite length form: %w",
@@ -1588,7 +1594,7 @@ type DijkstraTransactionBody struct {
 }
 
 func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionBody.UnmarshalCBOR: definite length form: %w",
@@ -2138,7 +2144,7 @@ type DijkstraSubTransactionBody struct {
 }
 
 func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraSubTransactionBody.UnmarshalCBOR: definite length form: %w",
@@ -2567,7 +2573,7 @@ func (w DijkstraTransactionWitnessSet) MarshalCBOR() ([]byte, error) {
 }
 
 func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, witnessSetOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, witnessSetOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionWitnessSet.UnmarshalCBOR: definite length form: %w",
@@ -3400,6 +3406,9 @@ func decodeAuxiliaryDataInto(
 	if isCborNull(raw) {
 		return nil
 	}
+	if err := rejectIndefiniteAuxiliaryBytes(raw); err != nil {
+		return fmt.Errorf("decode Dijkstra auxiliary data: %w", err)
+	}
 	aux, err := common.DecodeAuxiliaryDataForEra(
 		raw,
 		common.AuxiliaryDataEraDijkstra,
@@ -3414,6 +3423,20 @@ func decodeAuxiliaryDataInto(
 	}
 	*metadata = md
 	return nil
+}
+
+// auxiliaryMetadataPaths locate the metadata of the tagged-map and the
+// Shelley-MA array forms of auxiliary data.
+var auxiliaryMetadataPaths = [][]int{{0}}
+
+// rejectIndefiniteAuxiliaryBytes refuses an indefinite-length byte string in
+// auxiliary data other than in its metadata, whose reader accepts it. A
+// metadata map written without a wrapper is metadata throughout.
+func rejectIndefiniteAuxiliaryBytes(raw []byte) error {
+	if len(raw) > 0 && raw[0]>>5 == 5 {
+		return nil
+	}
+	return rejectIndefiniteByteStrings(raw, auxiliaryMetadataPaths)
 }
 
 func isCborNull(raw cbor.RawMessage) bool {

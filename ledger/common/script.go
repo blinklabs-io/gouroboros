@@ -1384,18 +1384,6 @@ func validateNativeScriptConstructor(
 			constructor,
 		)
 	}
-	// Dijkstra (protocol version 12) is the first era whose maximum
-	// constructor is nativeScriptRequireGuardConstructor, and the first in
-	// which the reference ledger accepts indefinite-length byte strings
-	// (decodeBytesDefOrIndef). Earlier eras accept only the definite form.
-	if pubkey, ok := item.(*NativeScriptPubkey); ok &&
-		pubkey.hashIndefinite &&
-		maxConstructor < nativeScriptRequireGuardConstructor {
-		return errors.New(
-			"decode native script key hash: " +
-				"expected a definite-length byte string",
-		)
-	}
 	switch item := script.Item().(type) {
 	case *NativeScriptNofK:
 		for _, child := range item.Scripts {
@@ -1501,18 +1489,11 @@ type NativeScriptPubkey struct {
 	cbor.StructAsArray
 	Type uint
 	Hash []byte
-	// hashIndefinite records that Hash was encoded as an indefinite-length
-	// byte string. The reference ledger reads byte strings with
-	// decodeBytesDefOrIndef from protocol version 12 (Dijkstra) and with
-	// decodeBytesDefinite before it, so the era validation rejects this
-	// form for earlier eras (see validateNativeScriptConstructor).
-	hashIndefinite bool
 }
 
-// UnmarshalCBOR requires the signature hash to match its ledger-defined width.
-// The hash may be a definite- or an indefinite-length byte string; whether
-// the indefinite form is allowed depends on the era and is checked by
-// ValidateNativeScriptConstructors.
+// UnmarshalCBOR requires the signature hash to match its ledger-defined width
+// and to be a definite-length byte string, which is all the reference
+// ledger's decodeBytes accepts in any era.
 func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 	// Check the element count before decoding into a slice, which
 	// allocates in proportion to the item count. For an indefinite array
@@ -1540,23 +1521,7 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 			len(fields),
 		)
 	}
-	_, _, hashIndefinite, err := byteStringHeader(fields[1])
-	if err != nil {
-		return fmt.Errorf("decode native script key hash: %w", err)
-	}
-	if hashIndefinite {
-		var hash [Blake2b224Size]byte
-		if err := unmarshalByteStringDefOrIndef(
-			fields[1],
-			hash[:],
-			"native script key hash",
-		); err != nil {
-			return fmt.Errorf(
-				"NativeScriptPubkey.UnmarshalCBOR: unmarshal byte string def or indef: %w",
-				err,
-			)
-		}
-	} else if err := validateFixedLengthByteString(
+	if err := validateFixedLengthByteString(
 		fields[1],
 		Blake2b224Size,
 		"native script key hash",
@@ -1581,7 +1546,6 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 			len(decoded.Hash),
 		)
 	}
-	decoded.hashIndefinite = hashIndefinite
 	*s = NativeScriptPubkey(decoded)
 	return nil
 }
@@ -1651,21 +1615,15 @@ type NativeScriptInvalidHereafter struct {
 	Slot uint64
 }
 
-// nativeScriptRequireGuardConstructor is the Dijkstra-era script_require_guard
-// constructor, the highest native-script constructor of that era.
-const nativeScriptRequireGuardConstructor = 6
-
 type NativeScriptRequireGuard struct {
 	cbor.StructAsArray
 	Type       uint
 	Credential Credential
 }
 
-// UnmarshalCBOR decodes script_require_guard = [6, credential]. The
-// constructor exists only from Dijkstra (protocol version 12), where the
-// reference ledger reads byte strings with decodeBytesDefOrIndef, so the
-// credential hash may be a definite- or indefinite-length byte string.
-// Earlier eras reject the constructor in ValidateNativeScriptConstructors.
+// UnmarshalCBOR decodes script_require_guard = [6, credential]. The credential
+// hash must be a definite-length byte string. The constructor exists only
+// from Dijkstra; earlier eras reject it in ValidateNativeScriptConstructors.
 func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 	// Bound the element count, definite or indefinite, before decoding
 	// into a slice (see NativeScriptPubkey.UnmarshalCBOR).
@@ -1699,7 +1657,7 @@ func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 			err,
 		)
 	}
-	if err := decoded.Credential.unmarshalCBOR(fields[1], true); err != nil {
+	if err := decoded.Credential.UnmarshalCBOR(fields[1]); err != nil {
 		return fmt.Errorf(
 			"NativeScriptRequireGuard.UnmarshalCBOR: decode credential: %w",
 			err,

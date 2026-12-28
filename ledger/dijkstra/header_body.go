@@ -140,7 +140,7 @@ func decodeDijkstraHeaderBody(
 	requireLeios bool,
 ) (babbage.BabbageBlockHeaderBody, []cbor.RawMessage, error) {
 	var body babbage.BabbageBlockHeaderBody
-	cborData, err := definiteLengthForm(wireBody)
+	cborData, err := wireDefiniteForm(wireBody)
 	if err != nil {
 		return body, nil, fmt.Errorf(
 			"decodeDijkstraHeaderBody: definite length form: %w",

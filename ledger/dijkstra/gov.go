@@ -38,7 +38,7 @@ type DijkstraProposalProcedure struct {
 }
 
 func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraProposalProcedure.UnmarshalCBOR: definite length form: %w",
@@ -152,7 +152,7 @@ func (g DijkstraGovAction) ToPlutusData() (data.PlutusData, error) {
 }
 
 func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraGovAction.UnmarshalCBOR: definite length form: %w",
