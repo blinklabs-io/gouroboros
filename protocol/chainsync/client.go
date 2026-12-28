@@ -1230,6 +1230,13 @@ func (c *Client) ReintersectContext(
 	ctx context.Context,
 	points []pcommon.Point,
 ) (pcommon.Point, Tip, error) {
+	// A call that has already expired must leave a running sync alone.
+	if err := ctx.Err(); err != nil {
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: %w",
+			err,
+		)
+	}
 	proto, readyChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
@@ -1297,9 +1304,7 @@ func (c *Client) ReintersectContext(
 			err,
 		)
 	}
-	// Cancellation no longer applies: the new sync starts as one step.
-	//nolint:contextcheck
-	if err := c.sendInitialRequestAndStartSyncLoop(); err != nil {
+	if err := c.startSync(ctx); err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
 			"Client.Reintersect: send initial request and start sync loop: %w",
 			err,
@@ -1423,6 +1428,10 @@ func (c *Client) quiesceSync(
 			break
 		}
 		c.busyMutex.Unlock()
+		// Do not stop the newer loop for a caller that has given up.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 
 	// Wait for every unanswered MsgRequestNext.
@@ -1546,6 +1555,12 @@ func (c *Client) StopAfterDrain(ctx context.Context) error {
 }
 
 func (c *Client) sendInitialRequestAndStartSyncLoop() error {
+	return c.startSync(context.Background())
+}
+
+// startSync is sendInitialRequestAndStartSyncLoop bounded by ctx, which covers
+// the enqueue of the first request.
+func (c *Client) startSync(ctx context.Context) error {
 	c.lifecycleMutex.Lock()
 	if c.lifecycleState != clientStateRunning ||
 		c.readyForNextBlockChan == nil {
@@ -1563,7 +1578,7 @@ func (c *Client) sendInitialRequestAndStartSyncLoop() error {
 	if c.testInitialRequestBeforeEnqueue != nil {
 		c.testInitialRequestBeforeEnqueue()
 	}
-	if err := c.sendRequestNext(proto); err != nil {
+	if err := c.sendRequestNextContext(ctx, proto); err != nil {
 		c.syncLoopWaitGroup.Done()
 		return fmt.Errorf(
 			"Client.sendInitialRequestAndStartSyncLoop: send request next: %w",
@@ -1586,6 +1601,8 @@ func (c *Client) sendInitialRequestAndStartSyncLoop() error {
 	loopDone := make(chan struct{})
 	c.syncLoopStop = make(chan struct{})
 	c.syncLoopDone = loopDone
+	// The loop outlives this call, so ctx does not apply to it.
+	//nolint:contextcheck
 	go func() {
 		defer c.syncLoopWaitGroup.Done()
 		defer close(loopDone)
@@ -1797,10 +1814,19 @@ func (c *Client) requestFindIntersect(
 // its RollForward or RollBackward arrives. The count is raised before the send
 // so that a reply can never be observed ahead of its request.
 func (c *Client) sendRequestNext(proto *protocol.Protocol) error {
+	return c.sendRequestNextContext(context.Background(), proto)
+}
+
+func (c *Client) sendRequestNextContext(
+	ctx context.Context,
+	proto *protocol.Protocol,
+) error {
 	c.lifecycleMutex.Lock()
 	c.outstandingRequestNext++
 	c.lifecycleMutex.Unlock()
-	if err := proto.SendMessage(NewMsgRequestNext()); err != nil {
+	if err := proto.SendMessageContext(
+		ctx, NewMsgRequestNext(),
+	); err != nil {
 		c.requestNextAnswered()
 		return fmt.Errorf("Client.sendRequestNext: send message: %w", err)
 	}

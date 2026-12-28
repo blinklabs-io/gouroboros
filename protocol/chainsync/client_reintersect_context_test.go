@@ -74,3 +74,60 @@ func TestReintersectContextCancel(t *testing.T) {
 	answer <- struct{}{}
 	require.NoError(t, recv(t, next, "the next call"))
 }
+
+// An expired call leaves a running sync alone, and a context that ends just
+// before the new sync's first request starts no sync.
+func TestReintersectContextExpiry(t *testing.T) {
+	t.Parallel()
+	quit := make(chan struct{})
+	t.Cleanup(func() { close(quit) })
+	serverCfg, err := NewConfig(
+		WithFindIntersectFunc(func(
+			_ CallbackContext, points []pcommon.Point,
+		) (pcommon.Point, Tip, error) {
+			return points[0], Tip{BlockNumber: 9}, nil
+		}),
+		WithRequestNextFunc(func(CallbackContext) error {
+			<-quit
+			return nil
+		}),
+	)
+	require.NoError(t, err)
+	clientCfg, err := NewConfig(WithRollForwardFunc(
+		func(CallbackContext, uint, any, Tip) error { return nil },
+	))
+	require.NoError(t, err)
+
+	t.Run("already expired", func(t *testing.T) {
+		client, _ := newTipWorkerPair(t, serverCfg, clientCfg)
+		require.NoError(t, client.Sync(nil))
+		client.lifecycleMutex.Lock()
+		loopStop := client.syncLoopStop
+		client.lifecycleMutex.Unlock()
+		require.NotNil(t, loopStop)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, _, err := client.ReintersectContext(ctx, nil)
+		require.ErrorIs(t, err, context.Canceled)
+		select {
+		case <-loopStop:
+			t.Fatal("the expired call stopped the running sync")
+		default:
+		}
+	})
+
+	t.Run("expires before the first request", func(t *testing.T) {
+		client, _ := newTipWorkerPair(t, serverCfg, clientCfg)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		client.testInitialRequestBeforeEnqueue = cancel
+
+		_, _, err := client.ReintersectContext(ctx, nil)
+		require.ErrorIs(t, err, context.Canceled)
+		client.lifecycleMutex.Lock()
+		defer client.lifecycleMutex.Unlock()
+		require.Nil(t, client.syncLoopStop)
+		require.Zero(t, client.outstandingRequestNext)
+	})
+}
