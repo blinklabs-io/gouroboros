@@ -82,8 +82,14 @@ type egress struct {
 }
 
 // acquire waits for the segment's turn to write, reporting whether it had to
-// wait. A nil error means the caller must call release when done.
-func (e *egress) acquire(s *Segment, done <-chan bool) (bool, error) {
+// wait. A wait ends without the turn when done is closed, or, with
+// errSenderStopped, when stopped is closed; a nil stopped never is. A nil
+// error means the caller must call release when done.
+func (e *egress) acquire(
+	s *Segment,
+	done <-chan bool,
+	stopped <-chan struct{},
+) (bool, error) {
 	granted := make(chan struct{})
 	e.mu.Lock()
 	if !e.busy {
@@ -111,18 +117,34 @@ func (e *egress) acquire(s *Segment, done <-chan bool) (bool, error) {
 			return true, errors.New("shutting down")
 		default:
 		}
+		// The grant and the stop can both be ready, and select picks
+		// either; a segment stopped before it wrote does not write.
+		select {
+		case <-stopped:
+			e.release()
+			return true, errSenderStopped
+		default:
+		}
 		return true, nil
 	case <-done:
+		e.abandon(granted)
+		return true, errors.New("shutting down")
+	case <-stopped:
+		e.abandon(granted)
+		return true, errSenderStopped
 	}
+}
+
+// abandon gives up the wait on w.
+func (e *egress) abandon(w chan struct{}) {
 	e.mu.Lock()
-	queued := e.remove(granted)
+	queued := e.remove(w)
 	e.mu.Unlock()
 	if !queued {
-		// The turn was decided as the muxer stopped; hand on a granted one.
-		<-granted
+		// The turn was decided as the wait ended; hand on a granted one.
+		<-w
 		e.release()
 	}
-	return true, errors.New("shutting down")
 }
 
 // remove takes w out of its queue, reporting whether it was still there. The

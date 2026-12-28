@@ -114,7 +114,7 @@ func TestWriteObservationShutdownBeforeArbitration(t *testing.T) {
 	segment := NewSegment(3, []byte{1}, false)
 	require.NotNil(t, segment)
 	segment.AddWriteSpan(trace, true, true, 0)
-	_, err = m.egress.acquire(newTestSegment(4), nil)
+	_, err = m.egress.acquire(newTestSegment(4), nil, nil)
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- m.Send(segment) }()
