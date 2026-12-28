@@ -34,7 +34,7 @@ func TestIsNilGovActionForms(t *testing.T) {
 		"update committee":    (*common.UpdateCommitteeGovAction)(nil),
 		"new constitution":    (*common.NewConstitutionGovAction)(nil),
 		"info":                (*common.InfoGovAction)(nil),
-		"foreign":             (*foreignGovAction)(nil),
+		"later era":           (*laterEraGovAction)(nil),
 	}
 	for name, a := range typedNils {
 		require.True(t, a != nil, name)
@@ -48,18 +48,20 @@ func TestIsNilGovActionForms(t *testing.T) {
 		"update committee":    &common.UpdateCommitteeGovAction{},
 		"new constitution":    &common.NewConstitutionGovAction{},
 		"info":                &common.InfoGovAction{},
-		"foreign":             &foreignGovAction{},
+		"later era":           &laterEraGovAction{},
 	}
 	for name, a := range real {
 		require.False(t, isNilGovAction(a), "non-nil %s", name)
 	}
 }
 
-// foreignGovAction stands in for an action type defined outside this package.
-type foreignGovAction struct {
+// laterEraGovAction stands in for an action type this package cannot name.
+type laterEraGovAction struct {
 	common.GovActionBase
 }
 
-func (*foreignGovAction) ToPlutusData() (data.PlutusData, error) {
+func (a *laterEraGovAction) IsNilGovAction() bool { return a == nil }
+
+func (*laterEraGovAction) ToPlutusData() (data.PlutusData, error) {
 	return nil, nil
 }

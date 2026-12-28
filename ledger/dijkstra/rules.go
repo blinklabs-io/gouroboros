@@ -23,7 +23,6 @@ import (
 	"maps"
 	"math"
 	"math/big"
-	"reflect"
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -449,6 +448,10 @@ func buildDijkstraUtxoValidationRules() []common.UtxoValidationRuleFunc {
 // UtxoValidationRules is initialized from the authoritative descriptors and
 // explicit phase classifications. It remains mutable for compatibility;
 // mutations are not reflected by UtxoValidationRuleDescriptors.
+//
+// A missing ledger state must be passed to these rules as a nil interface, not
+// as an interface holding a nil pointer. common.VerifyTransaction does this
+// conversion; a caller that invokes a rule directly has to do it itself.
 var UtxoValidationRules = buildDijkstraUtxoValidationRules()
 
 func dijkstraPparams(
@@ -1935,7 +1938,7 @@ func UtxoValidateRequiredVKeyWitnesses(
 	// Without a ledger state no owner can be shown exempt, and wrapping a nil
 	// state would make every pool lookup panic.
 	var state *common.BlockLedgerState
-	if ls != nil && !dijkstraLedgerStateIsNil(ls) {
+	if ls != nil {
 		state = common.NewBlockLedgerStateAt(ls, slot)
 	}
 	ownersRequired := func(cert *common.PoolRegistrationCertificate) bool {
@@ -2162,7 +2165,7 @@ func dijkstraResolvableLevelInputs(
 	tx common.Transaction,
 	ls common.LedgerState,
 ) (inputs, refInputs []common.Utxo, err error) {
-	if ls == nil || dijkstraLedgerStateIsNil(ls) {
+	if ls == nil {
 		if refs := tx.ReferenceInputs(); len(refs) > 0 {
 			return nil, nil, common.ReferenceInputResolutionError{
 				Input: refs[0],
@@ -2192,11 +2195,6 @@ func dijkstraResolvableLevelInputs(
 }
 
 var errDijkstraLedgerStateUnavailable = errors.New("ledger state unavailable")
-
-func dijkstraLedgerStateIsNil(ls common.LedgerState) bool {
-	rv := reflect.ValueOf(ls)
-	return rv.Kind() == reflect.Pointer && rv.IsNil()
-}
 
 func addDijkstraWitnessScripts(
 	available map[common.ScriptHash]common.Script,

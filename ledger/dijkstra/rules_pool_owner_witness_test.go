@@ -556,7 +556,13 @@ func TestDijkstraPoolOwnerWitnessWithoutLedgerState(t *testing.T) {
 					tx := poolOwnerTestTx(cert, tc.valid, inSub, top, sub)
 					var err error
 					require.NotPanics(t, func() {
-						err = validator(tx, 0, state.ls, nil)
+						err = common.VerifyTransaction(
+							tx,
+							0,
+							state.ls,
+							nil,
+							[]common.UtxoValidationRuleFunc{validator},
+						)
 					})
 					if !tc.wantErr {
 						require.NoError(t, err)

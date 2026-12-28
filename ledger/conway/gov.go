@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -426,8 +425,8 @@ func conwayGovActionType(action common.GovAction) (uint, error) {
 }
 
 // isNilGovAction reports whether action is nil, including an interface that
-// contains a typed-nil pointer. Reflection is used only for action types this
-// package does not know.
+// holds a nil pointer. A type this package cannot name is recognized as a nil
+// pointer only if it implements IsNilGovAction.
 func isNilGovAction(action common.GovAction) bool {
 	switch a := action.(type) {
 	case nil:
@@ -446,11 +445,11 @@ func isNilGovAction(action common.GovAction) bool {
 		return a == nil
 	case *ConwayParameterChangeGovAction:
 		return a == nil
+	case interface{ IsNilGovAction() bool }:
+		// Action types from later eras cannot be named here.
+		return a.IsNilGovAction()
 	default:
-		// Action types defined outside this package (for example the
-		// Dijkstra parameter change) cannot be enumerated here.
-		rv := reflect.ValueOf(action)
-		return rv.Kind() == reflect.Pointer && rv.IsNil()
+		return false
 	}
 }
 
