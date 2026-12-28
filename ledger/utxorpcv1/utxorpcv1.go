@@ -177,7 +177,7 @@ func nativeScriptToUtxorpc(item any) (*v1.NativeScript, error) {
 }
 
 func stakeCredential(c common.Credential) (*v1.StakeCredential, error) {
-	old, err := c.Utxorpc()
+	old, err := c.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("stake credential: %w", err)
 	}

@@ -216,11 +216,11 @@ func (b *AllegraBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *AllegraBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf("AllegraBlock.Utxorpc: transaction: %w", err)
 		}
@@ -239,6 +239,13 @@ func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
 		Header: header,
 	}
 	return block, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *AllegraBlock) BlockBodyHash() common.Blake2b256 {
@@ -432,8 +439,15 @@ func (b *AllegraTransactionBody) AuxDataHash() *common.Blake2b256 {
 	return b.TxAuxDataHash
 }
 
-func (b *AllegraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+func (b *AllegraTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *AllegraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 type AllegraTransaction struct {
@@ -669,12 +683,19 @@ func (t AllegraTransaction) Witnesses() common.TransactionWitnessSet {
 	return t.WitnessSet
 }
 
-func (t AllegraTransaction) Utxorpc() (*utxorpc.Tx, error) {
+func (t AllegraTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(&t)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert Allegra transaction: %w", err)
 	}
 	return tx, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (t AllegraTransaction) Utxorpc() (*utxorpc.Tx, error) {
+	return t.UtxorpcV1Alpha()
 }
 
 func (t *AllegraTransaction) MarshalCBOR() ([]byte, error) {

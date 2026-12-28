@@ -290,11 +290,11 @@ func (b *ConwayBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *ConwayBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf("ConwayBlock.Utxorpc: transaction: %w", err)
 		}
@@ -313,6 +313,13 @@ func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
 		Header: header,
 	}
 	return block, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *ConwayBlock) BlockBodyHash() common.Blake2b256 {
@@ -1322,8 +1329,15 @@ func (b *ConwayTransactionBody) Donation() *big.Int {
 	return new(big.Int).SetUint64(b.TxDonation)
 }
 
-func (b *ConwayTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+func (b *ConwayTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *ConwayTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 type ConwayTransaction struct {
@@ -1632,12 +1646,19 @@ func (t ConwayTransaction) Cbor() []byte {
 	return cborData
 }
 
-func (t ConwayTransaction) Utxorpc() (*utxorpc.Tx, error) {
+func (t ConwayTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(t)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert Conway transaction: %w", err)
 	}
 	return tx, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (t ConwayTransaction) Utxorpc() (*utxorpc.Tx, error) {
+	return t.UtxorpcV1Alpha()
 }
 
 func NewConwayBlockFromCbor(

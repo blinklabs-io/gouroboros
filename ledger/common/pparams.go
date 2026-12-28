@@ -67,6 +67,8 @@ type ProtocolParametersProtocolVersionProvider interface {
 }
 
 type ProtocolParameters interface {
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// ProtocolParametersUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*cardano.PParams, error)
 }
 

@@ -75,6 +75,9 @@ type TransactionBody interface {
 	ProposalProcedures() []ProposalProcedure
 	CurrentTreasuryValue() *big.Int
 	Donation() *big.Int
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionBodyUtxorpcV1Alpha (or TransactionUtxorpcV1Alpha for a
+	// Transaction) for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.Tx, error)
 }
 
@@ -213,6 +216,8 @@ type TransactionInput interface {
 	Id() Blake2b256
 	Index() uint32
 	String() string
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionInputUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.TxInput, error)
 	ToPlutusData() data.PlutusData
 }
@@ -224,6 +229,8 @@ type TransactionOutput interface {
 	Datum() *Datum
 	DatumHash() *Blake2b256
 	Cbor() []byte
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionOutputUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.TxOutput, error)
 	ScriptRef() Script
 	ToPlutusData() data.PlutusData
@@ -898,8 +905,15 @@ func (b *TransactionBodyBase) Donation() *big.Int {
 	return nil
 }
 
-func (b *TransactionBodyBase) Utxorpc() (*utxorpc.Tx, error) {
+func (b *TransactionBodyBase) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return nil, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *TransactionBodyBase) Utxorpc() (*utxorpc.Tx, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 // TransactionBodyToUtxorpc is a common helper for converting TransactionBody to utxorpc.Tx
@@ -912,14 +926,14 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	txi := make([]*utxorpc.TxInput, 0, len(inputs))
 	txo := make([]*utxorpc.TxOutput, 0, len(outputs))
 	for _, i := range inputs {
-		input, err := i.Utxorpc()
+		input, err := convertTransactionInputToUtxorpcV1Alpha(i)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		txi = append(txi, input)
 	}
 	for _, o := range outputs {
-		output, err := o.Utxorpc()
+		output, err := ConvertTransactionOutputToUtxorpcV1Alpha(o)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
@@ -969,7 +983,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 		)
 	}
 	for _, ri := range referenceInputs {
-		input, err := ri.Utxorpc()
+		input, err := convertTransactionInputToUtxorpcV1Alpha(ri)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
@@ -983,7 +997,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 		)
 	}
 	for _, c := range certificates {
-		cert, err := c.Utxorpc()
+		cert, err := convertCertificateToUtxorpcV1Alpha(c)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}

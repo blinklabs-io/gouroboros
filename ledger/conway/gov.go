@@ -344,7 +344,7 @@ func (a *ConwayParameterChangeGovAction) ProtocolParamUpdateUtxorpc() (*utxorpc.
 	if a == nil {
 		return nil, nil
 	}
-	return a.ParamUpdate.Utxorpc()
+	return a.ParamUpdate.UtxorpcV1Alpha()
 }
 
 // SecurityGroupFields returns the security-group parameters changed by this

@@ -169,11 +169,11 @@ func (b *DijkstraBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *DijkstraBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *DijkstraBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"DijkstraBlock.Utxorpc: transaction: %w",
@@ -194,6 +194,13 @@ func (b *DijkstraBlock) Utxorpc() (*utxorpc.Block, error) {
 		Body:   body,
 		Header: header,
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *DijkstraBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *DijkstraBlock) BlockBodyHash() common.Blake2b256 {
@@ -1066,8 +1073,15 @@ func (o DijkstraTransactionOutput) ScriptRef() common.Script {
 	return o.Output.ScriptRef()
 }
 
+func (o DijkstraTransactionOutput) UtxorpcV1Alpha() (*utxorpc.TxOutput, error) {
+	return common.ConvertTransactionOutputToUtxorpcV1Alpha(o.Output)
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (o DijkstraTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
-	return o.Output.Utxorpc()
+	return o.UtxorpcV1Alpha()
 }
 
 func (o DijkstraTransactionOutput) ToPlutusData() data.PlutusData {
@@ -2004,8 +2018,15 @@ func (b *DijkstraTransactionBody) Donation() *big.Int {
 	return new(big.Int).SetUint64(b.TxDonation)
 }
 
-func (b *DijkstraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+func (b *DijkstraTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *DijkstraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func dijkstraTransactionInputs(
@@ -2434,8 +2455,15 @@ func (b *DijkstraSubTransactionBody) Donation() *big.Int {
 	return new(big.Int).SetUint64(b.TxDonation)
 }
 
-func (b *DijkstraSubTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+func (b *DijkstraSubTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *DijkstraSubTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 type DijkstraRedeemers struct {
@@ -3009,7 +3037,7 @@ func (t DijkstraTransaction) Cbor() []byte {
 	return cborData
 }
 
-func (t DijkstraTransaction) Utxorpc() (*utxorpc.Tx, error) {
+func (t DijkstraTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(t)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -3018,6 +3046,13 @@ func (t DijkstraTransaction) Utxorpc() (*utxorpc.Tx, error) {
 		)
 	}
 	return tx, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (t DijkstraTransaction) Utxorpc() (*utxorpc.Tx, error) {
+	return t.UtxorpcV1Alpha()
 }
 
 type DijkstraSubTransaction struct {

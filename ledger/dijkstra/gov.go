@@ -358,7 +358,7 @@ func (a *DijkstraParameterChangeGovAction) ProtocolParamUpdateUtxorpc() (*utxorp
 	if a == nil {
 		return nil, nil
 	}
-	return a.ParamUpdate.conwayUpdate().Utxorpc()
+	return a.ParamUpdate.conwayUpdate().UtxorpcV1Alpha()
 }
 
 // SecurityGroupFields returns the security-group parameters changed by this

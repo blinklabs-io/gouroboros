@@ -698,14 +698,14 @@ func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
 	}
 	ret := &utxorpc.Collateral{}
 	for _, i := range inputs {
-		input, err := i.Utxorpc()
+		input, err := convertTransactionInputToUtxorpcV1Alpha(i)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
 		ret.Collateral = append(ret.Collateral, input)
 	}
 	if returnOutput != nil {
-		output, err := returnOutput.Utxorpc()
+		output, err := ConvertTransactionOutputToUtxorpcV1Alpha(returnOutput)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
@@ -870,7 +870,7 @@ func updateCommitteeToUtxorpc(
 		GovActionId: govActionIdToUtxorpc(a.ActionId),
 	}
 	for i := range a.Credentials {
-		cred, err := a.Credentials[i].Utxorpc()
+		cred, err := a.Credentials[i].UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}
@@ -880,7 +880,7 @@ func updateCommitteeToUtxorpc(
 		)
 	}
 	for credential, epoch := range a.CredEpochs {
-		cred, err := credential.Utxorpc()
+		cred, err := credential.UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}
