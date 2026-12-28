@@ -23,6 +23,7 @@ import (
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
 const (
@@ -59,10 +60,13 @@ var (
 var errIndefiniteFound = errors.New("indefinite-length item found")
 
 // errIndefiniteByteString is returned for an indefinite-length byte string
-// outside Plutus data and metadata.
-var errIndefiniteByteString = errors.New(
-	"indefinite-length byte string is not allowed: " +
+// outside Plutus data and metadata. It is an encoding the ledger does not
+// accept, which the decoder read in full, so a caller that classifies decode
+// failures keeps it a rejection.
+var errIndefiniteByteString = fmt.Errorf(
+	"%w: indefinite-length byte string is not allowed: "+
 		"expected a definite-length byte string",
+	common.ErrDecodeNotAccepted,
 )
 
 // DefiniteLengthContainers returns raw with every indefinite-length array and

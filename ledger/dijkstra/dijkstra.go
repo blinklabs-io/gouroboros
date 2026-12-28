@@ -3418,9 +3418,6 @@ func decodeAuxiliaryDataInto(
 	if isCborNull(raw) {
 		return nil
 	}
-	if err := rejectIndefiniteAuxiliaryBytes(raw); err != nil {
-		return fmt.Errorf("decode Dijkstra auxiliary data: %w", err)
-	}
 	aux, err := common.DecodeAuxiliaryDataForEra(
 		raw,
 		common.AuxiliaryDataEraDijkstra,
@@ -3435,20 +3432,6 @@ func decodeAuxiliaryDataInto(
 	}
 	*metadata = md
 	return nil
-}
-
-// auxiliaryMetadataPaths locate the metadata of the tagged-map and the
-// Shelley-MA array forms of auxiliary data.
-var auxiliaryMetadataPaths = [][]int{{0}}
-
-// rejectIndefiniteAuxiliaryBytes refuses an indefinite-length byte string in
-// auxiliary data other than in its metadata, whose reader accepts it. A
-// metadata map written without a wrapper is metadata throughout.
-func rejectIndefiniteAuxiliaryBytes(raw []byte) error {
-	if len(raw) > 0 && raw[0]>>5 == 5 {
-		return nil
-	}
-	return rejectIndefiniteByteStrings(raw, auxiliaryMetadataPaths)
 }
 
 func isCborNull(raw cbor.RawMessage) bool {

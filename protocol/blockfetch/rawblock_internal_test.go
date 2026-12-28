@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -267,6 +268,82 @@ func dijkstraBlockWithBody(t *testing.T, txCount int, cert any) []byte {
 	block := []byte{0x82}
 	block = append(block, header...)
 	return append(block, body...)
+}
+
+// dijkstraBlockWithRawFields is dijkstraBlockWithBody with the Leios and
+// Peras certificate fields given as encoded CBOR.
+func dijkstraBlockWithRawFields(t *testing.T, leios, peras []byte) []byte {
+	t.Helper()
+	valid := dijkstraBlockWithBody(t, 0, nil)
+	// The body ends [<empty tx list>, null, null].
+	require.Equal(
+		t,
+		[]byte{0x83, 0x9a, 0, 0, 0, 0, 0xf6, 0xf6},
+		valid[len(valid)-8:],
+	)
+	return slices.Concat(valid[:len(valid)-2], leios, peras)
+}
+
+// chunkedBytes encodes b as an indefinite-length byte string of two chunks.
+func chunkedBytes(b []byte) []byte {
+	head := len(b) / 2
+	chunk := func(p []byte) []byte {
+		out, err := cbor.Encode(p)
+		if err != nil {
+			panic(err)
+		}
+		return out
+	}
+	return slices.Concat(
+		[]byte{0x5f}, chunk(b[:head]), chunk(b[head:]), []byte{0xff},
+	)
+}
+
+// A chunked byte string in the Leios signers or the Peras certificate is an
+// encoding the ledger does not accept: the decoder read the whole layout, so
+// the block must not take the raw fallback, where a tampered body would skip
+// the body-hash check.
+func TestBlockLayoutRepresentableKeepsChunkedByteRejection(t *testing.T) {
+	t.Parallel()
+	signers := []byte{0x01, 0x02}
+	aggregate := make([]byte, common.LeiosBlsSignatureSize)
+	byteString := func(b []byte) []byte {
+		out, err := cbor.Encode(b)
+		require.NoError(t, err)
+		return out
+	}
+	cases := map[string][]byte{
+		"chunked peras certificate": dijkstraBlockWithRawFields(
+			t,
+			[]byte{0xf6},
+			chunkedBytes([]byte{0x01, 0x02, 0x03, 0x04}),
+		),
+		"chunked leios signers": dijkstraBlockWithRawFields(
+			t,
+			slices.Concat(
+				[]byte{0x82},
+				chunkedBytes(signers),
+				byteString(aggregate),
+			),
+			[]byte{0xf6},
+		),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ledger.NewBlockFromCbor(
+				ledger.BlockTypeDijkstra,
+				raw,
+				common.VerifyConfig{
+					SkipBodyHashValidation: true,
+					SkipHeaderValidation:   true,
+				},
+			)
+			require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
+			require.ErrorContains(t, err, "definite-length")
+			require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, raw))
+		})
+	}
 }
 
 // A body that breaks a CDDL bound was read in full, so its rejection is a
