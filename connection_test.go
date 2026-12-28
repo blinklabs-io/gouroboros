@@ -1136,3 +1136,51 @@ func TestConnectionProtocolVersionMapLocalModes(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectionProtocolVersionMapPeerSharing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		version uint16
+		fields  int
+		max     uint
+	}{
+		{"v11", 11, 4, protocol.PeerSharingModeV11PeerSharingPublic},
+		{"v12", 12, 4, protocol.PeerSharingModeV11PeerSharingPublic},
+		{"v13", 13, 4, protocol.PeerSharingModePeerSharingPublic},
+		{"v16-four", 16, 4, protocol.PeerSharingModePeerSharingPublic},
+		{"v16-five", 16, 5, protocol.PeerSharingModePeerSharingPublic},
+		{"v17", 17, 5, protocol.PeerSharingModePeerSharingPublic},
+	} {
+		for mode := uint(0); mode <= 3; mode++ {
+			t.Run(fmt.Sprintf("%s/mode=%d", tc.name, mode), func(t *testing.T) {
+				four := protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       42,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+					CborPeerSharing:                        mode,
+				}
+				var value protocol.VersionData = four
+				if tc.version >= 13 {
+					value = protocol.VersionDataNtN13andUp{VersionDataNtN11to12: four}
+				}
+				if tc.fields == 5 {
+					value = protocol.VersionDataNtN16andUp{
+						CborNetworkMagic: 42, CborInitiatorAndResponderDiffusionMode: four.DiffusionMode(), CborPeerSharing: mode,
+					}
+				}
+				connection, err := ouroboros.NewConnection(
+					ouroboros.WithNodeToNode(true), ouroboros.WithNetworkMagic(42),
+					ouroboros.WithPeerSharing(mode != 0),
+					ouroboros.WithProtocolVersionMap(protocol.ProtocolVersionMap{tc.version: value}),
+				)
+				if mode > tc.max {
+					require.Error(t, err)
+					require.Nil(t, connection)
+					return
+				}
+				require.NoError(t, err)
+				require.NoError(t, connection.Close(t.Context()))
+			})
+		}
+	}
+}

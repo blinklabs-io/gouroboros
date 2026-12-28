@@ -268,6 +268,14 @@ func (c *Connection) protocolVersionMap() (protocol.ProtocolVersionMap, error) {
 				err,
 			)
 		}
+		if entry, ok := data.(protocol.VersionDataNtN11to12); ok &&
+			entry.CborPeerSharing > protocol.PeerSharingModeV11PeerSharingPublic {
+			return nil, fmt.Errorf(
+				"protocol version %d has invalid peer-sharing mode %d",
+				version,
+				entry.CborPeerSharing,
+			)
+		}
 		if data.NetworkMagic() != expected.NetworkMagic() ||
 			data.Query() != expected.Query() ||
 			data.DiffusionMode() != expected.DiffusionMode() ||
