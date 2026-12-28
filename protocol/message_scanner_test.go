@@ -202,6 +202,7 @@ func TestReadLoopLimitsRepliesToOutstandingPipelinedRequests(t *testing.T) {
 			p.pendingBytesMu.Lock()
 			p.pendingPipelinedRequests--
 			p.pendingPipelinedReplies--
+			p.signalAdmissionChangedLocked()
 			p.pendingBytesMu.Unlock()
 		case <-time.After(time.Second):
 			t.Fatal("readLoop did not enqueue an accounted pipelined reply")
