@@ -355,8 +355,9 @@ func validateFixedLengthByteString(
 	}
 	if indefinite {
 		return fmt.Errorf(
-			"decode %s: expected a definite-length byte string",
+			"decode %s: expected a definite-length byte string: %w",
 			name,
+			ErrDecodeNotAccepted,
 		)
 	}
 	length, _, _, err := byteStringHeader(cborData)
@@ -410,7 +411,11 @@ func validateDefiniteByteString(cborData []byte, name string) error {
 		return fmt.Errorf("decode %s: %w", name, err)
 	}
 	if indefinite {
-		return fmt.Errorf("%s must be a definite-length byte string", name)
+		return fmt.Errorf(
+			"%s must be a definite-length byte string: %w",
+			name,
+			ErrDecodeNotAccepted,
+		)
 	}
 	if headerLength > len(cborData) {
 		return fmt.Errorf("decode %s: byte string header exceeds data", name)
