@@ -94,6 +94,8 @@ type Connection struct {
 	handshakeTimeout      time.Duration
 	handshakeStateTimeout time.Duration
 	queryReplyVersionMap  protocol.ProtocolVersionMap
+	customVersionMap      map[uint16][]byte
+	customVersionMapErr   error
 	// protocolMu guards protocolsReady and the mini-protocol handler fields
 	// below (not their configs) as setupConnection publishes them to shutdown
 	// and allProtocolsIdle. setupConnection, their only writer, and the
@@ -177,6 +179,11 @@ func NewConnection(options ...ConnectionOptionFunc) (*Connection, error) {
 	for _, option := range options {
 		option(c)
 	}
+	if c.customVersionMap != nil {
+		if _, err := c.protocolVersionMap(); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.synchronizeByronSlotsPerEpoch(); err != nil {
 		return nil, err
 	}
@@ -190,6 +197,97 @@ func NewConnection(options ...ConnectionOptionFunc) (*Connection, error) {
 		}
 	}
 	return c, nil
+}
+
+func (c *Connection) protocolVersionMap() (protocol.ProtocolVersionMap, error) {
+	mode := protocol.ProtocolModeNodeToClient
+	if c.useNodeToNodeProto {
+		mode = protocol.ProtocolModeNodeToNode
+	}
+	handshakeDiffusionMode := protocol.DiffusionModeInitiatorOnly
+	if c.fullDuplex {
+		handshakeDiffusionMode = protocol.DiffusionModeInitiatorAndResponder
+	}
+	var protoVersions protocol.ProtocolVersionMap
+	if c.useDMQProtocol {
+		// DMQ uses a separate version-encoding namespace (bit 12) and a
+		// topic-specific network magic distinct from any Cardano network.
+		protoVersions = protocol.GetProtocolVersionMapDMQNtC(
+			c.networkMagic,
+			c.queryMode,
+		)
+	} else {
+		protoVersions = protocol.GetProtocolVersionMapWithPerasSupport(
+			mode,
+			c.networkMagic,
+			handshakeDiffusionMode,
+			c.peerSharingEnabled,
+			c.queryMode,
+			c.perasVotesConfig != nil,
+		)
+	}
+
+	if c.customVersionMap == nil {
+		return protoVersions, nil
+	}
+	if c.customVersionMapErr != nil {
+		return nil, fmt.Errorf(
+			"encode protocol version map: %w",
+			c.customVersionMapErr,
+		)
+	}
+	if len(c.customVersionMap) == 0 {
+		return nil, errors.New("protocol version map is empty")
+	}
+	selected := make(protocol.ProtocolVersionMap, len(c.customVersionMap))
+	for version, raw := range c.customVersionMap {
+		if len(raw) == 1 && raw[0] == 0xf6 {
+			return nil, fmt.Errorf("protocol version %d data is nil", version)
+		}
+		expected, ok := protoVersions[version]
+		if !ok {
+			return nil, fmt.Errorf(
+				"protocol version %d is unsupported in this connection mode",
+				version,
+			)
+		}
+		decoder := protocol.GetProtocolVersion(
+			version,
+		).NewVersionDataFromCborFunc
+		if decoder == nil {
+			return nil, fmt.Errorf(
+				"protocol version %d has no decoder",
+				version,
+			)
+		}
+		data, err := decoder(raw)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"decode protocol version %d data: %w",
+				version,
+				err,
+			)
+		}
+		if data.NetworkMagic() != expected.NetworkMagic() ||
+			data.Query() != expected.Query() ||
+			data.DiffusionMode() != expected.DiffusionMode() ||
+			data.PeerSharing() != expected.PeerSharing() {
+			return nil, fmt.Errorf(
+				"protocol version %d data conflicts with connection settings",
+				version,
+			)
+		}
+		if peras, ok := data.(protocol.VersionDataNtN16andUp); ok &&
+			peras.CborPerasSupport &&
+			c.perasVotesConfig == nil {
+			return nil, fmt.Errorf(
+				"protocol version %d advertises Peras without a configuration",
+				version,
+			)
+		}
+		selected[version] = data
+	}
+	return selected, nil
 }
 
 func (c *Connection) synchronizeByronSlotsPerEpoch() error {
@@ -961,28 +1059,9 @@ func (c *Connection) setupConnection() error {
 	} else {
 		protoOptions.Role = protocol.ProtocolRoleClient
 	}
-	// Generate protocol version map for handshake
-	handshakeDiffusionMode := protocol.DiffusionModeInitiatorOnly
-	if c.fullDuplex {
-		handshakeDiffusionMode = protocol.DiffusionModeInitiatorAndResponder
-	}
-	var protoVersions protocol.ProtocolVersionMap
-	if c.useDMQProtocol {
-		// DMQ uses a separate version-encoding namespace (bit 12) and a
-		// topic-specific network magic distinct from any Cardano network.
-		protoVersions = protocol.GetProtocolVersionMapDMQNtC(
-			c.networkMagic,
-			c.queryMode,
-		)
-	} else {
-		protoVersions = protocol.GetProtocolVersionMapWithPerasSupport(
-			protoOptions.Mode,
-			c.networkMagic,
-			handshakeDiffusionMode,
-			c.peerSharingEnabled,
-			c.queryMode,
-			c.perasVotesConfig != nil,
-		)
+	protoVersions, err := c.protocolVersionMap()
+	if err != nil {
+		return err
 	}
 	// Perform handshake
 	var handshakeFullDuplex bool
