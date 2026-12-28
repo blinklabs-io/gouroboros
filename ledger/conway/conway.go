@@ -920,7 +920,7 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
 		if err := checkConwayScriptRefLanguage(
-			tmp.TxOutputs[idx].TxOutScriptRef,
+			b.TxOutputs[idx].TxOutScriptRef,
 		); err != nil {
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
@@ -937,7 +937,7 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(
 			return fmt.Errorf("collateral return: %w", err)
 		}
 		if err := checkConwayScriptRefLanguage(
-			tmp.TxCollateralReturn.TxOutScriptRef,
+			b.TxCollateralReturn.TxOutScriptRef,
 		); err != nil {
 			return fmt.Errorf("collateral return: %w", err)
 		}
