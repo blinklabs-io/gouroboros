@@ -1783,6 +1783,9 @@ waitSendReadyChan:
 
 		// Send messages in multiple segments (if needed)
 		segmentOffset := 0
+		// handedOver is set once the message's first fragment is with the
+		// muxer.
+		handedOver := false
 		for {
 			// Determine segment payload length
 			segmentPayloadLength := min(
@@ -1829,13 +1832,29 @@ waitSendReadyChan:
 				p.unwrittenSendBytes -= segmentPayloadLength
 				p.pendingBytesMu.Unlock()
 			})
-			select {
-			case <-p.stopChan:
-				return
-			case <-p.recvDoneChan:
-				return
-			case p.muxerSendChan <- segment:
+			if segmentPayloadLength < payloadBuf.Len() {
+				segment.SetMoreFollows()
 			}
+			if handedOver {
+				// The earlier fragments are with the muxer, which keeps
+				// taking this message's fragments after the protocol
+				// stops, so the peer never sees a truncated message. Only
+				// the end of the connection abandons the rest.
+				select {
+				case <-p.muxerDoneChan:
+					return
+				case p.muxerSendChan <- segment:
+				}
+			} else {
+				select {
+				case <-p.stopChan:
+					return
+				case <-p.recvDoneChan:
+					return
+				case p.muxerSendChan <- segment:
+				}
+			}
+			handedOver = true
 			// Remove current segment's data from buffer
 			if payloadBuf.Len() > segmentPayloadLength {
 				payloadBuf = bytes.NewBuffer(

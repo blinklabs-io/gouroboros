@@ -1399,8 +1399,14 @@ func (m *Muxer) RegisterProtocol(
 		// written is true while the previous segment was written, so a
 		// continuation that follows it finishes a message the peer has begun.
 		written := false
+		// owed is true while the protocol has committed to handing over more
+		// fragments of the message whose last fragment was taken. They are
+		// taken even after the role stops, written or abandoned like the
+		// fragments before them.
+		owed := false
 		// handle returns false when the muxer must stop sending.
 		handle := func(msg *Segment) bool {
+			owed = msg.moreFollows
 			sender.mu.Lock()
 			stopped := sender.done
 			isStopped := false
@@ -1445,6 +1451,17 @@ func (m *Muxer) RegisterProtocol(
 				// Segments already queued are abandoned, except the
 				// continuations of a message that has been started.
 				for {
+					if owed {
+						select {
+						case msg, ok := <-senderChan:
+							if !ok || !handle(msg) {
+								return
+							}
+						case <-m.doneChan:
+							return
+						}
+						continue
+					}
 					select {
 					case msg, ok := <-senderChan:
 						if !ok || !handle(msg) {

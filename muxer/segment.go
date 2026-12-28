@@ -45,6 +45,7 @@ type Segment struct {
 	writtenFunc  func()
 	writeSpans   *writeSpan
 	continuation bool
+	moreFollows  bool
 }
 
 // SetContinuation marks the segment as a later fragment of a message whose
@@ -54,6 +55,14 @@ type Segment struct {
 // message.
 func (s *Segment) SetContinuation() {
 	s.continuation = true
+}
+
+// SetMoreFollows marks the segment as a fragment that is followed by more
+// fragments of the same message. The sender of such a segment commits to
+// handing the rest to the muxer, which keeps taking them, so that stopping the
+// protocol role does not cut the message.
+func (s *Segment) SetMoreFollows() {
+	s.moreFollows = true
 }
 
 // AddWriteSpan attaches a message fragment to its transport trace. offset is
