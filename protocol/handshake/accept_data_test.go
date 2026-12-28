@@ -133,8 +133,8 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 			},
 		},
 		{
-			// A caller's own table can hold four fields for version 16; a
-			// five-field peer is agreed down to four, as in the pair above.
+			// Released five-field version 16 clients cannot decode a four-field
+			// acceptance. Match their wire shape without enabling Peras.
 			name: "node-to-node v16 four-field table, five-field peer",
 			mode: protocol.ProtocolModeNodeToNode,
 			ver:  16,
@@ -149,12 +149,10 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 				CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
 				CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
 			},
-			want: protocol.VersionDataNtN13andUp{
-				VersionDataNtN11to12: protocol.VersionDataNtN11to12{
-					CborNetworkMagic:                       magic,
-					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
-					CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
-				},
+			want: protocol.VersionDataNtN16andUp{
+				CborNetworkMagic:                       magic,
+				CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+				CborPeerSharing:                        protocol.PeerSharingModePeerSharingPublic,
 			},
 		},
 		{
