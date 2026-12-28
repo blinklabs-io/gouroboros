@@ -3519,7 +3519,8 @@ func DecodeBlockTransactionParts[H, B, W any](
 			count,
 		)
 	}
-	dec, err := cbor.NewStreamDecoder(cborData[headerSize:])
+	items := cborData[headerSize:]
+	dec, err := cbor.NewImmutableCursor(items)
 	if err != nil {
 		return parts, err
 	}
@@ -3527,7 +3528,7 @@ func DecodeBlockTransactionParts[H, B, W any](
 	if err != nil {
 		return parts, fmt.Errorf("skip block header: %w", err)
 	}
-	if _, err := cbor.Decode(dec.RawBytes(start, length), &parts.Header); err != nil {
+	if _, err := cbor.Decode(items[start:start+length], &parts.Header); err != nil {
 		return parts, err
 	}
 	start, length, err = dec.Skip()
@@ -3535,7 +3536,7 @@ func DecodeBlockTransactionParts[H, B, W any](
 		return parts, fmt.Errorf("skip block transaction bodies: %w", err)
 	}
 	parts.Bodies, err = decodeBlockEntries[B](
-		dec.RawBytes(start, length),
+		items[start:start+length],
 		"transaction body",
 		-1,
 		requiredBodyFields,
@@ -3548,7 +3549,7 @@ func DecodeBlockTransactionParts[H, B, W any](
 		return parts, fmt.Errorf("skip block witness sets: %w", err)
 	}
 	parts.Witnesses, err = decodeBlockEntries[W](
-		dec.RawBytes(start, length),
+		items[start:start+length],
 		"transaction witness set",
 		len(parts.Bodies),
 		nil,
@@ -3584,7 +3585,7 @@ func decodeBlockEntries[T any](
 		)
 	}
 	entries := raw[headerSize:]
-	dec, err := cbor.NewStreamDecoder(entries)
+	dec, err := cbor.NewImmutableCursor(entries)
 	if err != nil {
 		return nil, err
 	}
@@ -3610,7 +3611,7 @@ func decodeBlockEntries[T any](
 		if err != nil {
 			return nil, fmt.Errorf("decode %s %d: %w", name, idx, err)
 		}
-		item := dec.RawBytes(start, length)
+		item := entries[start : start+length]
 		if isCborNullOrUndefined(item) {
 			return nil, fmt.Errorf("%s %d is null or undefined", name, idx)
 		}
