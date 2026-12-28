@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"math/bits"
 	"sort"
 
@@ -157,14 +156,23 @@ func (s *TachysLeaderSelector) LeaderForSample(
 			len(sample),
 		)
 	}
-	var sampleInt, scaledSample, scaledBoundary big.Int
-	sampleInt.SetBytes(sample)
-	scaledSample.Mul(&sampleInt, new(big.Int).SetUint64(s.totalStake))
-	twoTo256 := new(big.Int).Lsh(big.NewInt(1), 256)
+	// sample*totalStake < upperStake*2^256 exactly when the high word of
+	// that 320-bit product is below upperStake. Propagate the carry through
+	// the four sample words without retaining the low 256 bits.
+	carry, _ := bits.Mul64(
+		binary.BigEndian.Uint64(sample[24:32]),
+		s.totalStake,
+	)
+	for offset := 16; offset >= 0; offset -= 8 {
+		hi, lo := bits.Mul64(
+			binary.BigEndian.Uint64(sample[offset:offset+8]),
+			s.totalStake,
+		)
+		_, overflow := bits.Add64(lo, carry, 0)
+		carry = hi + overflow
+	}
 	index := sort.Search(len(s.intervals), func(i int) bool {
-		scaledBoundary.SetUint64(s.intervals[i].upperStake)
-		scaledBoundary.Mul(&scaledBoundary, twoTo256)
-		return scaledSample.Cmp(&scaledBoundary) < 0
+		return carry < s.intervals[i].upperStake
 	})
 	return s.intervals[index].id, nil
 }

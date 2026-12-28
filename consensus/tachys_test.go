@@ -18,6 +18,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"math/big"
+	"runtime"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/kes"
@@ -43,6 +44,22 @@ func testTachysSelector(t *testing.T) *TachysLeaderSelector {
 	}, 6)
 	require.NoError(t, err)
 	return selector
+}
+
+// Not t.Parallel: testing.AllocsPerRun measures process-wide allocations.
+func TestTachysLeaderForSampleNoAlloc(t *testing.T) {
+	selector := testTachysSelector(t)
+	sample := [32]byte{0x55}
+	var leader common.PoolKeyHash
+	allocs := testing.AllocsPerRun(1000, func() {
+		var err error
+		leader, err = selector.LeaderForSample(sample[:])
+		if err != nil {
+			panic(err)
+		}
+	})
+	runtime.KeepAlive(leader)
+	require.Zero(t, allocs)
 }
 
 func TestTachysSelectionVectors(t *testing.T) {
