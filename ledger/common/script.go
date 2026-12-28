@@ -232,6 +232,21 @@ func (s *ScriptRef) UnmarshalCBOR(data []byte) error {
 	if _, err := cbor.Decode(innerCbor, &rawScript); err != nil {
 		return fmt.Errorf("ScriptRef.UnmarshalCBOR: cbor decode: %w", err)
 	}
+	// The reference ledger reads Plutus script bytes with decodeBytes, which
+	// accepts only a definite-length byte string, as it does the hashes of a
+	// native script (checked by NativeScript's own decoder).
+	if rawScript.Type != ScriptRefTypeNativeScript &&
+		rawScript.Type <= ScriptRefTypePlutusV4 {
+		if err := validateDefiniteByteString(
+			rawScript.Raw,
+			"script reference script bytes",
+		); err != nil {
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: validate definite byte string: %w",
+				err,
+			)
+		}
+	}
 	var script Script
 	switch rawScript.Type {
 	case ScriptRefTypeNativeScript:

@@ -722,3 +722,176 @@ func TestDijkstraStandaloneDecodersRefuseChunkedByteStrings(t *testing.T) {
 		})
 	}
 }
+
+// scriptRefOutputTx is a transaction whose single output carries the given
+// output fields after the address and a zero amount.
+func scriptRefOutputTx(extra ...[]byte) []byte {
+	address := slices.Concat(
+		[]byte{0x00, 0x58, 0x1d, 0x61},
+		bytes.Repeat([]byte{0x11}, 28),
+	)
+	output := slices.Concat(
+		[]byte{0xa0 + byte(2+len(extra))},
+		address,
+		[]byte{0x01, 0x00},
+	)
+	for _, field := range extra {
+		output = append(output, field...)
+	}
+	input := slices.Concat(
+		[]byte{0x82},
+		byteString(bytes.Repeat([]byte{0x22}, 32)),
+		[]byte{0x00},
+	)
+	body := slices.Concat(
+		[]byte{0xa3, 0x00, 0x81},
+		input,
+		[]byte{0x01, 0x81},
+		output,
+		[]byte{0x02, 0x00},
+	)
+	return slices.Concat([]byte{0x84}, body, []byte{0xa0, 0xf5, 0xf6})
+}
+
+// scriptRefField is output field 3, a tag 24 byte string wrapping
+// [scriptType, script].
+func scriptRefField(scriptType byte, script []byte) []byte {
+	inner := slices.Concat([]byte{0x82, scriptType}, script)
+	return slices.Concat(
+		[]byte{0x03, 0xd8, 0x18},
+		byteString(inner),
+	)
+}
+
+// The script bytes inside the tag 24 payload of a reference script are read
+// with decodeBytes, so a chunked byte string there is refused even though the
+// tag 24 byte string around them is definite-length.
+func TestDijkstraReferenceScriptBytesAreDefinite(t *testing.T) {
+	t.Parallel()
+	script := []byte{0x01, 0x02, 0x03, 0x04}
+	pubkey := func(h []byte) []byte {
+		return slices.Concat([]byte{0x82, 0x00}, h)
+	}
+	cases := map[string]func(encode func([]byte) []byte) []byte{
+		"plutus v1 script": func(e func([]byte) []byte) []byte {
+			return scriptRefField(1, e(script))
+		},
+		"plutus v2 script": func(e func([]byte) []byte) []byte {
+			return scriptRefField(2, e(script))
+		},
+		"plutus v3 script": func(e func([]byte) []byte) []byte {
+			return scriptRefField(3, e(script))
+		},
+		"plutus v4 script": func(e func([]byte) []byte) []byte {
+			return scriptRefField(4, e(script))
+		},
+		"native script key hash": func(e func([]byte) []byte) []byte {
+			return scriptRefField(0, pubkey(e(testKeyHash())))
+		},
+	}
+	for name, build := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := NewDijkstraTransactionFromCbor(
+				scriptRefOutputTx(build(byteString)),
+			)
+			require.NoError(t, err)
+
+			_, err = NewDijkstraTransactionFromCbor(
+				scriptRefOutputTx(build(chunkedByteString)),
+			)
+			require.ErrorContains(t, err, definiteBytesError)
+		})
+	}
+	t.Run("inline datum stays accepted", func(t *testing.T) {
+		t.Parallel()
+		// Output field 2 is [1, tag 24 (chunked Plutus data)].
+		datum := slices.Concat(
+			[]byte{0x02, 0x82, 0x01, 0xd8, 0x18},
+			byteString(chunkedByteString([]byte{1, 2, 3, 4})),
+		)
+		_, err := NewDijkstraTransactionFromCbor(scriptRefOutputTx(datum))
+		require.NoError(t, err)
+	})
+}
+
+// Decoding straight into an exported Dijkstra type, rather than through the
+// block or transaction decoder that contains it, refuses a chunked byte
+// string.
+func TestDijkstraExportedTypesRefuseChunkedBytesDirectly(t *testing.T) {
+	t.Parallel()
+	signers := []byte{0xff, 0x01}
+	signature := bytes.Repeat([]byte{0x33}, common.LeiosBlsSignatureSize)
+	ebHash := bytes.Repeat([]byte{0x44}, common.Blake2b256Size)
+	account := slices.Concat([]byte{0xe1}, bytes.Repeat([]byte{0x55}, 28))
+	cases := map[string]struct {
+		build  func(encode func([]byte) []byte) []byte
+		decode func([]byte) error
+	}{
+		"leios certificate signers": {
+			build: func(e func([]byte) []byte) []byte {
+				return slices.Concat(
+					[]byte{0x82}, e(signers), byteString(signature),
+				)
+			},
+			decode: func(raw []byte) error {
+				var cert DijkstraLeiosCertificate
+				_, err := cbor.Decode(raw, &cert)
+				return err
+			},
+		},
+		"leios certificate aggregated signature": {
+			build: func(e func([]byte) []byte) []byte {
+				return slices.Concat(
+					[]byte{0x82}, byteString(signers), e(signature),
+				)
+			},
+			decode: func(raw []byte) error {
+				var cert DijkstraLeiosCertificate
+				_, err := cbor.Decode(raw, &cert)
+				return err
+			},
+		},
+		"direct deposits account address": {
+			build: func(e func([]byte) []byte) []byte {
+				return slices.Concat([]byte{0xa1}, e(account), []byte{0x05})
+			},
+			decode: func(raw []byte) error {
+				var deposits DijkstraDirectDeposits
+				_, err := cbor.Decode(raw, &deposits)
+				return err
+			},
+		},
+		"account balance intervals account address": {
+			build: func(e func([]byte) []byte) []byte {
+				return slices.Concat([]byte{0xa1}, e(account), []byte{0x05})
+			},
+			decode: func(raw []byte) error {
+				var intervals DijkstraAccountBalanceIntervals
+				_, err := cbor.Decode(raw, &intervals)
+				return err
+			},
+		},
+		"eb announcement hash": {
+			build: func(e func([]byte) []byte) []byte {
+				return slices.Concat([]byte{0x82}, e(ebHash), []byte{0x05})
+			},
+			decode: func(raw []byte) error {
+				var announcement DijkstraEbAnnouncement
+				_, err := cbor.Decode(raw, &announcement)
+				return err
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.NoError(t, tc.decode(tc.build(byteString)))
+			require.ErrorContains(
+				t,
+				tc.decode(tc.build(chunkedByteString)),
+				definiteBytesError,
+			)
+		})
+	}
+}

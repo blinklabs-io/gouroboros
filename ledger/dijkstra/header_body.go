@@ -37,6 +37,9 @@ type DijkstraEbAnnouncement struct {
 }
 
 func (a *DijkstraEbAnnouncement) UnmarshalCBOR(data []byte) error {
+	if err := rejectIndefiniteByteStrings(data, nil); err != nil {
+		return fmt.Errorf("decode eb_announcement: %w", err)
+	}
 	var pair []cbor.RawMessage
 	if _, err := cbor.Decode(data, &pair); err != nil {
 		return fmt.Errorf("decode eb_announcement: %w", err)

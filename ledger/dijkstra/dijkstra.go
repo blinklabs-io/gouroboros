@@ -223,6 +223,9 @@ type DijkstraLeiosCertificate struct {
 }
 
 func (c *DijkstraLeiosCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
+	}
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &items); err != nil {
 		return fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
@@ -598,9 +601,6 @@ func decodeDijkstraLeiosCertificate(
 ) (*DijkstraLeiosCertificate, error) {
 	if isCborNull(raw) {
 		return nil, nil
-	}
-	if err := rejectIndefiniteByteStrings(raw, nil); err != nil {
-		return nil, fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
 	}
 	var cert DijkstraLeiosCertificate
 	if _, err := cbor.Decode(raw, &cert); err != nil {
@@ -1265,6 +1265,12 @@ func validateDijkstraAccountBalanceInterval(
 type DijkstraDirectDeposits map[cbor.ByteString]uint64
 
 func (m *DijkstraDirectDeposits) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf(
+			"DijkstraDirectDeposits.UnmarshalCBOR: %w",
+			err,
+		)
+	}
 	var deposits map[cbor.ByteString]uint64
 	if _, err := cbor.Decode(cborData, &deposits); err != nil {
 		return fmt.Errorf(
@@ -1312,6 +1318,12 @@ type DijkstraAccountBalanceIntervals map[cbor.ByteString]*DijkstraAccountBalance
 // exact wire byte the CDDL forbids instead of silently admitting a nil
 // interval that would later panic when converted to Plutus data.
 func (m *DijkstraAccountBalanceIntervals) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf(
+			"DijkstraAccountBalanceIntervals.UnmarshalCBOR: %w",
+			err,
+		)
+	}
 	var raw map[cbor.ByteString]cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
 		return fmt.Errorf(
