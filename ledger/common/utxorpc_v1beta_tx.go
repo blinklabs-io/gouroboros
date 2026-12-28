@@ -123,7 +123,7 @@ func transactionToUtxorpcV1Beta(
 	metadata TransactionMetadatum,
 	aux AuxiliaryData,
 ) (*v1beta.Tx, error) {
-	old, err := TransactionBodyToUtxorpc(tx)
+	old, err := TransactionBodyToUtxorpcV1Alpha(tx)
 	if err != nil {
 		return nil, fmt.Errorf("body: %w", err)
 	}
@@ -391,10 +391,4 @@ func attachRedeemersV1Beta(tx TransactionBody, ret *v1beta.Tx) {
 			v1beta.RedeemerPurpose_REDEEMER_PURPOSE_PROPOSE:
 		}
 	}
-}
-
-// UtxorpcV1Beta returns nil: the base body holds no fields to convert. Bodies
-// embedding it override the method.
-func (b *TransactionBodyBase) UtxorpcV1Beta() (*v1beta.Tx, error) {
-	return nil, nil
 }

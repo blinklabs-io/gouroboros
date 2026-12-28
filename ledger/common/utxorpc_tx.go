@@ -34,8 +34,24 @@ import (
 //
 // Redeemers for voting and proposing purposes are not attached: the UTxO-RPC
 // messages for votes and proposals carry no redeemer field.
+//
+// It is the legacy conversion; see TransactionBodyToUtxorpc.
 func TransactionToUtxorpc(tx Transaction) (*utxorpc.Tx, error) {
-	ret, err := TransactionBodyToUtxorpc(tx)
+	return transactionToUtxorpc(tx, legacyUtxorpcDispatch)
+}
+
+// TransactionToUtxorpcV1Alpha converts a full transaction like
+// TransactionToUtxorpc, except that the inputs, outputs and certificates
+// convert through their UtxorpcV1Alpha methods when they have them.
+func TransactionToUtxorpcV1Alpha(tx Transaction) (*utxorpc.Tx, error) {
+	return transactionToUtxorpc(tx, extensionUtxorpcDispatch)
+}
+
+func transactionToUtxorpc(
+	tx Transaction,
+	dispatch utxorpcDispatch,
+) (*utxorpc.Tx, error) {
+	ret, err := transactionBodyToUtxorpc(tx, dispatch)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"TransactionToUtxorpc: transaction body to utxorpc: %w",
@@ -689,7 +705,10 @@ func mintToUtxorpc(mint *MultiAsset[MultiAssetTypeMint]) []*utxorpc.Multiasset {
 	return ret
 }
 
-func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
+func collateralToUtxorpc(
+	tx TransactionBody,
+	dispatch utxorpcDispatch,
+) (*utxorpc.Collateral, error) {
 	inputs := tx.Collateral()
 	returnOutput := tx.CollateralReturn()
 	totalPresent := TransactionTotalCollateralPresent(tx)
@@ -698,14 +717,14 @@ func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
 	}
 	ret := &utxorpc.Collateral{}
 	for _, i := range inputs {
-		input, err := convertTransactionInputToUtxorpcV1Alpha(i)
+		input, err := dispatch.input(i)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
 		ret.Collateral = append(ret.Collateral, input)
 	}
 	if returnOutput != nil {
-		output, err := ConvertTransactionOutputToUtxorpcV1Alpha(returnOutput)
+		output, err := dispatch.output(returnOutput)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}

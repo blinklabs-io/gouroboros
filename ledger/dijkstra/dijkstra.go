@@ -1077,11 +1077,12 @@ func (o DijkstraTransactionOutput) UtxorpcV1Alpha() (*utxorpc.TxOutput, error) {
 	return common.ConvertTransactionOutputToUtxorpcV1Alpha(o.Output)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It forwards to the wrapped output's
+// Utxorpc method, where UtxorpcV1Alpha prefers its UtxorpcV1Alpha method.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (o DijkstraTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
-	return o.UtxorpcV1Alpha()
+	return o.Output.Utxorpc()
 }
 
 func (o DijkstraTransactionOutput) ToPlutusData() data.PlutusData {
@@ -2028,14 +2029,16 @@ func (b *DijkstraTransactionBody) Donation() *big.Int {
 }
 
 func (b *DijkstraTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	return common.TransactionBodyToUtxorpc(b)
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *DijkstraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
-	return b.UtxorpcV1Alpha()
+	return common.TransactionBodyToUtxorpc(b)
 }
 
 func dijkstraTransactionInputs(
@@ -2474,14 +2477,16 @@ func (b *DijkstraSubTransactionBody) Donation() *big.Int {
 }
 
 func (b *DijkstraSubTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	return common.TransactionBodyToUtxorpc(b)
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *DijkstraSubTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
-	return b.UtxorpcV1Alpha()
+	return common.TransactionBodyToUtxorpc(b)
 }
 
 type DijkstraRedeemers struct {
@@ -3056,7 +3061,7 @@ func (t DijkstraTransaction) Cbor() []byte {
 }
 
 func (t DijkstraTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	tx, err := common.TransactionToUtxorpc(t)
+	tx, err := common.TransactionToUtxorpcV1Alpha(t)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"failed to convert Dijkstra transaction: %w",
@@ -3066,11 +3071,20 @@ func (t DijkstraTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return tx, nil
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t DijkstraTransaction) Utxorpc() (*utxorpc.Tx, error) {
-	return t.UtxorpcV1Alpha()
+	tx, err := common.TransactionToUtxorpc(t)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"failed to convert Dijkstra transaction: %w",
+			err,
+		)
+	}
+	return tx, nil
 }
 
 type DijkstraSubTransaction struct {

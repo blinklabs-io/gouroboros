@@ -136,7 +136,7 @@ func TransactionCommonToUtxorpcV1(
 	metadata TransactionMetadatum,
 	aux AuxiliaryData,
 ) (*v1.TxCommon, *v1.Collateral, error) {
-	old, err := TransactionBodyToUtxorpc(tx)
+	old, err := TransactionBodyToUtxorpcV1Alpha(tx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("body: %w", err)
 	}
@@ -456,10 +456,4 @@ func proposalsToUtxorpcV1(
 		ret = append(ret, converted)
 	}
 	return ret, nil
-}
-
-// UtxorpcV1 returns nil: the base body holds no fields to convert. Bodies
-// embedding it override the method.
-func (b *TransactionBodyBase) UtxorpcV1() (*v1.Tx, error) {
-	return nil, nil
 }

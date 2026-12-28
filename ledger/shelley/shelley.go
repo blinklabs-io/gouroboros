@@ -613,14 +613,16 @@ func (b *ShelleyTransactionBody) AuxDataHash() *common.Blake2b256 {
 }
 
 func (b *ShelleyTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	return common.TransactionBodyToUtxorpc(b)
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *ShelleyTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
-	return b.UtxorpcV1Alpha()
+	return common.TransactionBodyToUtxorpc(b)
 }
 
 type ShelleyTransactionInputSet struct {
@@ -1353,18 +1355,24 @@ func (t ShelleyTransaction) Witnesses() common.TransactionWitnessSet {
 }
 
 func (t ShelleyTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	tx, err := common.TransactionToUtxorpc(&t)
+	tx, err := common.TransactionToUtxorpcV1Alpha(&t)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert Shelley transaction: %w", err)
 	}
 	return tx, nil
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t ShelleyTransaction) Utxorpc() (*utxorpc.Tx, error) {
-	return t.UtxorpcV1Alpha()
+	tx, err := common.TransactionToUtxorpc(&t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Shelley transaction: %w", err)
+	}
+	return tx, nil
 }
 
 func (t ShelleyTransaction) ProtocolParameterUpdates() (uint64, map[common.Blake2b224]common.ProtocolParameterUpdate) {

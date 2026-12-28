@@ -989,14 +989,16 @@ func (b *BabbageTransactionBody) TotalCollateral() *big.Int {
 }
 
 func (b *BabbageTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	return common.TransactionBodyToUtxorpc(b)
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *BabbageTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
-	return b.UtxorpcV1Alpha()
+	return common.TransactionBodyToUtxorpc(b)
 }
 
 const (
@@ -1953,18 +1955,24 @@ func (t BabbageTransaction) Cbor() []byte {
 }
 
 func (t BabbageTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	tx, err := common.TransactionToUtxorpc(t)
+	tx, err := common.TransactionToUtxorpcV1Alpha(t)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert Babbage transaction: %w", err)
 	}
 	return tx, nil
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t BabbageTransaction) Utxorpc() (*utxorpc.Tx, error) {
-	return t.UtxorpcV1Alpha()
+	tx, err := common.TransactionToUtxorpc(t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Babbage transaction: %w", err)
+	}
+	return tx, nil
 }
 
 func NewBabbageBlockFromCbor(

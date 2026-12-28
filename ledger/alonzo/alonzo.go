@@ -607,14 +607,16 @@ func (b *AlonzoTransactionBody) ScriptDataHash() *common.Blake2b256 {
 }
 
 func (b *AlonzoTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	return common.TransactionBodyToUtxorpc(b)
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *AlonzoTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
-	return b.UtxorpcV1Alpha()
+	return common.TransactionBodyToUtxorpc(b)
 }
 
 type AlonzoTransactionOutput struct {
@@ -1394,18 +1396,24 @@ func (t AlonzoTransaction) Cbor() []byte {
 }
 
 func (t AlonzoTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
-	tx, err := common.TransactionToUtxorpc(t)
+	tx, err := common.TransactionToUtxorpcV1Alpha(t)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert Alonzo transaction: %w", err)
 	}
 	return tx, nil
 }
 
-// Utxorpc is an alias for UtxorpcV1Alpha.
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
 //
 // Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t AlonzoTransaction) Utxorpc() (*utxorpc.Tx, error) {
-	return t.UtxorpcV1Alpha()
+	tx, err := common.TransactionToUtxorpc(t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Alonzo transaction: %w", err)
+	}
+	return tx, nil
 }
 
 func NewAlonzoBlockFromCbor(

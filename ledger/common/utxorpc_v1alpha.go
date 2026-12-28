@@ -120,3 +120,34 @@ func convertProtocolParametersToUtxorpcV1Alpha(
 	}
 	return params.Utxorpc()
 }
+
+// utxorpcDispatch selects how the nested inputs, outputs and certificates of a
+// transaction convert to v1alpha messages.
+type utxorpcDispatch struct {
+	input  func(TransactionInput) (*utxorpc.TxInput, error)
+	output func(TransactionOutput) (*utxorpc.TxOutput, error)
+	cert   func(Certificate) (*utxorpc.Certificate, error)
+}
+
+// legacyUtxorpcDispatch calls the Utxorpc method of every nested value, as
+// the legacy conversions did before the explicit methods existed. A value that
+// embeds a ledger type and overrides only Utxorpc is therefore honored.
+var legacyUtxorpcDispatch = utxorpcDispatch{
+	input: func(i TransactionInput) (*utxorpc.TxInput, error) {
+		return i.Utxorpc()
+	},
+	output: func(o TransactionOutput) (*utxorpc.TxOutput, error) {
+		return o.Utxorpc()
+	},
+	cert: func(c Certificate) (*utxorpc.Certificate, error) {
+		return c.Utxorpc()
+	},
+}
+
+// extensionUtxorpcDispatch prefers the UtxorpcV1Alpha method of every nested
+// value and falls back to Utxorpc.
+var extensionUtxorpcDispatch = utxorpcDispatch{
+	input:  convertTransactionInputToUtxorpcV1Alpha,
+	output: ConvertTransactionOutputToUtxorpcV1Alpha,
+	cert:   convertCertificateToUtxorpcV1Alpha,
+}
