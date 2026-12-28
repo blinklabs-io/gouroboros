@@ -62,7 +62,7 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/common/` | Shared types, interfaces, utilities |
 | `ledger/{era}/` | Era-specific implementations |
 | `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
-| `ledger/utxorpcv1/` | Conversions to the UTxO RPC `utxorpc.v1` Cardano types; `Utxorpc()` methods return `v1alpha` |
+| `ledger/utxorpcv1/` | Conversions to the UTxO RPC `utxorpc.v1` Cardano types; `Utxorpc()` is a deprecated alias for `UtxorpcV1Alpha()` |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
@@ -138,6 +138,35 @@ type TransactionBody interface {
     Utxorpc() (*utxorpc.Tx, error)
 }
 ```
+
+### UTxO RPC conversions
+
+Every ledger type that converts to UTxO RPC Cardano messages exposes explicit
+conversion methods, one per UTxO RPC package version. `UtxorpcV1Alpha()`
+returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types. The
+legacy `Utxorpc()` method is a deprecated alias that returns
+`UtxorpcV1Alpha()`; new code should call an explicit method.
+
+The base interfaces (`Block`, `Transaction`, `TransactionBody`,
+`TransactionInput`, `TransactionOutput`, `Certificate`, `ProtocolParameters`)
+still declare only `Utxorpc()`, because adding members would break external
+implementations such as `ouroboros-mock`. The explicit methods are published
+as optional extension interfaces in `ledger/common`
+(`BlockUtxorpcV1Alpha`, `TransactionUtxorpcV1Alpha`,
+`TransactionBodyUtxorpcV1Alpha`, `TransactionInputUtxorpcV1Alpha`,
+`TransactionOutputUtxorpcV1Alpha`, `CertificateUtxorpcV1Alpha`,
+`ProtocolParametersUtxorpcV1Alpha`). A consumer holding a base interface value
+reaches the explicit method with a type assertion:
+
+```go
+if b, ok := block.(common.BlockUtxorpcV1Alpha); ok {
+    pb, err := b.UtxorpcV1Alpha()
+}
+```
+
+`common.ConvertTransactionToUtxorpcV1Alpha` and
+`common.ConvertTransactionOutputToUtxorpcV1Alpha` perform that assertion and
+fall back to `Utxorpc()` for implementations without the explicit method.
 
 `TTL()` is retained for compatibility, but its zero value cannot distinguish an
 absent upper validity bound from an explicitly encoded bound of zero. Consensus
