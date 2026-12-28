@@ -63,7 +63,7 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/{era}/` | Era-specific implementations |
 | `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
 | `ledger/utxorpcv1/` | Deprecated compatibility functions for the UTxO RPC `utxorpc.v1` conversions, which are the `UtxorpcV1()` methods; `Utxorpc()` is a deprecated alias for `UtxorpcV1Alpha()` |
-| `ledger/internal/utxorpcproto/` | Protobuf helpers shared by the v1 conversions of `ledger/common` and the era packages |
+| `ledger/internal/utxorpcproto/` | Protobuf helpers shared by the v1 and v1beta conversions of `ledger/common` and the era packages |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
@@ -144,7 +144,8 @@ type TransactionBody interface {
 
 Every ledger type that converts to UTxO RPC Cardano messages exposes explicit
 conversion methods, one per UTxO RPC package version. `UtxorpcV1Alpha()`
-returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types and
+returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types,
+`UtxorpcV1Beta()` returns `.../utxorpc/v1beta/cardano` types and
 `UtxorpcV1()` returns `.../utxorpc/v1/cardano` types, the only version that
 carries the Dijkstra fields (Leios and Peras block fields, guards, direct
 deposits, account balance intervals, sub-transactions, the new protocol
@@ -160,7 +161,8 @@ as optional extension interfaces in `ledger/common`: `BlockUtxorpcV1Alpha`,
 `TransactionUtxorpcV1Alpha` and so on for v1alpha, and `BlockUtxorpcV1`,
 `TransactionUtxorpcV1`, `TransactionBodyUtxorpcV1`,
 `TransactionInputUtxorpcV1`, `TransactionOutputUtxorpcV1`,
-`CertificateUtxorpcV1` and `ProtocolParametersUtxorpcV1` for v1. A consumer
+`CertificateUtxorpcV1` and `ProtocolParametersUtxorpcV1` for v1, and the same
+names ending in `UtxorpcV1Beta` for v1beta. A consumer
 holding a base interface value reaches the explicit method with a type
 assertion:
 
@@ -177,7 +179,24 @@ fall back to `Utxorpc()` for implementations without the explicit method.
 `ConvertTransactionOutputToUtxorpcV1` and
 `ConvertProtocolParametersToUtxorpcV1` do the same for v1: an implementation
 without `UtxorpcV1()` converts through its v1alpha conversion (or `Utxorpc()`)
-and the generic v1 builders.
+and the generic v1 builders. `ConvertBlockToUtxorpcV1Beta`,
+`ConvertTransactionToUtxorpcV1Beta`, `ConvertTransactionOutputToUtxorpcV1Beta`
+and `ConvertProtocolParametersToUtxorpcV1Beta` do the same for v1beta.
+
+v1beta shares its wire format with v1alpha, so `...ToUtxorpcV1Beta` builds the
+v1alpha form and re-decodes it as v1beta (`ledger/internal/utxorpcproto`),
+then sets what differs: minted quantities move from `Asset.mint_coin` to
+`Asset.quantity`; every redeemer is listed in `WitnessSet.redeemers` (the
+v1alpha mint redeemer on `Multiasset` has no v1beta field); the info
+governance action becomes an empty message; and votes, bootstrap witnesses and
+output original CBOR, which v1alpha lacks, are filled from the ledger values.
+v1beta has no Leios, Peras, guard, direct deposit, account balance interval,
+sub-transaction or BLS key fields and no guard redeemer purpose, so those are
+left unset (a guard redeemer is left out of the witness set). A require-guard
+native script has no v1beta form: an output omits it and a witness set
+returns `ErrScriptNotRepresentable`, as for v1alpha. There is no
+parameter-change extension interface for v1beta, because its parameter change
+action carries the `PParams` message the v1alpha conversion already produces.
 
 The v1 implementation lives in `ledger/common` (`BlockToUtxorpcV1`,
 `TransactionToUtxorpcV1`, `TransactionCommonToUtxorpcV1` and the other
