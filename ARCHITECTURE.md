@@ -62,7 +62,8 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/common/` | Shared types, interfaces, utilities |
 | `ledger/{era}/` | Era-specific implementations |
 | `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
-| `ledger/utxorpcv1/` | Conversions to the UTxO RPC `utxorpc.v1` Cardano types; `Utxorpc()` is a deprecated alias for `UtxorpcV1Alpha()` |
+| `ledger/utxorpcv1/` | Deprecated compatibility functions for the UTxO RPC `utxorpc.v1` conversions, which are the `UtxorpcV1()` methods; `Utxorpc()` is a deprecated alias for `UtxorpcV1Alpha()` |
+| `ledger/internal/utxorpcproto/` | Protobuf helpers shared by the v1 conversions of `ledger/common` and the era packages |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
@@ -143,30 +144,49 @@ type TransactionBody interface {
 
 Every ledger type that converts to UTxO RPC Cardano messages exposes explicit
 conversion methods, one per UTxO RPC package version. `UtxorpcV1Alpha()`
-returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types. The
-legacy `Utxorpc()` method is a deprecated alias that returns
-`UtxorpcV1Alpha()`; new code should call an explicit method.
+returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types and
+`UtxorpcV1()` returns `.../utxorpc/v1/cardano` types, the only version that
+carries the Dijkstra fields (Leios and Peras block fields, guards, direct
+deposits, account balance intervals, sub-transactions, the new protocol
+parameters and parameter updates). The legacy `Utxorpc()` method is a
+deprecated alias that returns `UtxorpcV1Alpha()`; new code should call an
+explicit method.
 
 The base interfaces (`Block`, `Transaction`, `TransactionBody`,
 `TransactionInput`, `TransactionOutput`, `Certificate`, `ProtocolParameters`)
 still declare only `Utxorpc()`, because adding members would break external
 implementations such as `ouroboros-mock`. The explicit methods are published
-as optional extension interfaces in `ledger/common`
-(`BlockUtxorpcV1Alpha`, `TransactionUtxorpcV1Alpha`,
-`TransactionBodyUtxorpcV1Alpha`, `TransactionInputUtxorpcV1Alpha`,
-`TransactionOutputUtxorpcV1Alpha`, `CertificateUtxorpcV1Alpha`,
-`ProtocolParametersUtxorpcV1Alpha`). A consumer holding a base interface value
-reaches the explicit method with a type assertion:
+as optional extension interfaces in `ledger/common`: `BlockUtxorpcV1Alpha`,
+`TransactionUtxorpcV1Alpha` and so on for v1alpha, and `BlockUtxorpcV1`,
+`TransactionUtxorpcV1`, `TransactionBodyUtxorpcV1`,
+`TransactionInputUtxorpcV1`, `TransactionOutputUtxorpcV1`,
+`CertificateUtxorpcV1` and `ProtocolParametersUtxorpcV1` for v1. A consumer
+holding a base interface value reaches the explicit method with a type
+assertion:
 
 ```go
-if b, ok := block.(common.BlockUtxorpcV1Alpha); ok {
-    pb, err := b.UtxorpcV1Alpha()
+if b, ok := block.(common.BlockUtxorpcV1); ok {
+    pb, err := b.UtxorpcV1()
 }
 ```
 
 `common.ConvertTransactionToUtxorpcV1Alpha` and
 `common.ConvertTransactionOutputToUtxorpcV1Alpha` perform that assertion and
 fall back to `Utxorpc()` for implementations without the explicit method.
+`common.ConvertBlockToUtxorpcV1`, `ConvertTransactionToUtxorpcV1`,
+`ConvertTransactionOutputToUtxorpcV1` and
+`ConvertProtocolParametersToUtxorpcV1` do the same for v1: an implementation
+without `UtxorpcV1()` converts through its v1alpha conversion (or `Utxorpc()`)
+and the generic v1 builders.
+
+The v1 implementation lives in `ledger/common` (`BlockToUtxorpcV1`,
+`TransactionToUtxorpcV1`, `TransactionCommonToUtxorpcV1` and the other
+`...ToUtxorpcV1` builders), which the era packages call, so the dependency
+runs from the era packages to `ledger/common` and never back. Era-specific
+parts live in their era package: the Dijkstra block, transaction, body and
+parameter fields, and the Conway and Dijkstra parameter updates, which
+`common` reaches through `ParameterChangeGovActionUtxorpcV1`. `ledger/utxorpcv1`
+only wraps these builders for existing callers.
 
 `TTL()` is retained for compatibility, but its zero value cannot distinguish an
 absent upper validity bound from an explicitly encoded bound of zero. Consensus
