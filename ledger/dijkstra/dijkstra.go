@@ -3029,6 +3029,11 @@ type DijkstraSubTransaction struct {
 	auxData    common.AuxiliaryData
 }
 
+// AuxiliaryData returns the sub-transaction's decoded auxiliary data.
+func (t *DijkstraSubTransaction) AuxiliaryData() common.AuxiliaryData {
+	return t.auxData
+}
+
 func (t *DijkstraSubTransaction) UnmarshalCBOR(cborData []byte) error {
 	var txArray []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &txArray); err != nil {
