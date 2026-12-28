@@ -250,12 +250,15 @@ func certificateLogicalKey(certificate Certificate) (string, error) {
 			return bytes.Compare(a[:], b[:])
 		})
 		normalized.PoolOwners = slices.Compact(normalized.PoolOwners)
-		encoded, err := cbor.EncodeGeneric(&normalized)
+		type tPoolRegistrationCertificate PoolRegistrationCertificate
+		encoded, err := cbor.Encode(
+			(*tPoolRegistrationCertificate)(&normalized),
+		)
 		if err != nil {
 			return "", fmt.Errorf("encode pool certificate: %w", err)
 		}
 		key = appendLogicalBytes(key, encoded)
-		// EncodeGeneric omits private fields. The reward account's header
+		// The encoding omits private fields. The reward account's header
 		// carries both credential type and network, and both affect identity.
 		key = appendLogicalCredential(key, c.RewardAccountCredential())
 		network, known := c.RewardAccountNetworkId()
@@ -314,12 +317,21 @@ func certificateLogicalKey(certificate Certificate) (string, error) {
 	case *UpdateDrepCertificate:
 		key = appendLogicalCredential(key, c.DrepCredential)
 		key = appendLogicalAnchor(key, c.Anchor)
+	case *MoveInstantaneousRewardsCertificate:
+		// MIR aggregates over maps, so its identity is its canonical
+		// re-encoding.
+		type tMoveInstantaneousRewardsCertificate MoveInstantaneousRewardsCertificate
+		encoded, err := cbor.Encode(
+			(*tMoveInstantaneousRewardsCertificate)(c),
+		)
+		if err != nil {
+			return "", fmt.Errorf("encode transaction certificate: %w", err)
+		}
+		key = appendLogicalBytes(key, encoded)
 	default:
-		// MoveInstantaneousRewardsCertificate aggregates over maps. Types
-		// added later have no enumerated identity here yet. A canonical
-		// re-encoding is a
-		// correct identity for all of them, so a new certificate type keeps
-		// working without touching this file.
+		// Types added later have no enumerated identity here yet. A
+		// canonical re-encoding is a correct identity for all of them, so a
+		// new certificate type keeps working without touching this file.
 		encoded, err := cbor.EncodeGeneric(certificate)
 		if err != nil {
 			return "", fmt.Errorf("encode transaction certificate: %w", err)
