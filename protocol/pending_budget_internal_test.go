@@ -201,3 +201,31 @@ func TestPendingMessageByteLimitStillRejectsOversizedMessages(t *testing.T) {
 		t.Fatal("message past the state's size limit was not rejected")
 	}
 }
+
+// TestPendingReceiveByteBudgetWakesWaitingReader checks a message that does
+// not fit the budget is admitted once the one ahead of it is handled.
+func TestPendingReceiveByteBudgetWakesWaitingReader(t *testing.T) {
+	t.Parallel()
+
+	bp := newBudgetProtocol(t, StateMapEntry{PendingReceiveByteBudget: 50})
+	bp.sendMessage(t, 40)
+	bp.sendMessage(t, 40)
+	require.Eventually(t, func() bool {
+		return bp.pendingRecv() == 40
+	}, 5*time.Second, time.Millisecond)
+	// Give the read loop time to reach the budget wait for the second message.
+	require.Never(t, func() bool {
+		return bp.pendingRecv() > 50
+	}, 200*time.Millisecond, time.Millisecond)
+
+	bp.release()
+	for range 2 {
+		select {
+		case <-bp.handled:
+		case err := <-bp.errorChan:
+			t.Fatalf("protocol failed while draining: %s", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("message held by the budget was never handled")
+		}
+	}
+}

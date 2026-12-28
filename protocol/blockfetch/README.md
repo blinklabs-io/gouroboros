@@ -135,6 +135,12 @@ if err := client.GetBlockRange(startPoint, endPoint); err != nil {
 // BatchDoneFunc called when range complete
 ```
 
+`GetBlockContext` and `GetBlockRangeContext` are bounded by a context. When it
+ends they return its error, but a request already sent is not withdrawn: the
+client receives the server's reply before it admits the next one. For
+`GetBlockRangeContext` the context covers the call up to the start of the batch,
+and the range's blocks still reach the callbacks.
+
 ## Request Pipelining
 
 `MsgRequestRange` is the pipelined client message of this mini-protocol, while

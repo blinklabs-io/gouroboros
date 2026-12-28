@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/internal/chanlock"
 	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	ledgerbyron "github.com/blinklabs-io/gouroboros/ledger/byron"
@@ -209,7 +210,7 @@ type Client struct {
 	callbackContext CallbackContext // Callback context for client
 	// busyMutex is a busy gate, held while a GetBlockRange or GetBlock is in
 	// progress. releaseBusy unlocks it, often from another goroutine.
-	busyMutex sync.Mutex
+	busyMutex chanlock.Mutex
 	// busyStateMutex guards busyLocked, busyToken and busyDoneChan.
 	busyStateMutex sync.Mutex
 	busyLocked     bool
@@ -297,6 +298,7 @@ func NewClient(protoOptions protocol.ProtocolOptions, cfg *Config) *Client {
 		cfg = &tmpCfg
 	}
 	c := &Client{
+		busyMutex:       chanlock.New(),
 		writeRecorder:   cfg.WriteRecorder,
 		receiveRecorder: cfg.ReceiveRecorder,
 		config:          cfg,
@@ -426,8 +428,16 @@ func (c *Client) protocolAndGoroutines() (*protocol.Protocol, *goroutineGroup) {
 	return c.Protocol, c.goroutines
 }
 
-func (c *Client) acquireBusy() (uint64, <-chan struct{}) {
-	c.busyMutex.Lock()
+// acquireBusy takes busyMutex and issues the token that releases it, unless
+// ctx ends first.
+func (c *Client) acquireBusy(
+	ctx context.Context,
+) (uint64, <-chan struct{}, error) {
+	select {
+	case c.busyMutex <- struct{}{}:
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
 
 	c.busyStateMutex.Lock()
 	c.busyToken++
@@ -438,7 +448,7 @@ func (c *Client) acquireBusy() (uint64, <-chan struct{}) {
 	if c.afterAcquireBusy != nil {
 		c.afterAcquireBusy()
 	}
-	return token, done
+	return token, done, nil
 }
 
 func (c *Client) releaseBusy(token uint64) {
@@ -799,6 +809,18 @@ func (c *Client) pipelineError(ctx context.Context, err error) error {
 // call blocks until the first batch completes. Use RequestRange to keep
 // multiple requests outstanding.
 func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
+	return c.GetBlockRangeContext(context.Background(), start, end)
+}
+
+// GetBlockRangeContext is GetBlockRange bounded by ctx, which covers the call
+// up to the server starting the batch. When ctx ends it returns ctx's error.
+// A range already requested is not withdrawn: its blocks still reach the
+// callbacks, and the next call waits for it to finish.
+func (c *Client) GetBlockRangeContext(
+	ctx context.Context,
+	start pcommon.Point,
+	end pcommon.Point,
+) error {
 	c.ProtocolInstance().Logger().
 		Debug(
 			fmt.Sprintf("calling GetBlockRange(start: {Slot: %d, Hash: %x}, end: {Slot: %d, Hash: %x})",
@@ -812,9 +834,12 @@ func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
 			"role", "client",
 			"connection_id", c.callbackContext.ConnectionId.String(),
 		)
-	token, busyDone := c.acquireBusy()
+	token, busyDone, err := c.acquireBusy(ctx)
+	if err != nil {
+		return fmt.Errorf("Client.GetBlockRange: acquire busy: %w", err)
+	}
 	req, err := c.sendRequestRange(
-		context.Background(),
+		ctx,
 		start,
 		end,
 		deliveryCallback,
@@ -831,23 +856,70 @@ func (c *Client) GetBlockRange(start pcommon.Point, end pcommon.Point) error {
 	// Watch the instance the request went out on: a concurrent Start may
 	// already have installed a newer one.
 	protocolDone := req.protocol.DoneChan()
-	// Wait for batch start
-	if err := c.waitForBatchStart(req, protocolDone); err != nil {
-		c.releaseBusy(token)
-		return fmt.Errorf("Client.GetBlockRange: wait for batch start: %w", err)
+	_, err = awaitContext(ctx, req.goroutines, func() (struct{}, error) {
+		// Wait for batch start
+		if err := c.waitForBatchStart(req, protocolDone); err != nil {
+			c.releaseBusy(token)
+			return struct{}{}, fmt.Errorf(
+				"Client.GetBlockRange: wait for batch start: %w", err,
+			)
+		}
+		if !req.goroutines.Go(func() {
+			c.releaseBusyOnProtocolDone(token, busyDone, protocolDone)
+		}) {
+			// Stop is past waiting for the protocol, so it is done.
+			c.releaseBusy(token)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// awaitContext returns the result of wait, or ctx's error if ctx ends first.
+// wait then runs on to completion on a goroutine of group, so that it still
+// consumes the server's reply and releases what the request holds.
+func awaitContext[T any](
+	ctx context.Context,
+	group *goroutineGroup,
+	wait func() (T, error),
+) (T, error) {
+	if ctx.Done() == nil {
+		return wait()
 	}
-	if !req.goroutines.Go(func() {
-		c.releaseBusyOnProtocolDone(token, busyDone, protocolDone)
+	type outcome struct {
+		value T
+		err   error
+	}
+	result := make(chan outcome, 1)
+	if !group.Go(func() {
+		value, err := wait()
+		result <- outcome{value, err}
 	}) {
-		// Stop is past waiting for the protocol, so it is done.
-		c.releaseBusy(token)
+		// Stop is past waiting for the protocol, so wait cannot block.
+		return wait()
 	}
-	return nil
+	select {
+	case r := <-result:
+		return r.value, r.err
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	}
 }
 
 // GetBlock requests and returns a single block specified by the provided point.
 // This is a synchronous call that returns the block or an error.
 func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
+	return c.GetBlockContext(context.Background(), point)
+}
+
+// GetBlockContext is GetBlock bounded by ctx. When ctx ends it returns ctx's
+// error. A block already requested is not withdrawn: it is received and
+// discarded, and the next call waits for that to finish.
+func (c *Client) GetBlockContext(
+	ctx context.Context,
+	point pcommon.Point,
+) (ledger.Block, error) {
 	c.ProtocolInstance().Logger().
 		Debug(
 			fmt.Sprintf("calling GetBlock(point: {Slot: %d, Hash: %x})", point.Slot, point.Hash),
@@ -856,9 +928,12 @@ func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
 			"role", "client",
 			"connection_id", c.callbackContext.ConnectionId.String(),
 		)
-	token, _ := c.acquireBusy()
+	token, _, err := c.acquireBusy(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("Client.GetBlock: acquire busy: %w", err)
+	}
 	req, err := c.sendRequestRange(
-		context.Background(),
+		ctx,
 		point,
 		point,
 		deliveryChannel,
@@ -875,12 +950,16 @@ func (c *Client) GetBlock(point pcommon.Point) (ledger.Block, error) {
 	// Watch the instance the request went out on: a concurrent Start may
 	// already have installed a newer one.
 	protocolDone := req.protocol.DoneChan()
-	// Wait for batch start
-	if err := c.waitForBatchStart(req, protocolDone); err != nil {
-		c.releaseBusy(token)
-		return nil, fmt.Errorf("Client.GetBlock: wait for batch start: %w", err)
-	}
-	return c.awaitBlock(req, protocolDone, token)
+	return awaitContext(ctx, req.goroutines, func() (ledger.Block, error) {
+		// Wait for batch start
+		if err := c.waitForBatchStart(req, protocolDone); err != nil {
+			c.releaseBusy(token)
+			return nil, fmt.Errorf(
+				"Client.GetBlock: wait for batch start: %w", err,
+			)
+		}
+		return c.awaitBlock(req, protocolDone, token)
+	})
 }
 
 // awaitBlock resolves a deliveryChannel request once its batch has started.
@@ -1252,6 +1331,10 @@ func (c *Client) sendRequestRange(
 	busyToken uint64,
 	requestToken uint64,
 ) (_ *rangeRequest, retErr error) {
+	// The request can outlive its caller's wait, and replies are checked
+	// against these hashes, so it must not share the caller's buffers.
+	start.Hash = bytes.Clone(start.Hash)
+	end.Hash = bytes.Clone(end.Hash)
 	trace := c.observeRange(start, end)
 	defer func() {
 		if retErr != nil {
