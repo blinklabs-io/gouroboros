@@ -257,12 +257,8 @@ func TestServerAcceptsWithNegotiatedVersionData(t *testing.T) {
 	}
 }
 
-// The reference decodes only the data of the highest version both sides
-// offer (Handshake/Client.hs acceptOrRefuse, lookupGreatestCommonKey). This
-// node proposes versions 14 to 17 with version 16 in its five-field form, so
-// a server that supports 17 selects 17 and never decodes the version 16
-// entry, and a server that stops at 16 selects 16 and gets the five fields
-// it needs.
+// The highest common version must use its own wire format even when the
+// proposal includes newer versions that the peer does not enable.
 func TestFullProposalSelectsHighestCommonVersion(t *testing.T) {
 	const magic = 764824073
 	proposal := protocol.GetProtocolVersionMap(

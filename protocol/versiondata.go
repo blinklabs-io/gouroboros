@@ -221,11 +221,9 @@ func (v VersionDataNtN13andUp) Query() bool {
 }
 
 // VersionDataNtN16andUp is the five-field node-to-node data with the Peras
-// capability flag. It is proposed for versions 16 and 17: a peer on the
-// current reference (ouroboros-network 7732e7ec, cardano-diffusion
-// NodeToNode/Version.hs) decodes only the data of the highest version both
-// sides offer, which is 17 and carries the flag, while a peer on an earlier
-// release that stops at 16 decodes the flag from version 16.
+// capability flag, proposed from version 17. The name is retained for API
+// compatibility with callers that explicitly support legacy five-field
+// version 16 peers.
 type VersionDataNtN16andUp struct {
 	cbor.StructAsArray
 	CborNetworkMagic                       uint32

@@ -191,7 +191,7 @@ func TestNtCVersion21Supported(t *testing.T) {
 	)
 }
 
-func TestNtNVersions16And17NegotiatePerasSupport(t *testing.T) {
+func TestNtNVersions16And17PerasBoundary(t *testing.T) {
 	for _, version := range []uint16{16, 17} {
 		require.Contains(t, GetProtocolVersionsNtN(), version)
 		versionInfo := GetProtocolVersion(version)
@@ -213,6 +213,11 @@ func TestNtNVersions16And17NegotiatePerasSupport(t *testing.T) {
 			false,
 			true,
 		)
+		if version == 16 {
+			_, ok := versionMap[version].(VersionDataNtN13andUp)
+			require.True(t, ok, "version %d", version)
+			continue
+		}
 		versionData, ok := versionMap[version].(VersionDataNtN16andUp)
 		require.True(t, ok, "version %d", version)
 		assert.True(t, versionData.PerasSupported(), "version %d", version)
