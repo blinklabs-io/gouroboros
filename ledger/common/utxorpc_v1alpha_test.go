@@ -16,7 +16,6 @@ package common
 
 import (
 	"errors"
-	"math/big"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,61 +25,7 @@ import (
 
 func TestUtxorpcAliasMatchesV1AlphaCertificates(t *testing.T) {
 	t.Parallel()
-	drep := Drep{Type: DrepTypeAbstain}
-	cred := Credential{
-		CredType:   CredentialTypeAddrKeyHash,
-		Credential: Blake2b224{0x11},
-	}
-	poolReg := testPoolRegistrationCertificate(
-		testGenesisRat(big.NewInt(1), big.NewInt(2)),
-	)
-	for name, cert := range map[string]Certificate{
-		"StakeRegistration":   &StakeRegistrationCertificate{StakeCredential: cred},
-		"StakeDeregistration": &StakeDeregistrationCertificate{StakeCredential: cred},
-		"StakeDelegation": &StakeDelegationCertificate{
-			StakeCredential: &cred,
-			PoolKeyHash:     PoolKeyHash{0x22},
-		},
-		"PoolRegistration":         &poolReg,
-		"PoolRetirement":           &PoolRetirementCertificate{Epoch: 7},
-		"GenesisKeyDelegation":     &GenesisKeyDelegationCertificate{},
-		"MoveInstantaneousRewards": &MoveInstantaneousRewardsCertificate{},
-		"Registration": &RegistrationCertificate{
-			StakeCredential: cred, Amount: 2_000_000,
-		},
-		"Deregistration": &DeregistrationCertificate{
-			StakeCredential: cred, Amount: 2_000_000,
-		},
-		"VoteDelegation": &VoteDelegationCertificate{
-			StakeCredential: cred, Drep: drep,
-		},
-		"StakeVoteDelegation": &StakeVoteDelegationCertificate{
-			StakeCredential: cred, PoolKeyHash: PoolKeyHash{0x22}, Drep: drep,
-		},
-		"StakeRegistrationDelegation": &StakeRegistrationDelegationCertificate{
-			StakeCredential: cred, PoolKeyHash: PoolKeyHash{0x22}, Amount: 1,
-		},
-		"VoteRegistrationDelegation": &VoteRegistrationDelegationCertificate{
-			StakeCredential: cred, Drep: drep, Amount: 1,
-		},
-		"StakeVoteRegistrationDelegation": &StakeVoteRegistrationDelegationCertificate{
-			StakeCredential: cred, PoolKeyHash: PoolKeyHash{0x22},
-			Drep: drep, Amount: 1,
-		},
-		"AuthCommitteeHot": &AuthCommitteeHotCertificate{
-			ColdCredential: cred, HotCredential: cred,
-		},
-		"ResignCommitteeCold": &ResignCommitteeColdCertificate{
-			ColdCredential: cred,
-		},
-		"RegistrationDrep": &RegistrationDrepCertificate{
-			DrepCredential: cred, Amount: 1,
-		},
-		"DeregistrationDrep": &DeregistrationDrepCertificate{
-			DrepCredential: cred, Amount: 1,
-		},
-		"UpdateDrep": &UpdateDrepCertificate{DrepCredential: cred},
-	} {
+	for name, cert := range utxorpcTestCertificates() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			conv, ok := cert.(CertificateUtxorpcV1Alpha)

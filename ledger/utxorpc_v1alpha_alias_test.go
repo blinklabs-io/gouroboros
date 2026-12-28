@@ -17,21 +17,13 @@ package ledger_test
 import (
 	"bytes"
 	"encoding/hex"
-	"math/big"
 	"strings"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/internal/testdata"
 	"github.com/blinklabs-io/gouroboros/ledger"
-	"github.com/blinklabs-io/gouroboros/ledger/allegra"
-	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
-	"github.com/blinklabs-io/gouroboros/ledger/babbage"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
-	"github.com/blinklabs-io/gouroboros/ledger/conway"
-	"github.com/blinklabs-io/gouroboros/ledger/dijkstra"
-	"github.com/blinklabs-io/gouroboros/ledger/mary"
-	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
@@ -170,45 +162,7 @@ func TestUtxorpcAliasMatchesV1AlphaTransactions(t *testing.T) {
 
 func TestUtxorpcAliasMatchesV1AlphaProtocolParameters(t *testing.T) {
 	t.Parallel()
-	shelleyParams := shelley.ShelleyProtocolParameters{
-		MinFeeA:            44,
-		MinFeeB:            155381,
-		MaxBlockBodySize:   65536,
-		MaxTxSize:          16384,
-		MaxBlockHeaderSize: 1100,
-		KeyDeposit:         2_000_000,
-		PoolDeposit:        500_000_000,
-		MaxEpoch:           18,
-		NOpt:               150,
-		A0:                 &cbor.Rat{Rat: big.NewRat(3, 10)},
-		Rho:                &cbor.Rat{Rat: big.NewRat(3, 1000)},
-		Tau:                &cbor.Rat{Rat: big.NewRat(2, 10)},
-		MinPoolCost:        340_000_000,
-	}
-	allegraParams := allegra.UpgradePParams(shelleyParams)
-	maryParams := mary.UpgradePParams(shelleyParams)
-	alonzoParams := alonzo.UpgradePParams(maryParams)
-	alonzoParams.ExecutionCosts = common.ExUnitPrice{
-		MemPrice:  &cbor.Rat{Rat: big.NewRat(577, 10000)},
-		StepPrice: &cbor.Rat{Rat: big.NewRat(721, 10000000)},
-	}
-	babbageParams := babbage.UpgradePParams(alonzoParams)
-	conwayParams := conway.UpgradePParams(babbageParams)
-	dijkstraParams := dijkstra.DijkstraProtocolParameters{
-		ConwayProtocolParameters: conwayParams,
-	}
-	for _, tc := range []struct {
-		name   string
-		params common.ProtocolParameters
-	}{
-		{"shelley", &shelleyParams},
-		{"allegra", &allegraParams},
-		{"mary", &maryParams},
-		{"alonzo", &alonzoParams},
-		{"babbage", &babbageParams},
-		{"conway", &conwayParams},
-		{"dijkstra", &dijkstraParams},
-	} {
+	for _, tc := range utxorpcProtocolParameters() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			conv, ok := tc.params.(common.ProtocolParametersUtxorpcV1Alpha)
