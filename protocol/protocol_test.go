@@ -1322,9 +1322,6 @@ func TestReadLoopAccountsGrownCapacityAfterDelivery(t *testing.T) {
 	p.proto.currentStateMu.Lock()
 	p.proto.peerAgencyReserved = false
 	p.proto.currentStateMu.Unlock()
-	p.proto.pendingBytesMu.Lock()
-	p.proto.signalAdmissionChangedLocked()
-	p.proto.pendingBytesMu.Unlock()
 	// The second message now retains 3000 bytes in a 4000-byte allocation.
 	// Appending its remaining 2000 bytes grows the backing allocation to 8000.
 	tail := muxer.NewSegment(0, bytes.Repeat([]byte{3}, 2000), false)

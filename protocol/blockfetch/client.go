@@ -1331,6 +1331,10 @@ func (c *Client) sendRequestRange(
 	busyToken uint64,
 	requestToken uint64,
 ) (_ *rangeRequest, retErr error) {
+	// The request can outlive its caller's wait, and replies are checked
+	// against these hashes, so it must not share the caller's buffers.
+	start.Hash = bytes.Clone(start.Hash)
+	end.Hash = bytes.Clone(end.Hash)
 	trace := c.observeRange(start, end)
 	defer func() {
 		if retErr != nil {

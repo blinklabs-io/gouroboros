@@ -884,7 +884,15 @@ func (p *Protocol) WaitSendQueueDrained(timeout time.Duration) bool {
 	p.pendingBytesMu.Unlock()
 	select {
 	case <-drained:
-		return true
+		// The muxer can finish a write it owns after shutdown begins.
+		select {
+		case <-p.stopChan:
+			return false
+		case <-p.doneChan:
+			return false
+		default:
+			return true
+		}
 	case <-p.stopChan:
 	case <-p.doneChan:
 	case <-timer.C:
@@ -1913,7 +1921,7 @@ func (p *Protocol) addPendingPipelinedRequest() {
 	p.pendingBytesMu.Unlock()
 }
 
-// signalAdmissionChangedLocked wakes an inbound admission wait. The caller
+// signalAdmissionChangedLocked wakes an inbound snapshot wait. The caller
 // must hold pendingBytesMu.
 func (p *Protocol) signalAdmissionChangedLocked() {
 	lockcheck.Held(&p.pendingBytesMu)
@@ -1932,11 +1940,11 @@ func (p *Protocol) admissionChanged() <-chan struct{} {
 	return p.admissionChangedChan
 }
 
-// newInboundAdmissionWait returns a wait that blocks until the admission
+// newInboundSnapshotWait returns a wait that blocks until the admission
 // inputs change, and reports false if the protocol is stopping. Create it
 // before the first check of those inputs, so that a change made between a
 // check and the wait is not missed.
-func (p *Protocol) newInboundAdmissionWait() func() bool {
+func (p *Protocol) newInboundSnapshotWait() func() bool {
 	changed := p.admissionChanged()
 	return func() bool {
 		select {
@@ -2092,12 +2100,28 @@ func (p *Protocol) waitForInboundAdmission(
 	generation uint64,
 	hadUnreservedPipelinedRequest bool,
 ) (State, inboundAdmission, inboundAdmissionResult, bool) {
+	// This wait polls rather than waking on the transition. Waking at once
+	// lets replies reach their handlers faster than chain-sync's separate
+	// request loop refills its pipeline window, which then drains mid-sync.
+	poll := time.NewTicker(time.Millisecond)
+	defer poll.Stop()
 	return p.waitForInboundAdmissionWithWait(
 		messageType,
 		initialState,
 		generation,
 		hadUnreservedPipelinedRequest,
-		p.newInboundAdmissionWait(),
+		func() bool {
+			select {
+			case <-p.stopChan:
+				return false
+			case <-p.sendDoneChan:
+				return false
+			case <-p.muxerDoneChan:
+				return false
+			case <-poll.C:
+				return true
+			}
+		},
 	)
 }
 
@@ -2410,7 +2434,7 @@ func (p *Protocol) readLoop() {
 					messageGeneration,
 					messageHadUnreservedPipelinedRequest,
 					snapshotted = p.waitForInboundSnapshot(
-					p.newInboundAdmissionWait(),
+					p.newInboundSnapshotWait(),
 				)
 				if !snapshotted {
 					return

@@ -24,7 +24,7 @@ import (
 
 // Every change to an admission input must wake a waiting read loop, which no
 // longer rechecks on a timer.
-func TestInboundAdmissionWaitWakesOnChange(t *testing.T) {
+func TestInboundSnapshotWaitWakesOnChange(t *testing.T) {
 	const requestType = uint8(1)
 	idle := NewState(1, "Idle")
 	busy := NewState(2, "Busy")
@@ -75,7 +75,7 @@ func TestInboundAdmissionWaitWakesOnChange(t *testing.T) {
 				t.Fatal("state loop did not publish its initial state")
 			}
 
-			wait := p.newInboundAdmissionWait()
+			wait := p.newInboundSnapshotWait()
 			change(t, p)
 			woken := make(chan bool, 1)
 			go func() { woken <- wait() }()
@@ -83,7 +83,7 @@ func TestInboundAdmissionWaitWakesOnChange(t *testing.T) {
 			case ok := <-woken:
 				require.True(t, ok)
 			case <-time.After(time.Second):
-				t.Fatal("admission wait was not woken")
+				t.Fatal("snapshot wait was not woken")
 			}
 		})
 	}

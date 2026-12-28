@@ -99,13 +99,16 @@ func await[T any](t *testing.T, ch <-chan T) T {
 // the next request once the abandoned one has been answered.
 func TestGetBlockContextCancel(t *testing.T) {
 	t.Parallel()
-	point := pcommon.NewPoint(1, make([]byte, 32))
-	calls := map[string]func(*Client, context.Context) error{
-		"block": func(c *Client, ctx context.Context) error {
+	calls := map[string]func(*Client, context.Context, pcommon.Point) error{
+		"block": func(
+			c *Client, ctx context.Context, point pcommon.Point,
+		) error {
 			_, err := c.GetBlockContext(ctx, point)
 			return err
 		},
-		"range": func(c *Client, ctx context.Context) error {
+		"range": func(
+			c *Client, ctx context.Context, point pcommon.Point,
+		) error {
 			return c.GetBlockRangeContext(ctx, point, point)
 		},
 	}
@@ -113,24 +116,36 @@ func TestGetBlockContextCancel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			client, requested, answer := newSilentServerClient(t)
+			point := pcommon.NewPoint(1, make([]byte, 32))
 
 			ctx, cancel := context.WithCancel(context.Background())
 			first := make(chan error, 1)
-			go func() { first <- call(client, ctx) }()
+			go func() { first <- call(client, ctx, point) }()
 			await(t, requested)
 			cancel()
 			require.ErrorIs(t, await(t, first), context.Canceled)
+
+			// The caller may reuse its hash buffer once the call returns.
+			point.Hash[0] = 0xff
+			client.queueMutex.Lock()
+			queued := append([]*rangeRequest(nil), client.queue...)
+			client.queueMutex.Unlock()
+			require.Len(t, queued, 1)
+			require.Equal(t, make([]byte, 32), queued[0].start.Hash)
+			require.Equal(t, make([]byte, 32), queued[0].end.Hash)
 
 			// The abandoned request still holds the client.
 			short, cancelShort := context.WithTimeout(
 				context.Background(), 20*time.Millisecond,
 			)
 			defer cancelShort()
-			require.ErrorIs(t, call(client, short), context.DeadlineExceeded)
+			require.ErrorIs(
+				t, call(client, short, point), context.DeadlineExceeded,
+			)
 
 			answer <- struct{}{}
 			next := make(chan error, 1)
-			go func() { next <- call(client, context.Background()) }()
+			go func() { next <- call(client, context.Background(), point) }()
 			await(t, requested)
 			answer <- struct{}{}
 			require.ErrorIs(t, await(t, next), ErrNoBlocks)
