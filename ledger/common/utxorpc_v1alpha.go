@@ -111,3 +111,12 @@ func convertCertificateToUtxorpcV1Alpha(
 	}
 	return cert.Utxorpc()
 }
+
+func convertProtocolParametersToUtxorpcV1Alpha(
+	params ProtocolParameters,
+) (*utxorpc.PParams, error) {
+	if c, ok := params.(ProtocolParametersUtxorpcV1Alpha); ok {
+		return c.UtxorpcV1Alpha()
+	}
+	return params.Utxorpc()
+}
