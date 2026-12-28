@@ -153,6 +153,28 @@ func TestConwayRedeemersIter(t *testing.T) {
 	}
 }
 
+func TestConwayRedeemersIterSingletonMutation(t *testing.T) {
+	for attempt := 0; attempt < 100; attempt++ {
+		redeemers := ConwayRedeemers{
+			Redeemers: map[common.RedeemerKey]common.RedeemerValue{
+				{Tag: common.RedeemerTagSpend, Index: 0}: {},
+			},
+		}
+		count := 0
+		for range redeemers.Iter() {
+			count++
+			if count == 1 {
+				for index := uint32(1); index <= 64; index++ {
+					redeemers.Redeemers[common.RedeemerKey{
+						Tag: common.RedeemerTagSpend, Index: index,
+					}] = common.RedeemerValue{}
+				}
+			}
+		}
+		require.Equal(t, 1, count)
+	}
+}
+
 func TestConwayBlockHeaderRejectsProtocolMajorAboveEraMaximum(t *testing.T) {
 	for _, major := range []uint64{12, 13} {
 		t.Run(fmt.Sprint(major), func(t *testing.T) {

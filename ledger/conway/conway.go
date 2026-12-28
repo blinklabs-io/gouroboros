@@ -508,11 +508,9 @@ func (r ConwayRedeemers) Iter() iter.Seq2[common.RedeemerKey, common.RedeemerVal
 	return func(yield func(common.RedeemerKey, common.RedeemerValue) bool) {
 		if len(r.Redeemers) == 1 {
 			for key, value := range r.Redeemers {
-				if !yield(key, value) {
-					return
-				}
+				yield(key, value)
+				return
 			}
-			return
 		}
 		sorted := slices.Collect(maps.Keys(r.Redeemers))
 		slices.SortFunc(sorted, common.CompareRedeemerKeys)
