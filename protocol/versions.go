@@ -353,11 +353,7 @@ var protocolVersions = map[uint16]ProtocolVersion{
 		EnableFullDuplex:           true,
 		EnablePeerSharingProtocol:  true,
 	},
-	// Introduces tx-submission outbound version 2. The reference first carried
-	// perasSupport here (five fields) and later moved it to version 17, so a
-	// peer's version 16 data has four or five fields and is decoded as either.
-	// This node proposes five: a peer that offers 17 never decodes it, and a
-	// peer that stops at an earlier 16 requires it.
+	// Version 16 has four fields; Peras is carried only from version 17.
 	16: {
 		NewVersionDataFromCborFunc: NewVersionDataNtN16FromCbor,
 		EnableShelleyEra:           true,
@@ -406,7 +402,7 @@ func GetProtocolVersionMap(
 }
 
 // GetProtocolVersionMapWithPerasSupport returns the handshake version map and
-// opts into the Peras flag carried by node-to-node protocol versions 16 and 17.
+// opts into the Peras flag carried from node-to-node protocol version 17.
 func GetProtocolVersionMapWithPerasSupport(
 	protocolMode ProtocolMode,
 	networkMagic uint32,
@@ -430,7 +426,7 @@ func GetProtocolVersionMapWithPerasSupport(
 			}
 		} else {
 			if version < ProtocolVersionNtCOffset {
-				if version >= 16 {
+				if version >= 17 {
 					var tmpPeerSharing uint = PeerSharingModeNoPeerSharing
 					if peerSharing {
 						tmpPeerSharing = PeerSharingModePeerSharingPublic
@@ -607,7 +603,7 @@ func GetProtocolVersionsNtN() []uint16 {
 // It searches Cardano NtN/NtC plus DMQ N2C/N2N maps. The key spaces are
 // disjoint for supported Cardano versions: DMQ N2C uses the 0x1000 offset,
 // DMQ N2N uses 1-3, Cardano NtC uses 0x8000, and supported Cardano NtN uses
-// 7-16.
+// 7-17.
 func GetProtocolVersion(version uint16) ProtocolVersion {
 	if v, ok := protocolVersions[version]; ok {
 		return v
