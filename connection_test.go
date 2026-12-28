@@ -1213,8 +1213,10 @@ func TestConnectionQueryModeRejectsAcceptance(t *testing.T) {
 			raw := ouroboros_mock.NewConnection(ouroboros_mock.ProtocolRoleClient,
 				[]ouroboros_mock.ConversationEntry{
 					ouroboros_mock.ConversationEntryHandshakeRequestGeneric,
-					ouroboros_mock.ConversationEntryOutput{ProtocolId: handshake.ProtocolId, IsResponse: true,
-						Messages: []protocol.Message{handshake.NewMsgAcceptVersion(version, versions[version])}},
+					ouroboros_mock.ConversationEntryOutput{
+						ProtocolId: handshake.ProtocolId, IsResponse: true,
+						Messages: []protocol.Message{handshake.NewMsgAcceptVersion(version, versions[version])},
+					},
 				})
 			connection, err := ouroboros.NewConnection(ouroboros.WithConnection(raw),
 				ouroboros.WithNetworkMagic(42), ouroboros.WithQueryMode(true))
