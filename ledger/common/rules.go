@@ -196,8 +196,9 @@ type TransactionScopedMemoizer interface {
 // transaction-scoped state VerifyTransaction gives its rules: UTxO lookups and
 // TransactionScopedMemo values are shared for as long as it is used. Use one
 // for exactly one transaction validation, during which the ledger state it
-// wraps must not change. A nil state, or one that is already scoped, is
-// returned unchanged.
+// wraps must not change. A nil state is returned as nil, including an interface
+// holding a nil pointer, so a rule only has to compare the state with nil. A
+// state that is already scoped is returned unchanged.
 func NewTransactionScopedLedgerState(ledgerState LedgerState) LedgerState {
 	return newTransactionScopedLedgerState(ledgerState, nil)
 }
@@ -209,7 +210,7 @@ func newTransactionScopedLedgerState(
 	if ledgerState == nil ||
 		(reflect.ValueOf(ledgerState).Kind() == reflect.Pointer &&
 			reflect.ValueOf(ledgerState).IsNil()) {
-		return ledgerState
+		return nil
 	}
 	if cached, ok := ledgerState.(*cachedLedgerState); ok &&
 		cached.signatures == signatures {

@@ -18,7 +18,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
-	mockledger "github.com/blinklabs-io/ouroboros-mock/ledger"
+	"github.com/blinklabs-io/plutigo/data"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,29 +56,30 @@ func TestIsNilGovActionForms(t *testing.T) {
 	}
 }
 
-// TestDijkstraLedgerStateIsNilForms pins that a LedgerState holding a
-// typed-nil pointer is nil, and a real state is not.
-func TestDijkstraLedgerStateIsNilForms(t *testing.T) {
+// TestDijkstraParameterChangeReportsNil pins the method the Conway rules use to
+// recognize a typed-nil Dijkstra parameter change.
+func TestDijkstraParameterChangeReportsNil(t *testing.T) {
 	t.Parallel()
-	require.True(t, dijkstraLedgerStateIsNil((*mockledger.MockLedgerState)(nil)))
-	require.False(t, dijkstraLedgerStateIsNil(&mockledger.MockLedgerState{}))
+	var typedNil *DijkstraParameterChangeGovAction
+	require.True(t, typedNil.IsNilGovAction())
+	require.False(t, (&DijkstraParameterChangeGovAction{}).IsNilGovAction())
 }
 
-// foreignParameterChange stands in for a parameter change action defined
-// outside this package that embeds the Dijkstra one.
-type foreignParameterChange struct {
-	*DijkstraParameterChangeGovAction
+// otherEraGovAction stands in for an action type this package does not list.
+type otherEraGovAction struct {
+	common.GovActionBase
 }
 
-// TestIsNilGovActionForeignTypes pins that a typed-nil pointer of an action
-// type this package does not list is nil, and a live one is not.
-func TestIsNilGovActionForeignTypes(t *testing.T) {
+func (a *otherEraGovAction) IsNilGovAction() bool { return a == nil }
+
+func (*otherEraGovAction) ToPlutusData() (data.PlutusData, error) {
+	return nil, nil
+}
+
+// TestIsNilGovActionHonorsHook pins that an unlisted action type implementing
+// IsNilGovAction is recognized, as the Conway rules recognize it.
+func TestIsNilGovActionHonorsHook(t *testing.T) {
 	t.Parallel()
-	typedNil := common.GovAction((*foreignParameterChange)(nil))
-	require.True(t, typedNil != nil)
-	require.True(t, isNilGovAction(typedNil))
-	live := common.GovAction(&foreignParameterChange{
-		DijkstraParameterChangeGovAction: &DijkstraParameterChangeGovAction{},
-	})
-	require.False(t, isNilGovAction(live))
+	require.True(t, isNilGovAction((*otherEraGovAction)(nil)))
+	require.False(t, isNilGovAction(&otherEraGovAction{}))
 }

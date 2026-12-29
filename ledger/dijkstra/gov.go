@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -115,12 +114,15 @@ type DijkstraGovAction struct {
 }
 
 // isNilGovAction reports whether action is nil, including an interface that
-// contains a typed-nil pointer. Reflection is used only for action types this
-// package does not know.
+// holds a nil pointer. A type not listed here is recognized as a nil pointer
+// only if it implements IsNilGovAction, which must accept a nil receiver. A
+// method promoted through an embedded pointer does not: calling it on a nil
+// outer pointer panics.
 func isNilGovAction(action common.GovAction) bool {
-	switch a := action.(type) {
-	case nil:
+	if action == nil {
 		return true
+	}
+	switch a := action.(type) {
 	case *common.HardForkInitiationGovAction:
 		return a == nil
 	case *common.TreasuryWithdrawalGovAction:
@@ -137,11 +139,10 @@ func isNilGovAction(action common.GovAction) bool {
 		return a == nil
 	case *conway.ConwayParameterChangeGovAction:
 		return a == nil
+	case interface{ IsNilGovAction() bool }:
+		return a.IsNilGovAction()
 	default:
-		// Action types defined outside this package, such as a type that
-		// embeds a Dijkstra parameter change, cannot be enumerated here.
-		rv := reflect.ValueOf(action)
-		return rv.Kind() == reflect.Pointer && rv.IsNil()
+		return false
 	}
 }
 
@@ -246,6 +247,13 @@ type DijkstraParameterChangeGovAction struct {
 }
 
 var _ common.ParameterChangeGovAction = (*DijkstraParameterChangeGovAction)(nil)
+
+// IsNilGovAction reports whether a is a nil pointer. It lets rules from earlier
+// eras, which cannot name this type, recognize one held in a
+// common.GovAction.
+func (a *DijkstraParameterChangeGovAction) IsNilGovAction() bool {
+	return a == nil
+}
 
 func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 	wireCbor []byte,

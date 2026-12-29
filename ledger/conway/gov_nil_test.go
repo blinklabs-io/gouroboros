@@ -34,7 +34,7 @@ func TestIsNilGovActionForms(t *testing.T) {
 		"update committee":    (*common.UpdateCommitteeGovAction)(nil),
 		"new constitution":    (*common.NewConstitutionGovAction)(nil),
 		"info":                (*common.InfoGovAction)(nil),
-		"foreign":             (*foreignGovAction)(nil),
+		"later era":           (*laterEraGovAction)(nil),
 	}
 	for name, a := range typedNils {
 		require.True(t, a != nil, name)
@@ -48,18 +48,36 @@ func TestIsNilGovActionForms(t *testing.T) {
 		"update committee":    &common.UpdateCommitteeGovAction{},
 		"new constitution":    &common.NewConstitutionGovAction{},
 		"info":                &common.InfoGovAction{},
-		"foreign":             &foreignGovAction{},
+		"later era":           &laterEraGovAction{},
 	}
 	for name, a := range real {
 		require.False(t, isNilGovAction(a), "non-nil %s", name)
 	}
 }
 
-// foreignGovAction stands in for an action type defined outside this package.
-type foreignGovAction struct {
+// laterEraGovAction stands in for an action type this package cannot name.
+type laterEraGovAction struct {
 	common.GovActionBase
 }
 
-func (*foreignGovAction) ToPlutusData() (data.PlutusData, error) {
+func (a *laterEraGovAction) IsNilGovAction() bool { return a == nil }
+
+func (*laterEraGovAction) ToPlutusData() (data.PlutusData, error) {
 	return nil, nil
+}
+
+// wrappedLaterEraGovAction inherits IsNilGovAction through an embedded pointer,
+// so calling it on a nil wrapper panics.
+type wrappedLaterEraGovAction struct {
+	*laterEraGovAction
+}
+
+// TestNewConwayGovActionRejectsNilWrapper pins that an unsupported type is
+// rejected with an error without its nil hook being called.
+func TestNewConwayGovActionRejectsNilWrapper(t *testing.T) {
+	t.Parallel()
+	require.NotPanics(t, func() {
+		_, err := NewConwayGovAction((*wrappedLaterEraGovAction)(nil))
+		require.ErrorContains(t, err, "unsupported governance action type")
+	})
 }
