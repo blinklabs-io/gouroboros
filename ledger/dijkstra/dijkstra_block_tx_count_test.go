@@ -53,6 +53,22 @@ func blockTransactionsWire(count int, indefinite bool) []byte {
 	return wire
 }
 
+func BenchmarkDecodeDijkstraBlockTransactions1000(b *testing.B) {
+	wire := blockTransactionsWire(1000, false)
+	b.SetBytes(int64(len(wire)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		txs, err := decodeDijkstraBlockTransactions(wire)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(txs) != 1000 {
+			b.Fatalf("decoded %d transactions", len(txs))
+		}
+	}
+}
+
 // The Dijkstra CDDL bounds block_body transactions at
 // `[0*65535 block_transaction]`.
 func TestDijkstraBlockTransactionsCountBound(t *testing.T) {
