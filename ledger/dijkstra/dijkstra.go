@@ -22,6 +22,7 @@ import (
 	"maps"
 	"math/big"
 	"slices"
+	"strconv"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
@@ -1631,7 +1632,7 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 			return fmt.Errorf("collateral return: %w", err)
 		}
 	}
-	rawFields, _, err := cbor.DecodeRawMap[uint64](cborData)
+	rawFields, _, err := cbor.DecodeRawMapView[uint64](cborData)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionBody.UnmarshalCBOR: cbor decode raw map: %w",
@@ -1705,29 +1706,34 @@ func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
 			return fmt.Errorf("collateral return: %w", err)
 		}
 	}
-	if err := common.ValidateMapFields(
-		cborData,
-		[]uint{0, 1, 2},
-		[]uint{4, 5, 9, 13, 18, 20, 23, 24, 25, 26, 27},
-		nil,
-		22,
-	); err != nil {
+	var fieldErr error
+	if strconv.IntSize == 32 {
+		// The existing uint-keyed validator rejects keys outside 32-bit
+		// range, which the uint64 field map can otherwise represent.
+		fieldErr = common.ValidateMapFields(
+			cborData,
+			[]uint{0, 1, 2},
+			[]uint{4, 5, 9, 13, 18, 20, 23, 24, 25, 26, 27},
+			nil,
+			22,
+		)
+	} else {
+		fieldErr = common.ValidateDecodedMapFields(
+			rawFields,
+			[]uint64{0, 1, 2},
+			[]uint64{4, 5, 9, 13, 18, 20, 23, 24, 25, 26, 27},
+			nil,
+			22,
+		)
+	}
+	if fieldErr != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionBody.UnmarshalCBOR: common validate map fields: %w",
-			err,
+			fieldErr,
 		)
 	}
 	*b = DijkstraTransactionBody(tmp)
-	if err := b.DecodeTransactionBodyFieldPresence(
-		cborData,
-		b.Ttl,
-		b.TxCurrentTreasuryValue != 0,
-	); err != nil {
-		return fmt.Errorf(
-			"DijkstraTransactionBody.UnmarshalCBOR: decode DijkstraTransactionBody: %w",
-			err,
-		)
-	}
+	b.RecordTransactionBodyFieldPresence(rawFields)
 	b.SetCborReference(wireCbor)
 	return nil
 }

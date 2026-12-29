@@ -156,3 +156,18 @@ func TestDijkstraTransactionBodyAllowsPresentEmptyOutputs(t *testing.T) {
 	var body DijkstraTransactionBody
 	require.NoError(t, body.UnmarshalCBOR(encoded))
 }
+
+func TestDijkstraTransactionBodyRejectsMapKeyOutsideUintRangeOn32Bit(t *testing.T) {
+	if strconv.IntSize != 32 {
+		t.Skip("uint map keys can represent the encoded key on this architecture")
+	}
+	encoded, err := cbor.Encode(map[uint64]any{
+		0:       []any{},
+		1:       []any{},
+		2:       uint64(0),
+		1 << 32: uint64(0),
+	})
+	require.NoError(t, err)
+	var body DijkstraTransactionBody
+	require.Error(t, body.UnmarshalCBOR(encoded))
+}
