@@ -2973,34 +2973,21 @@ func dijkstraLedgerDirectDeposits(
 
 func (t DijkstraTransaction) Produced() []common.Utxo {
 	if t.IsValid() {
-		outputs := t.Outputs()
 		txId := t.Hash()
-		ret := make([]common.Utxo, 0, len(outputs))
-		for _, subTx := range t.Body.TxSubTransactions.Items() {
-			subTxId := subTx.Body.Id()
-			for idx, output := range subTx.Body.Outputs() {
-				ret = append(ret, common.Utxo{
-					Id: shelley.ShelleyTransactionInput{
-						TxId:        subTxId,
-						OutputIndex: uint32(idx),
-					},
-					Output: output,
-				})
+		outputCount := 0
+		for _, output := range t.Body.TxOutputs {
+			if output.Output != nil {
+				outputCount++
 			}
 		}
-		for idx, output := range outputs {
-			ret = append(
-				ret,
-				common.Utxo{
-					Id: shelley.ShelleyTransactionInput{
-						TxId:        txId,
-						OutputIndex: uint32(idx),
-					},
-					Output: output,
-				},
+		ret := make([]common.Utxo, 0, outputCount)
+		for _, subTx := range t.Body.TxSubTransactions.Items() {
+			subTxId := subTx.Body.Id()
+			ret = appendDijkstraProducedOutputs(
+				ret, subTxId, subTx.Body.TxOutputs,
 			)
 		}
-		return ret
+		return appendDijkstraProducedOutputs(ret, txId, t.Body.TxOutputs)
 	}
 	if t.CollateralReturn() == nil {
 		return []common.Utxo{}
@@ -3017,6 +3004,29 @@ func (t DijkstraTransaction) Produced() []common.Utxo {
 			Output: t.CollateralReturn(),
 		},
 	}
+}
+
+func appendDijkstraProducedOutputs(
+	ret []common.Utxo,
+	txId common.Blake2b256,
+	outputs []DijkstraTransactionOutput,
+) []common.Utxo {
+	// Output indices count only outputs retained by Outputs().
+	var outputIndex uint32
+	for _, output := range outputs {
+		if output.Output == nil {
+			continue
+		}
+		ret = append(ret, common.Utxo{
+			Id: shelley.ShelleyTransactionInput{
+				TxId:        txId,
+				OutputIndex: outputIndex,
+			},
+			Output: output.Output,
+		})
+		outputIndex++
+	}
+	return ret
 }
 
 func (t DijkstraTransaction) Witnesses() common.TransactionWitnessSet {
