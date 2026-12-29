@@ -189,6 +189,54 @@ func TestDijkstraConsumedAndProducedIncludeSubTransactions(t *testing.T) {
 	require.Equal(t, parentOutput.Output, produced[1].Output)
 }
 
+var dijkstraConsumedBenchmarkSink []common.TransactionInput
+
+func BenchmarkDijkstraConsumedNoSubTransactions(b *testing.B) {
+	input, _ := dijkstraSubUtxoInput(1)
+	tx := dijkstraSubUtxoTopLevelTx(
+		[]shelley.ShelleyTransactionInput{input}, nil,
+	)
+	b.ReportAllocs()
+	for b.Loop() {
+		dijkstraConsumedBenchmarkSink = tx.Consumed()
+	}
+}
+
+func BenchmarkDijkstraConsumedNoSubTransactions100(b *testing.B) {
+	inputs := make([]shelley.ShelleyTransactionInput, 100)
+	for i := range inputs {
+		inputs[i].OutputIndex = uint32(i)
+	}
+	tx := dijkstraSubUtxoTopLevelTx(inputs, nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		dijkstraConsumedBenchmarkSink = tx.Consumed()
+	}
+}
+
+func TestDijkstraConsumedWithoutSubTransactions(t *testing.T) {
+	tx := dijkstraSubUtxoTopLevelTx(nil, nil)
+	require.Nil(t, tx.Consumed())
+
+	input, _ := dijkstraSubUtxoInput(1)
+	tx.Body.TxInputs = conway.NewConwayTransactionInputSet(
+		[]shelley.ShelleyTransactionInput{input},
+	)
+	require.Equal(t, []common.TransactionInput{input}, tx.Consumed())
+}
+
+func TestDijkstraConsumedMultiInputAllocations(t *testing.T) {
+	inputs := make([]shelley.ShelleyTransactionInput, 100)
+	for i := range inputs {
+		inputs[i].OutputIndex = uint32(i)
+	}
+	tx := dijkstraSubUtxoTopLevelTx(inputs, nil)
+	allocs := testing.AllocsPerRun(100, func() {
+		dijkstraConsumedBenchmarkSink = tx.Consumed()
+	})
+	require.LessOrEqual(t, allocs, float64(101))
+}
+
 func TestDijkstraInvalidConsumedAndProducedUseCollateralOnly(t *testing.T) {
 	collateral, _ := dijkstraSubUtxoInput(3)
 	childInput, _ := dijkstraSubUtxoInput(4)
