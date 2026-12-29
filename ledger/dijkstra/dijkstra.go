@@ -362,7 +362,9 @@ func decodeDijkstraBlockTransactions(
 	if err != nil {
 		return nil, fmt.Errorf("decode Dijkstra transactions: %w", err)
 	}
-	txs := make([]DijkstraTransaction, 0)
+	// Grow pointers until every entry decodes, then size the value slice from
+	// decoded entries rather than trusting the declared array count.
+	decoded := make([]*DijkstraTransaction, 0)
 	for idx := 0; indefinite || idx < count; idx++ {
 		if indefinite {
 			pos := dec.Position()
@@ -402,7 +404,11 @@ func decodeDijkstraBlockTransactions(
 				idx,
 			)
 		}
-		txs = append(txs, *tx)
+		decoded = append(decoded, tx)
+	}
+	txs := make([]DijkstraTransaction, len(decoded))
+	for idx, tx := range decoded {
+		txs[idx] = *tx
 	}
 	return txs, nil
 }
@@ -2893,8 +2899,16 @@ func (t DijkstraTransaction) IsValid() bool {
 
 func (t DijkstraTransaction) Consumed() []common.TransactionInput {
 	if t.IsValid() {
+		subTxs := t.Body.TxSubTransactions.Items()
+		if len(subTxs) == 0 {
+			inputs := t.Inputs()
+			if len(inputs) == 0 {
+				return nil
+			}
+			return inputs
+		}
 		var ret []common.TransactionInput
-		for _, subTx := range t.Body.TxSubTransactions.Items() {
+		for _, subTx := range subTxs {
 			ret = append(ret, subTx.Body.Inputs()...)
 		}
 		return append(ret, t.Inputs()...)
