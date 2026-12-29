@@ -825,18 +825,21 @@ func sumBlockExUnits(txs []common.Transaction) (common.ExUnits, error) {
 		subtransactionWitnessSets := common.SubTransactionWitnessSetsFromTransaction(
 			tx,
 		)
-		witnessSets := make(
-			[]common.TransactionWitnessSet,
-			0,
-			len(subtransactionWitnessSets)+1,
-		)
-		witnessSets = append(witnessSets, tx.Witnesses())
-		witnessSets = append(witnessSets, subtransactionWitnessSets...)
-		for _, witnesses := range witnessSets {
-			if witnesses == nil || witnesses.Redeemers() == nil {
+		for i := 0; i <= len(subtransactionWitnessSets); i++ {
+			var witnesses common.TransactionWitnessSet
+			if i == 0 {
+				witnesses = tx.Witnesses()
+			} else {
+				witnesses = subtransactionWitnessSets[i-1]
+			}
+			if witnesses == nil {
 				continue
 			}
-			for _, value := range witnesses.Redeemers().Iter() {
+			redeemers := witnesses.Redeemers()
+			if redeemers == nil {
+				continue
+			}
+			for _, value := range redeemers.Iter() {
 				// Execution units are non-negative by protocol definition even
 				// though ExUnits stores them as signed int64. Reject a negative
 				// Memory or Steps before it is added to the running total: a

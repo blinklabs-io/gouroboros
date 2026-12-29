@@ -506,10 +506,14 @@ func (r ConwayRedeemers) Iter() iter.Seq2[common.RedeemerKey, common.RedeemerVal
 		return r.legacyRedeemers.Iter()
 	}
 	return func(yield func(common.RedeemerKey, common.RedeemerValue) bool) {
-		// Sort redeemers
+		if len(r.Redeemers) == 1 {
+			for key, value := range r.Redeemers {
+				yield(key, value)
+				return
+			}
+		}
 		sorted := slices.Collect(maps.Keys(r.Redeemers))
 		slices.SortFunc(sorted, common.CompareRedeemerKeys)
-		// Yield keys
 		for _, redeemerKey := range sorted {
 			tmpVal := r.Redeemers[redeemerKey]
 			if !yield(redeemerKey, tmpVal) {
