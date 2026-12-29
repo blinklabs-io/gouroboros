@@ -189,6 +189,67 @@ func TestDijkstraConsumedAndProducedIncludeSubTransactions(t *testing.T) {
 	require.Equal(t, parentOutput.Output, produced[1].Output)
 }
 
+var dijkstraProducedBenchmarkSink []common.Utxo
+
+func dijkstraProducedBenchmarkTx(size int) *DijkstraTransaction {
+	outputs := make([]DijkstraTransactionOutput, size)
+	for i := range outputs {
+		outputs[i].Output = &babbage.BabbageTransactionOutput{}
+	}
+	tx := &DijkstraTransaction{
+		Body:      DijkstraTransactionBody{TxOutputs: outputs},
+		TxIsValid: true,
+	}
+	tx.Body.SetCbor([]byte{0xa0})
+	tx.Body.Id()
+	return tx
+}
+
+func BenchmarkDijkstraProducedNoSubTransactions(b *testing.B) {
+	for _, test := range []struct {
+		name   string
+		size   int
+		sparse bool
+	}{
+		{name: "1", size: 1},
+		{name: "100", size: 100},
+		{name: "100-sparse", size: 100, sparse: true},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			tx := dijkstraProducedBenchmarkTx(test.size)
+			if test.sparse {
+				for i := 1; i < len(tx.Body.TxOutputs); i++ {
+					tx.Body.TxOutputs[i].Output = nil
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				dijkstraProducedBenchmarkSink = tx.Produced()
+			}
+		})
+	}
+}
+
+func TestDijkstraProducedFiltersNilOutputs(t *testing.T) {
+	tx := dijkstraProducedBenchmarkTx(2)
+	first, second := tx.Body.TxOutputs[0], tx.Body.TxOutputs[1]
+	tx.Body.TxOutputs = []DijkstraTransactionOutput{first, {}, second}
+	produced := tx.Produced()
+	require.Len(t, produced, 2)
+	require.Same(t, first.Output, produced[0].Output)
+	require.Same(t, second.Output, produced[1].Output)
+	require.Equal(t, uint32(0), produced[0].Id.Index())
+	require.Equal(t, uint32(1), produced[1].Id.Index())
+}
+
+func TestDijkstraProducedMultiOutputAllocations(t *testing.T) {
+	tx := dijkstraProducedBenchmarkTx(100)
+	allocs := testing.AllocsPerRun(100, func() {
+		dijkstraProducedBenchmarkSink = tx.Produced()
+	})
+	require.LessOrEqual(t, allocs, float64(102))
+}
+
 var dijkstraConsumedBenchmarkSink []common.TransactionInput
 
 func BenchmarkDijkstraConsumedNoSubTransactions(b *testing.B) {
