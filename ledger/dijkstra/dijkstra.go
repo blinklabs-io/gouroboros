@@ -223,6 +223,9 @@ type DijkstraLeiosCertificate struct {
 }
 
 func (c *DijkstraLeiosCertificate) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
+	}
 	var items []cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &items); err != nil {
 		return fmt.Errorf("decode Dijkstra Leios certificate: %w", err)
@@ -616,6 +619,9 @@ func decodeDijkstraPerasCertificate(
 	if isCborNull(raw) {
 		return nil, nil
 	}
+	if err := rejectIndefiniteByteStrings(raw, nil); err != nil {
+		return nil, fmt.Errorf("decode Dijkstra Peras certificate: %w", err)
+	}
 	var cert []byte
 	if _, err := cbor.Decode(raw, &cert); err != nil {
 		return nil, fmt.Errorf("decode Dijkstra Peras certificate: %w", err)
@@ -952,7 +958,7 @@ type DijkstraTransactionOutput struct {
 }
 
 func (o *DijkstraTransactionOutput) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionOutput.UnmarshalCBOR: definite length form: %w",
@@ -1085,7 +1091,7 @@ type DijkstraGuards struct {
 }
 
 func (g *DijkstraGuards) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraGuards.UnmarshalCBOR: definite length form: %w",
@@ -1259,6 +1265,12 @@ func validateDijkstraAccountBalanceInterval(
 type DijkstraDirectDeposits map[cbor.ByteString]uint64
 
 func (m *DijkstraDirectDeposits) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf(
+			"DijkstraDirectDeposits.UnmarshalCBOR: %w",
+			err,
+		)
+	}
 	var deposits map[cbor.ByteString]uint64
 	if _, err := cbor.Decode(cborData, &deposits); err != nil {
 		return fmt.Errorf(
@@ -1306,6 +1318,12 @@ type DijkstraAccountBalanceIntervals map[cbor.ByteString]*DijkstraAccountBalance
 // exact wire byte the CDDL forbids instead of silently admitting a nil
 // interval that would later panic when converted to Plutus data.
 func (m *DijkstraAccountBalanceIntervals) UnmarshalCBOR(cborData []byte) error {
+	if err := rejectIndefiniteByteStrings(cborData, nil); err != nil {
+		return fmt.Errorf(
+			"DijkstraAccountBalanceIntervals.UnmarshalCBOR: %w",
+			err,
+		)
+	}
 	var raw map[cbor.ByteString]cbor.RawMessage
 	if _, err := cbor.Decode(cborData, &raw); err != nil {
 		return fmt.Errorf(
@@ -1588,7 +1606,7 @@ type DijkstraTransactionBody struct {
 }
 
 func (b *DijkstraTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionBody.UnmarshalCBOR: definite length form: %w",
@@ -2138,7 +2156,7 @@ type DijkstraSubTransactionBody struct {
 }
 
 func (b *DijkstraSubTransactionBody) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, bodyOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, bodyOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraSubTransactionBody.UnmarshalCBOR: definite length form: %w",
@@ -2567,7 +2585,7 @@ func (w DijkstraTransactionWitnessSet) MarshalCBOR() ([]byte, error) {
 }
 
 func (w *DijkstraTransactionWitnessSet) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor, witnessSetOpaquePaths...)
+	cborData, err := wireDefiniteForm(wireCbor, witnessSetOpaquePaths...)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraTransactionWitnessSet.UnmarshalCBOR: definite length form: %w",

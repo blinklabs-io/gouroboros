@@ -72,6 +72,10 @@ func BenchmarkDijkstraMusashiBlockBodyDecode(b *testing.B) {
 	}
 }
 
+// loadMusashiBlockTransactionCbor returns the Musashi devnet transaction with
+// its native script hashes, which the devnet wrote as indefinite-length byte
+// strings, written as definite-length byte strings, the only form the decoders
+// accept.
 func loadMusashiBlockTransactionCbor(t testing.TB) []byte {
 	t.Helper()
 	hexData, err := os.ReadFile(
@@ -80,7 +84,8 @@ func loadMusashiBlockTransactionCbor(t testing.TB) []byte {
 	require.NoError(t, err)
 	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
 	require.NoError(t, err)
-	return txCbor
+	definite, _, _ := coalesceIndefiniteByteStrings(t, txCbor, 0)
+	return definite
 }
 
 func TestDijkstraMusashiBlockTransactionDecodeMatchesBlockBody(t *testing.T) {

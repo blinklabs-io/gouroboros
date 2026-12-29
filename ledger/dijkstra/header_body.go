@@ -37,6 +37,9 @@ type DijkstraEbAnnouncement struct {
 }
 
 func (a *DijkstraEbAnnouncement) UnmarshalCBOR(data []byte) error {
+	if err := rejectIndefiniteByteStrings(data, nil); err != nil {
+		return fmt.Errorf("decode eb_announcement: %w", err)
+	}
 	var pair []cbor.RawMessage
 	if _, err := cbor.Decode(data, &pair); err != nil {
 		return fmt.Errorf("decode eb_announcement: %w", err)
@@ -140,7 +143,7 @@ func decodeDijkstraHeaderBody(
 	requireLeios bool,
 ) (babbage.BabbageBlockHeaderBody, []cbor.RawMessage, error) {
 	var body babbage.BabbageBlockHeaderBody
-	cborData, err := definiteLengthForm(wireBody)
+	cborData, err := wireDefiniteForm(wireBody)
 	if err != nil {
 		return body, nil, fmt.Errorf(
 			"decodeDijkstraHeaderBody: definite length form: %w",

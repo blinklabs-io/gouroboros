@@ -28,66 +28,19 @@ import (
 	"golang.org/x/crypto/blake2b"
 )
 
-// indefiniteField reports whether field index of the CBOR array raw is an
-// indefinite-length byte string. The transaction below uses non-canonical
-// array and integer headers, so the field is located by decoding.
-func indefiniteField(t *testing.T, raw []byte, index int) bool {
-	t.Helper()
-	fields := make([]cbor.RawMessage, 0, index+1)
-	_, err := cbor.Decode(raw, &fields)
-	require.NoError(t, err)
-	if len(fields) <= index {
-		t.Fatalf("CBOR array has %d fields, want index %d", len(fields), index)
-	}
-	field := fields[index]
-	return len(field) > 0 && field[0] == 0x5f
-}
-
-// countIndefiniteHashes counts the pubkey key hashes ([0, (_ ...)]) and the
-// require-guard credential hashes ([6, [type, (_ ...)]]) encoded as
-// indefinite-length byte strings.
-func countIndefiniteHashes(
-	t *testing.T,
-	scripts []common.NativeScript,
-) (int, int) {
-	t.Helper()
-	pubkeys, guards := 0, 0
-	for _, script := range scripts {
-		var children []common.NativeScript
-		switch item := script.Item().(type) {
-		case *common.NativeScriptPubkey:
-			if indefiniteField(t, script.Cbor(), 1) {
-				pubkeys++
-			}
-		case *common.NativeScriptRequireGuard:
-			if indefiniteField(t, item.Credential.Cbor(), 1) {
-				guards++
-			}
-		case *common.NativeScriptAll:
-			children = item.Scripts
-		case *common.NativeScriptAny:
-			children = item.Scripts
-		case *common.NativeScriptNofK:
-			children = item.Scripts
-		}
-		p, g := countIndefiniteHashes(t, children)
-		pubkeys, guards = pubkeys+p, guards+g
-	}
-	return pubkeys, guards
-}
-
 // TestDijkstraDecodeMusashiTxWithIndefiniteNativeScriptKeyHashes decodes
 // transaction 914 (zero-based) of endorser block
 // e88834bfd0402ae928ff948d3bbfc6e9047a9d63f0dca6bed0b1e267738e1566 (slot
-// 378312), certified on the Musashi Leios devnet and accepted by the reference
-// nodes. Its auxiliary data holds 42 native scripts in which 18 key hashes
-// and 13 require-guard credential hashes are indefinite-length byte strings.
-// The reference ledger reads byte strings with decodeBytesDefOrIndef from
-// protocol version 12, so the Dijkstra decoder must accept them; the same
-// auxiliary data stays invalid in Conway.
+// 378312), certified on the Musashi Leios devnet by a node running an earlier
+// ledger version. Its auxiliary data holds 42 native scripts in which 18 key
+// hashes and 13 require-guard credential hashes are indefinite-length byte
+// strings. The reference ledger's decodeBytes accepts only definite-length
+// byte strings, so the transaction is refused as written and decodes once
+// those 31 byte strings are definite-length.
 func TestDijkstraDecodeMusashiTxWithIndefiniteNativeScriptKeyHashes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	hexData, err := os.ReadFile(
 		"testdata/musashi_eb_e88834bf_tx914.hex",
 	)
@@ -106,9 +59,20 @@ func TestDijkstraDecodeMusashiTxWithIndefiniteNativeScriptKeyHashes(
 	// Endorser block transactions are block_transactions
 	// ([body, witnesses, auxiliary data, is_valid]); decode it inside a block
 	// body [[tx], nil, nil].
-	blockBody := slices.Concat([]byte{0x83, 0x81}, txCbor, []byte{0xf6, 0xf6})
+	wrap := func(tx []byte) []byte {
+		return slices.Concat([]byte{0x83, 0x81}, tx, []byte{0xf6, 0xf6})
+	}
+	var rejected DijkstraBlockBody
+	require.ErrorContains(
+		t,
+		rejected.UnmarshalCBOR(wrap(txCbor)),
+		definiteBytesError,
+	)
+
+	definite, _, count := coalesceIndefiniteByteStrings(t, txCbor, 0)
+	require.Equal(t, 31, count)
 	var body DijkstraBlockBody
-	require.NoError(t, body.UnmarshalCBOR(blockBody))
+	require.NoError(t, body.UnmarshalCBOR(wrap(definite)))
 	require.Len(t, body.Transactions, 1)
 	tx := &body.Transactions[0]
 	require.True(t, tx.IsValid())
@@ -116,27 +80,31 @@ func TestDijkstraDecodeMusashiTxWithIndefiniteNativeScriptKeyHashes(
 	scripts, err := tx.AuxiliaryData().NativeScripts()
 	require.NoError(t, err)
 	require.Len(t, scripts, 42)
-	pubkeys, guards := countIndefiniteHashes(t, scripts)
-	require.Equal(t, 18, pubkeys)
-	require.Equal(t, 13, guards)
-
-	auxCbor := tx.AuxiliaryData().Cbor()
-	_, err = common.DecodeAuxiliaryDataForEra(
-		auxCbor,
-		common.AuxiliaryDataEraDijkstra,
-	)
-	require.NoError(t, err)
-	_, err = common.DecodeAuxiliaryDataForEra(
-		auxCbor,
+	for _, era := range []common.AuxiliaryDataEra{
 		common.AuxiliaryDataEraConway,
-	)
-	require.ErrorContains(t, err, "expected a definite-length byte string")
+		common.AuxiliaryDataEraDijkstra,
+	} {
+		// The auxiliary data of the as-written transaction.
+		_, err = common.DecodeAuxiliaryDataForEra(auxDataOf(t, txCbor), era)
+		require.ErrorContains(t, err, definiteBytesError)
+	}
 }
 
-// TestWitnessSetIndefiniteNativeScriptKeyHashEra decodes the same witness
-// set, holding a native script with an indefinite-length key hash, as Conway
-// and as Dijkstra. Only Dijkstra accepts it.
+// auxDataOf returns the auxiliary data of a block_transaction.
+func auxDataOf(t *testing.T, tx []byte) []byte {
+	t.Helper()
+	var parts []cbor.RawMessage
+	_, err := cbor.Decode(tx, &parts)
+	require.NoError(t, err)
+	require.Len(t, parts, 4)
+	return parts[2]
+}
+
+// TestWitnessSetIndefiniteNativeScriptKeyHashEra decodes a witness set
+// holding a native script with an indefinite-length key hash as Conway and as
+// Dijkstra. Neither accepts it.
 func TestWitnessSetIndefiniteNativeScriptKeyHashEra(t *testing.T) {
+	t.Parallel()
 	keyHash := make([]byte, common.Blake2b224Size)
 	for i := range keyHash {
 		keyHash[i] = byte(i + 1)
@@ -154,10 +122,5 @@ func TestWitnessSetIndefiniteNativeScriptKeyHashEra(t *testing.T) {
 
 	var dijkstraWitnessSet DijkstraTransactionWitnessSet
 	_, err = cbor.Decode(witnessSet, &dijkstraWitnessSet)
-	require.NoError(t, err)
-	scripts := dijkstraWitnessSet.NativeScripts()
-	require.Len(t, scripts, 1)
-	pubkey, ok := scripts[0].Item().(*common.NativeScriptPubkey)
-	require.True(t, ok)
-	require.Equal(t, keyHash, pubkey.Hash)
+	require.ErrorContains(t, err, "expected a definite-length byte string")
 }
