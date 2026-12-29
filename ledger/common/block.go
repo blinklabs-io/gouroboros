@@ -7,6 +7,8 @@ type Block interface {
 	Header() BlockHeader
 	Type() int
 	Transactions() []Transaction
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// BlockUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.Block, error)
 }
 

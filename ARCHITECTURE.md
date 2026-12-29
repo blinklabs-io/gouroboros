@@ -62,7 +62,8 @@ gOuroboros is a Go implementation of the Cardano blockchain protocol, providing 
 | `ledger/common/` | Shared types, interfaces, utilities |
 | `ledger/{era}/` | Era-specific implementations |
 | `ledger/peras/` | Peras V1 certificate type, CBOR, and verification |
-| `ledger/utxorpcv1/` | Conversions to the UTxO RPC `utxorpc.v1` Cardano types; `Utxorpc()` methods return `v1alpha` |
+| `ledger/utxorpcv1/` | Deprecated compatibility functions for the UTxO RPC `utxorpc.v1` conversions, which are the `UtxorpcV1()` methods; `Utxorpc()` is a deprecated alias for `UtxorpcV1Alpha()` |
+| `ledger/internal/utxorpcproto/` | Protobuf helpers shared by the v1 and v1beta conversions of `ledger/common` and the era packages |
 | `protocol/` | Network mini-protocol implementations |
 | `protocol/common/` | Shared protocol utilities |
 | `pipeline/` | Block processing pipeline (decode, validate, apply stages) |
@@ -138,6 +139,93 @@ type TransactionBody interface {
     Utxorpc() (*utxorpc.Tx, error)
 }
 ```
+
+### UTxO RPC conversions
+
+Every ledger type that converts to UTxO RPC Cardano messages exposes explicit
+conversion methods, one per UTxO RPC package version. `UtxorpcV1Alpha()`
+returns `github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano` types,
+`UtxorpcV1Beta()` returns `.../utxorpc/v1beta/cardano` types and
+`UtxorpcV1()` returns `.../utxorpc/v1/cardano` types, the only version that
+carries the Dijkstra fields (Leios and Peras block fields, guards, direct
+deposits, account balance intervals, sub-transactions, the new protocol
+parameters and parameter updates). The legacy `Utxorpc()` method is a
+deprecated alias that returns `UtxorpcV1Alpha()`; new code should call an
+explicit method.
+
+The base interfaces (`Block`, `Transaction`, `TransactionBody`,
+`TransactionInput`, `TransactionOutput`, `Certificate`, `ProtocolParameters`)
+still declare only `Utxorpc()`, because adding members would break external
+implementations such as `ouroboros-mock`. The explicit methods are published
+as optional extension interfaces in `ledger/common`: `BlockUtxorpcV1Alpha`,
+`TransactionUtxorpcV1Alpha` and so on for v1alpha, and `BlockUtxorpcV1`,
+`TransactionUtxorpcV1`, `TransactionBodyUtxorpcV1`,
+`TransactionInputUtxorpcV1`, `TransactionOutputUtxorpcV1`,
+`CertificateUtxorpcV1` and `ProtocolParametersUtxorpcV1` for v1, and the same
+names ending in `UtxorpcV1Beta` for v1beta. A consumer
+holding a base interface value reaches the explicit method with a type
+assertion:
+
+```go
+if b, ok := block.(common.BlockUtxorpcV1); ok {
+    pb, err := b.UtxorpcV1()
+}
+```
+
+`common.ConvertTransactionToUtxorpcV1Alpha` and
+`common.ConvertTransactionOutputToUtxorpcV1Alpha` perform that assertion and
+fall back to `Utxorpc()` for implementations without the explicit method.
+`common.ConvertBlockToUtxorpcV1`, `ConvertTransactionToUtxorpcV1`,
+`ConvertTransactionOutputToUtxorpcV1` and
+`ConvertProtocolParametersToUtxorpcV1` perform the same assertion for v1, with
+a different fallback per kind. An output or protocol parameters value without
+`UtxorpcV1()` converts through its v1alpha conversion (`UtxorpcV1Alpha()`, or
+`Utxorpc()` when that is missing too), which the v1 builder then completes. A
+block or transaction without `UtxorpcV1()` is rebuilt by
+`BlockToUtxorpcV1` or `TransactionToUtxorpcV1` from the ledger accessors
+(`Transactions()`, `Inputs()`, `Witnesses()` and so on); neither
+`UtxorpcV1Alpha()` nor `Utxorpc()` is called on that block or transaction, but
+its nested inputs, outputs and certificates convert through their
+`UtxorpcV1Alpha()`, or `Utxorpc()` when they have none, before the v1 form is
+built. `ConvertBlockToUtxorpcV1Beta`, `ConvertTransactionToUtxorpcV1Beta`,
+`ConvertTransactionOutputToUtxorpcV1Beta` and
+`ConvertProtocolParametersToUtxorpcV1Beta` follow the same rules for v1beta.
+
+An external type that embeds `common.TransactionBodyBase` does not inherit any
+explicit conversion: the base defines only the legacy `Utxorpc()` (returning
+nil), so such a type does not satisfy the extension interfaces unless it
+implements them, and the dispatchers above reach the builders for it.
+
+The legacy `Utxorpc()` conversions and the legacy helpers
+`common.TransactionBodyToUtxorpc` and `common.TransactionToUtxorpc` call
+`Utxorpc()` on every nested input, output and certificate, so a value that
+embeds a ledger type and overrides only `Utxorpc()` is honored.
+`common.TransactionBodyToUtxorpcV1Alpha`, `TransactionToUtxorpcV1Alpha` and
+the `UtxorpcV1Alpha()` methods prefer the nested `UtxorpcV1Alpha()`.
+
+v1beta shares its wire format with v1alpha, so `...ToUtxorpcV1Beta` builds the
+v1alpha form and re-decodes it as v1beta (`ledger/internal/utxorpcproto`),
+then sets what differs: minted quantities move from `Asset.mint_coin` to
+`Asset.quantity`; every redeemer is listed in `WitnessSet.redeemers` (the
+v1alpha mint redeemer on `Multiasset` has no v1beta field); the info
+governance action becomes an empty message; and votes, bootstrap witnesses and
+output original CBOR, which v1alpha lacks, are filled from the ledger values.
+v1beta has no Leios, Peras, guard, direct deposit, account balance interval,
+sub-transaction or BLS key fields and no guard redeemer purpose, so those are
+left unset (a guard redeemer is left out of the witness set). A require-guard
+native script has no v1beta form: an output omits it and a witness set
+returns `ErrScriptNotRepresentable`, as for v1alpha. There is no
+parameter-change extension interface for v1beta, because its parameter change
+action carries the `PParams` message the v1alpha conversion already produces.
+
+The v1 implementation lives in `ledger/common` (`BlockToUtxorpcV1`,
+`TransactionToUtxorpcV1`, `TransactionCommonToUtxorpcV1` and the other
+`...ToUtxorpcV1` builders), which the era packages call, so the dependency
+runs from the era packages to `ledger/common` and never back. Era-specific
+parts live in their era package: the Dijkstra block, transaction, body and
+parameter fields, and the Conway and Dijkstra parameter updates, which
+`common` reaches through `ParameterChangeGovActionUtxorpcV1`. `ledger/utxorpcv1`
+only wraps these builders for existing callers.
 
 `TTL()` is retained for compatibility, but its zero value cannot distinguish an
 absent upper validity bound from an explicitly encoded bound of zero. Consensus

@@ -663,8 +663,15 @@ func (t *ByronTransactionBody) Donation() *big.Int {
 	return nil
 }
 
-func (t *ByronTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+func (t *ByronTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
 	return &utxorpc.Tx{}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (t *ByronTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
+	return t.UtxorpcV1Alpha()
 }
 
 func (t *ByronTransactionBody) ProtocolParameterUpdates() (uint64, map[common.Blake2b224]common.ProtocolParameterUpdate) {
@@ -1376,8 +1383,15 @@ func asBytes(v any) ([]byte, bool) {
 	}
 }
 
+func (t *ByronTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	return t.Body.UtxorpcV1Alpha()
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t *ByronTransaction) Utxorpc() (*utxorpc.Tx, error) {
-	return t.Body.Utxorpc()
+	return t.UtxorpcV1Alpha()
 }
 
 func (t *ByronTransaction) ProtocolParameterUpdates() (uint64, map[common.Blake2b224]common.ProtocolParameterUpdate) {
@@ -1526,13 +1540,20 @@ func (i ByronTransactionInput) Index() uint32 {
 	return i.OutputIndex
 }
 
-func (i ByronTransactionInput) Utxorpc() (*utxorpc.TxInput, error) {
+func (i ByronTransactionInput) UtxorpcV1Alpha() (*utxorpc.TxInput, error) {
 	return &utxorpc.TxInput{
 		TxHash:      i.TxId.Bytes(),
 		OutputIndex: i.OutputIndex,
 		// AsOutput: i.AsOutput,
 		// Redeemer: i.Redeemer,
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (i ByronTransactionInput) Utxorpc() (*utxorpc.TxInput, error) {
+	return i.UtxorpcV1Alpha()
 }
 
 func (i ByronTransactionInput) ToPlutusData() data.PlutusData {
@@ -1717,7 +1738,7 @@ func (o ByronTransactionOutput) Datum() *common.Datum {
 	return nil
 }
 
-func (o ByronTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
+func (o ByronTransactionOutput) UtxorpcV1Alpha() (*utxorpc.TxOutput, error) {
 	addressBytes, err := o.OutputAddress.Bytes()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get address bytes: %w", err)
@@ -1727,6 +1748,13 @@ func (o ByronTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 			Coin:    common.BigIntToUtxorpcBigInt(o.Amount()),
 		},
 		nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (o ByronTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
+	return o.UtxorpcV1Alpha()
 }
 
 func (o ByronTransactionOutput) String() string {
@@ -2436,8 +2464,15 @@ func (b *ByronMainBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *ByronMainBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *ByronMainBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	return &utxorpc.Block{}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *ByronMainBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *ByronMainBlock) BlockBodyHash() common.Blake2b256 {
@@ -2782,8 +2817,15 @@ func (b *ByronEpochBoundaryBlock) Transactions() []common.Transaction {
 	return nil
 }
 
-func (b *ByronEpochBoundaryBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *ByronEpochBoundaryBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	return &utxorpc.Block{}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *ByronEpochBoundaryBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *ByronEpochBoundaryBlock) BlockBodyHash() common.Blake2b256 {

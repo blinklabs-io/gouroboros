@@ -115,7 +115,7 @@ func (c *Credential) Hash() Blake2b224 {
 	return Blake2b224(hash.Sum(nil))
 }
 
-func (c *Credential) Utxorpc() (*utxorpc.StakeCredential, error) {
+func (c *Credential) UtxorpcV1Alpha() (*utxorpc.StakeCredential, error) {
 	ret := &utxorpc.StakeCredential{}
 	switch c.CredType {
 	case CredentialTypeAddrKeyHash:
@@ -128,6 +128,13 @@ func (c *Credential) Utxorpc() (*utxorpc.StakeCredential, error) {
 		}
 	}
 	return ret, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c *Credential) Utxorpc() (*utxorpc.StakeCredential, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c *Credential) ToPlutusData() data.PlutusData {

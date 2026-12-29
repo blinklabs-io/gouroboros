@@ -702,8 +702,15 @@ func (p *DijkstraProtocolParameters) ValidateLeiosCommitteeParameters() error {
 	)
 }
 
+func (p *DijkstraProtocolParameters) UtxorpcV1Alpha() (*utxorpc.PParams, error) {
+	return p.ConwayProtocolParameters.UtxorpcV1Alpha()
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (p *DijkstraProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
-	return p.ConwayProtocolParameters.Utxorpc()
+	return p.UtxorpcV1Alpha()
 }
 
 func (p *DijkstraProtocolParameters) KeyDepositAmount() *big.Int {

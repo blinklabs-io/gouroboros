@@ -133,7 +133,7 @@ func (p *ConwayProtocolParameters) DRepDepositAmount() *big.Int {
 	return new(big.Int).SetUint64(p.DRepDeposit)
 }
 
-func (p *ConwayProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
+func (p *ConwayProtocolParameters) UtxorpcV1Alpha() (*utxorpc.PParams, error) {
 	requiredRational := func(name string, r *cbor.Rat) (*utxorpc.RationalNumber, error) {
 		if r == nil || r.Rat == nil {
 			return nil, fmt.Errorf("invalid %s rational number values", name)
@@ -269,6 +269,13 @@ func (p *ConwayProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
 		DrepDeposit:          common.ToUtxorpcBigInt(p.DRepDeposit),
 		DrepInactivityPeriod: p.DRepInactivityPeriod,
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (p *ConwayProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
+	return p.UtxorpcV1Alpha()
 }
 
 // ratToUtxorpcRationalNumber converts a cbor.Rat to a *utxorpc.RationalNumber.
@@ -680,9 +687,9 @@ type ConwayProtocolParameterUpdate struct {
 	MinFeeRefScriptCostPerByte *cbor.Rat                                 `cbor:"33,keyasint,omitempty"`
 }
 
-// Utxorpc converts the parameters this update sets. A parameter the update
+// UtxorpcV1Alpha converts the parameters this update sets. A parameter the update
 // leaves unchanged is left unset in the result.
-func (u ConwayProtocolParameterUpdate) Utxorpc() (*utxorpc.PParams, error) {
+func (u ConwayProtocolParameterUpdate) UtxorpcV1Alpha() (*utxorpc.PParams, error) {
 	convertRational := ratPtrToUtxorpcRationalNumber
 	ret := &utxorpc.PParams{}
 	var err error
@@ -824,6 +831,13 @@ func (u ConwayProtocolParameterUpdate) Utxorpc() (*utxorpc.PParams, error) {
 		return nil, fmt.Errorf("invalid MinFeeRefScriptCostPerByte: %w", err)
 	}
 	return ret, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (u ConwayProtocolParameterUpdate) Utxorpc() (*utxorpc.PParams, error) {
+	return u.UtxorpcV1Alpha()
 }
 
 // SecurityGroupFields returns the names of the parameter fields that this
