@@ -114,11 +114,15 @@ type DijkstraGovAction struct {
 }
 
 // isNilGovAction reports whether action is nil, including an interface that
-// holds a nil pointer of a listed action type.
+// holds a nil pointer. A type not listed here is recognized as a nil pointer
+// only if it implements IsNilGovAction, which must accept a nil receiver. A
+// method promoted through an embedded pointer does not: calling it on a nil
+// outer pointer panics.
 func isNilGovAction(action common.GovAction) bool {
-	switch a := action.(type) {
-	case nil:
+	if action == nil {
 		return true
+	}
+	switch a := action.(type) {
 	case *common.HardForkInitiationGovAction:
 		return a == nil
 	case *common.TreasuryWithdrawalGovAction:
@@ -135,6 +139,8 @@ func isNilGovAction(action common.GovAction) bool {
 		return a == nil
 	case *conway.ConwayParameterChangeGovAction:
 		return a == nil
+	case interface{ IsNilGovAction() bool }:
+		return a.IsNilGovAction()
 	default:
 		return false
 	}

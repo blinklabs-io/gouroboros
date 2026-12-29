@@ -401,8 +401,22 @@ func NewConwayGovAction(action common.GovAction) (ConwayGovAction, error) {
 // silently defaulting to discriminant 0, which would be indistinguishable from a
 // valid parameter change action.
 func conwayGovActionType(action common.GovAction) (uint, error) {
-	if isNilGovAction(action) {
+	// Unsupported types are rejected without asking whether they are nil: a
+	// nil wrapper around a later-era action would panic in the promoted
+	// IsNilGovAction.
+	switch action.(type) {
+	case nil:
 		return 0, errors.New("governance action cannot be nil")
+	case *ConwayParameterChangeGovAction,
+		*common.HardForkInitiationGovAction,
+		*common.TreasuryWithdrawalGovAction,
+		*common.NoConfidenceGovAction,
+		*common.UpdateCommitteeGovAction,
+		*common.NewConstitutionGovAction,
+		*common.InfoGovAction:
+		if isNilGovAction(action) {
+			return 0, errors.New("governance action cannot be nil")
+		}
 	}
 	switch action.(type) {
 	case *ConwayParameterChangeGovAction:
@@ -426,11 +440,14 @@ func conwayGovActionType(action common.GovAction) (uint, error) {
 
 // isNilGovAction reports whether action is nil, including an interface that
 // holds a nil pointer. A type this package cannot name is recognized as a nil
-// pointer only if it implements IsNilGovAction.
+// pointer only if it implements IsNilGovAction, which must accept a nil
+// receiver. A method promoted through an embedded pointer does not: calling it
+// on a nil outer pointer panics.
 func isNilGovAction(action common.GovAction) bool {
-	switch a := action.(type) {
-	case nil:
+	if action == nil {
 		return true
+	}
+	switch a := action.(type) {
 	case *common.HardForkInitiationGovAction:
 		return a == nil
 	case *common.TreasuryWithdrawalGovAction:

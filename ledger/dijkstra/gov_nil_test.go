@@ -18,6 +18,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/plutigo/data"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,4 +63,23 @@ func TestDijkstraParameterChangeReportsNil(t *testing.T) {
 	var typedNil *DijkstraParameterChangeGovAction
 	require.True(t, typedNil.IsNilGovAction())
 	require.False(t, (&DijkstraParameterChangeGovAction{}).IsNilGovAction())
+}
+
+// otherEraGovAction stands in for an action type this package does not list.
+type otherEraGovAction struct {
+	common.GovActionBase
+}
+
+func (a *otherEraGovAction) IsNilGovAction() bool { return a == nil }
+
+func (*otherEraGovAction) ToPlutusData() (data.PlutusData, error) {
+	return nil, nil
+}
+
+// TestIsNilGovActionHonorsHook pins that an unlisted action type implementing
+// IsNilGovAction is recognized, as the Conway rules recognize it.
+func TestIsNilGovActionHonorsHook(t *testing.T) {
+	t.Parallel()
+	require.True(t, isNilGovAction((*otherEraGovAction)(nil)))
+	require.False(t, isNilGovAction(&otherEraGovAction{}))
 }
