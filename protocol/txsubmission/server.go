@@ -25,12 +25,19 @@ import (
 
 // Server implements the TxSubmission server
 type Server struct {
-	proto                  *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
-	protocolMu             sync.RWMutex
-	config                 *Config
-	callbackContext        CallbackContext
-	protoOptions           protocol.ProtocolOptions
-	requestMu              sync.Mutex
+	proto *protocol.Protocol // current instance; replaced on restart
+	// protocolMu guards proto and stopped. initProtocol also holds it while
+	// resetting the session state, so a reader holding it with stateMu sees
+	// an instance and its session together. It is taken before stateMu.
+	protocolMu      sync.RWMutex
+	config          *Config
+	callbackContext CallbackContext
+	protoOptions    protocol.ProtocolOptions
+	// requestMu serializes RequestTxIds, RequestTxIdsWithAck and RequestTxs,
+	// and is held until the peer answers or the instance finishes.
+	requestMu sync.Mutex
+	// stateMu guards stopping, ackCount, outstandingTxIds, pendingTxIds,
+	// pendingTxs, the two result channel fields and callbackContext.DoneChan.
 	stateMu                sync.Mutex
 	stopping               bool
 	ackCount               int

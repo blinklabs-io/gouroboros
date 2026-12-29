@@ -73,12 +73,12 @@ func wrapNativeScript(t *testing.T, constructor string, child []byte) []byte {
 	return encoded
 }
 
-// TestNativeScriptIndefiniteKeyHashEraDomain checks the protocol-version
-// split of the reference ledger's decodeBytes: from protocol version 12
-// (Dijkstra, maximum native-script constructor 6) a key hash may be a
-// definite- or indefinite-length byte string; before it only the definite
-// form is valid. The check applies at every nesting level.
-func TestNativeScriptIndefiniteKeyHashEraDomain(t *testing.T) {
+// TestNativeScriptRejectsIndefiniteKeyHash checks that a key hash must be a
+// definite-length byte string in every era: the reference ledger's decodeBytes
+// accepts only that form, including from protocol version 12 (Dijkstra,
+// maximum native-script constructor 6). The rule applies at every nesting
+// level.
+func TestNativeScriptRejectsIndefiniteKeyHash(t *testing.T) {
 	t.Parallel()
 	keyHash := nativeScriptTestKeyHash()
 	encodings := []struct {
@@ -110,7 +110,12 @@ func TestNativeScriptIndefiniteKeyHashEraDomain(t *testing.T) {
 				t.Parallel()
 				raw := wrapNativeScript(t, constructor, encoding.script)
 				var script common.NativeScript
-				require.NoError(t, script.UnmarshalCBOR(raw))
+				err := script.UnmarshalCBOR(raw)
+				if encoding.indefinite {
+					require.ErrorContains(t, err, indefiniteKeyHashError)
+					return
+				}
+				require.NoError(t, err)
 				// The script hash covers the bytes as received.
 				require.Equal(t, raw, []byte(script.Cbor()))
 				require.Equal(
@@ -132,22 +137,19 @@ func TestNativeScriptIndefiniteKeyHashEraDomain(t *testing.T) {
 					),
 				)
 				scripts := []common.NativeScript{script}
-				// Dijkstra
+				// Dijkstra, then Allegra through Conway, then Shelley.
 				require.NoError(
 					t,
 					common.ValidateNativeScriptConstructors(scripts, 6),
 				)
-				// Allegra through Conway, and Shelley
-				for _, err := range []error{
+				require.NoError(
+					t,
 					common.ValidateNativeScriptConstructors(scripts, 5),
+				)
+				require.NoError(
+					t,
 					common.ValidatePreAllegraNativeScripts(scripts),
-				} {
-					if encoding.indefinite {
-						require.ErrorContains(t, err, indefiniteKeyHashError)
-					} else {
-						require.NoError(t, err)
-					}
-				}
+				)
 			})
 		}
 	}
@@ -166,7 +168,7 @@ func TestNativeScriptIndefiniteKeyHashRejectsMalformedChunks(t *testing.T) {
 		{
 			name:    "short",
 			raw:     indefiniteKeyHashScript(keyHash[:27]),
-			wantErr: "invalid native script key hash length",
+			wantErr: indefiniteKeyHashError,
 		},
 		{
 			name: "long",
@@ -174,7 +176,7 @@ func TestNativeScriptIndefiniteKeyHashRejectsMalformedChunks(t *testing.T) {
 				keyHash,
 				[]byte{0x00},
 			),
-			wantErr: "invalid native script key hash length",
+			wantErr: indefiniteKeyHashError,
 		},
 		{
 			name: "nested indefinite chunk",
@@ -218,7 +220,7 @@ func TestNativeScriptIndefiniteKeyHashRejectsMalformedChunks(t *testing.T) {
 
 // TestAuxiliaryDataIndefiniteKeyHashEra decodes auxiliary data holding a
 // native script with an indefinite-length key hash in both auxiliary-data
-// shapes. Only Dijkstra accepts it.
+// shapes. No era accepts it.
 func TestAuxiliaryDataIndefiniteKeyHashEra(t *testing.T) {
 	t.Parallel()
 	script := indefiniteKeyHashScript(nativeScriptTestKeyHash())
@@ -250,27 +252,18 @@ func TestAuxiliaryDataIndefiniteKeyHashEra(t *testing.T) {
 			}
 			t.Run(shapeName+"/"+era.name, func(t *testing.T) {
 				t.Parallel()
-				aux, err := common.DecodeAuxiliaryDataForEra(raw, era.era)
-				if era.era != common.AuxiliaryDataEraDijkstra {
-					require.ErrorContains(t, err, indefiniteKeyHashError)
-					return
-				}
-				require.NoError(t, err)
-				scripts, err := aux.NativeScripts()
-				require.NoError(t, err)
-				require.Len(t, scripts, 1)
-				require.Equal(t, script, []byte(scripts[0].Cbor()))
+				_, err := common.DecodeAuxiliaryDataForEra(raw, era.era)
+				require.ErrorContains(t, err, indefiniteKeyHashError)
 			})
 		}
 	}
 }
 
 // TestNativeScriptRequireGuardIndefiniteCredentialHash decodes
-// script_require_guard = [6, credential] with the credential hash as an
-// indefinite-length byte string. The constructor exists only from Dijkstra,
-// so the hash may take either form there; earlier eras reject the
-// constructor itself. A standalone credential (as in certificates) keeps the
-// definite-only check.
+// script_require_guard = [6, credential] with the credential hash as a
+// definite- and as an indefinite-length byte string. Only the definite form
+// decodes, in either array form of the credential, as for a standalone
+// credential (as in certificates).
 func TestNativeScriptRequireGuardIndefiniteCredentialHash(t *testing.T) {
 	t.Parallel()
 	keyHash := nativeScriptTestKeyHash()
@@ -281,17 +274,23 @@ func TestNativeScriptRequireGuardIndefiniteCredentialHash(t *testing.T) {
 	for name, header := range credentialHeaders {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			credential := slices.Concat(
-				header,
-				[]byte{0x01, 0x5f, 0x58, 0x0e},
+			build := func(hash []byte) []byte {
+				credential := slices.Concat(header, []byte{0x01}, hash)
+				if header[0] == 0x9f {
+					credential = append(credential, 0xff)
+				}
+				return credential
+			}
+			chunked := slices.Concat(
+				[]byte{0x5f, 0x58, 0x0e},
 				keyHash[:14],
 				[]byte{0x58, 0x0e},
 				keyHash[14:],
 				[]byte{0xff},
 			)
-			if header[0] == 0x9f {
-				credential = append(credential, 0xff)
-			}
+			definite := slices.Concat([]byte{0x58, 0x1c}, keyHash)
+
+			credential := build(definite)
 			raw := slices.Concat([]byte{0x82, 0x06}, credential)
 			var script common.NativeScript
 			require.NoError(t, script.UnmarshalCBOR(raw))
@@ -316,8 +315,17 @@ func TestNativeScriptRequireGuardIndefiniteCredentialHash(t *testing.T) {
 				"constructor 6 is not supported",
 			)
 
+			chunkedCredential := build(chunked)
+			var rejected common.NativeScript
+			require.ErrorContains(
+				t,
+				rejected.UnmarshalCBOR(
+					slices.Concat([]byte{0x82, 0x06}, chunkedCredential),
+				),
+				indefiniteKeyHashError,
+			)
 			var standalone common.Credential
-			_, err := cbor.Decode(credential, &standalone)
+			_, err := cbor.Decode(chunkedCredential, &standalone)
 			require.ErrorContains(t, err, indefiniteKeyHashError)
 		})
 	}

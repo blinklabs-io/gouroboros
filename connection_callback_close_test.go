@@ -185,7 +185,7 @@ func TestBlockFetchCallbackClosesConnection(t *testing.T) {
 func TestChainSyncCallbackClosesConnection(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	cc := newCallbackCloser()
-	cfg := chainsync.NewConfig()
+	cfg := mustChainSyncConfig()
 	cfg.FindIntersectFunc = func(
 		ctx chainsync.CallbackContext, _ []pcommon.Point,
 	) (pcommon.Point, chainsync.Tip, error) {
@@ -286,7 +286,7 @@ func TestLeiosFetchCallbackClosesConnection(t *testing.T) {
 func TestLeiosVotesCallbackClosesConnection(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	cc := newCallbackCloser()
-	cfg := leiosvotes.NewConfig()
+	cfg := mustLeiosVotesConfig()
 	cfg.RequestNextFunc = func(
 		ctx leiosvotes.CallbackContext, _ uint64,
 	) ([]leiosvotes.Vote, error) {
@@ -295,7 +295,7 @@ func TestLeiosVotesCallbackClosesConnection(t *testing.T) {
 	}
 	client, server := connectPair(t, nodeToNode(),
 		[]ouroboros.ConnectionOptionFunc{
-			ouroboros.WithLeiosVotesConfig(leiosvotes.NewConfig()),
+			ouroboros.WithLeiosVotesConfig(mustLeiosVotesConfig()),
 		},
 		[]ouroboros.ConnectionOptionFunc{ouroboros.WithLeiosVotesConfig(cfg)})
 	cc.conn.Store(server)
@@ -461,4 +461,53 @@ func TestLocalMessageNotificationCallbackClosesConnection(t *testing.T) {
 		_ = client.LocalMessageNotification().Client.RequestMessagesNonBlocking()
 	}()
 	requireClosedFromCallback(t, cc, server)
+}
+
+// An invalid LeiosVotes config must fail the dial and tear the connection
+// down, not leave it holding its protocol setup lock.
+func TestInvalidLeiosVotesConfigFailsConnection(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	clientSide, serverSide := net.Pipe()
+	serverDone := make(chan *ouroboros.Connection, 1)
+	go func() {
+		opts := append(
+			[]ouroboros.ConnectionOptionFunc{
+				ouroboros.WithConnection(serverSide),
+				ouroboros.WithServer(true),
+				ouroboros.WithNetworkMagic(callbackCloseMagic),
+			},
+			nodeToNode()...,
+		)
+		conn, _ := ouroboros.NewConnection(opts...)
+		serverDone <- conn
+	}()
+	clientDone := make(chan error, 1)
+	go func() {
+		opts := append(
+			[]ouroboros.ConnectionOptionFunc{
+				ouroboros.WithConnection(clientSide),
+				ouroboros.WithNetworkMagic(callbackCloseMagic),
+				ouroboros.WithLeiosVotesConfig(
+					leiosvotes.Config{PipelineLimit: -1},
+				),
+			},
+			nodeToNode()...,
+		)
+		_, err := ouroboros.NewConnection(opts...)
+		clientDone <- err
+	}()
+	select {
+	case err := <-clientDone:
+		require.Error(t, err)
+	case <-time.After(callbackCloseTimeout):
+		t.Fatal("NewConnection did not return for an invalid LeiosVotes config")
+	}
+	select {
+	case conn := <-serverDone:
+		if conn != nil {
+			_ = conn.Close(context.Background())
+		}
+	case <-time.After(callbackCloseTimeout):
+		t.Fatal("server side did not finish")
+	}
 }

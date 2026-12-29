@@ -19,7 +19,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/internal/ed25519strict"
 	"github.com/blinklabs-io/gouroboros/kes"
@@ -356,9 +355,7 @@ func ValidateOpCertWithConfig(
 func ExtractOpCertFromHeader(
 	header common.BlockHeader,
 ) (*OpCert, error) {
-	if header == nil ||
-		(reflect.ValueOf(header).Kind() == reflect.Pointer &&
-			reflect.ValueOf(header).IsNil()) {
+	errNil := func() (*OpCert, error) {
 		return nil, common.NewValidationError(
 			common.ValidationErrorTypeProtocol,
 			"cannot extract operational certificate from nil block header",
@@ -367,21 +364,52 @@ func ExtractOpCertFromHeader(
 		)
 	}
 	switch h := header.(type) {
+	case nil:
+		return errNil()
 	case *shelley.ShelleyBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return shelleyHeaderOpCert(&h.Body), nil
 	case *allegra.AllegraBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return shelleyHeaderOpCert(&h.Body), nil
 	case *mary.MaryBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return shelleyHeaderOpCert(&h.Body), nil
 	case *alonzo.AlonzoBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return shelleyHeaderOpCert(&h.Body), nil
 	case *babbage.BabbageBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return babbageHeaderOpCert(h.Body.OpCert), nil
 	case *conway.ConwayBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return babbageHeaderOpCert(h.Body.OpCert), nil
 	case *dijkstra.DijkstraBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return babbageHeaderOpCert(h.Body.OpCert), nil
-	case *byron.ByronMainBlockHeader, *byron.ByronEpochBoundaryBlockHeader:
+	case *byron.ByronMainBlockHeader:
+		if h == nil {
+			return errNil()
+		}
+		return nil, nil
+	case *byron.ByronEpochBoundaryBlockHeader:
+		if h == nil {
+			return errNil()
+		}
 		return nil, nil
 	default:
 		return nil, common.NewValidationError(
@@ -390,6 +418,35 @@ func ExtractOpCertFromHeader(
 			map[string]any{"block_type": fmt.Sprintf("%T", header)},
 			nil,
 		)
+	}
+}
+
+// isNilBlockHeader reports whether header is nil, including an interface that
+// holds a typed-nil pointer of one of the era header types.
+func isNilBlockHeader(header common.BlockHeader) bool {
+	switch h := header.(type) {
+	case nil:
+		return true
+	case *byron.ByronMainBlockHeader:
+		return h == nil
+	case *byron.ByronEpochBoundaryBlockHeader:
+		return h == nil
+	case *shelley.ShelleyBlockHeader:
+		return h == nil
+	case *allegra.AllegraBlockHeader:
+		return h == nil
+	case *mary.MaryBlockHeader:
+		return h == nil
+	case *alonzo.AlonzoBlockHeader:
+		return h == nil
+	case *babbage.BabbageBlockHeader:
+		return h == nil
+	case *conway.ConwayBlockHeader:
+		return h == nil
+	case *dijkstra.DijkstraBlockHeader:
+		return h == nil
+	default:
+		return false
 	}
 }
 

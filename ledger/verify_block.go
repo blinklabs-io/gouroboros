@@ -845,18 +845,21 @@ func sumBlockExUnits(txs []common.Transaction) (common.ExUnits, error) {
 		subtransactionWitnessSets := common.SubTransactionWitnessSetsFromTransaction(
 			tx,
 		)
-		witnessSets := make(
-			[]common.TransactionWitnessSet,
-			0,
-			len(subtransactionWitnessSets)+1,
-		)
-		witnessSets = append(witnessSets, tx.Witnesses())
-		witnessSets = append(witnessSets, subtransactionWitnessSets...)
-		for _, witnesses := range witnessSets {
-			if witnesses == nil || witnesses.Redeemers() == nil {
+		for i := 0; i <= len(subtransactionWitnessSets); i++ {
+			var witnesses common.TransactionWitnessSet
+			if i == 0 {
+				witnesses = tx.Witnesses()
+			} else {
+				witnesses = subtransactionWitnessSets[i-1]
+			}
+			if witnesses == nil {
 				continue
 			}
-			for _, value := range witnesses.Redeemers().Iter() {
+			redeemers := witnesses.Redeemers()
+			if redeemers == nil {
+				continue
+			}
+			for _, value := range redeemers.Iter() {
 				// Execution units are non-negative by protocol definition even
 				// though ExUnits stores them as signed int64. Reject a negative
 				// Memory or Steps before it is added to the running total: a
@@ -1777,6 +1780,17 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 	slot := header.SlotNumber()
 	blockNo := header.BlockNumber()
 	era := header.Era()
+	var blockTxs []common.Transaction
+	var blockTxsLoaded bool
+	// The block is immutable during validation, so each check can use the
+	// same assembled transaction view.
+	transactions := func() []common.Transaction {
+		if !blockTxsLoaded {
+			blockTxs = block.Transactions()
+			blockTxsLoaded = true
+		}
+		return blockTxs
+	}
 	if err := validateDijkstraLeiosHeader(
 		block,
 		config.ProtocolParameters,
@@ -1840,9 +1854,9 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 	// blockLevelLimits); callers who don't want block-limit enforcement must
 	// opt out explicitly via config.SkipBlockLimitsValidation.
 	if block.Era() != byron.EraByron && !config.SkipBlockLimitsValidation {
-		txs := block.Transactions()
-		if isInlinedCertRb {
-			txs = nil
+		var txs []common.Transaction
+		if !isInlinedCertRb {
+			txs = transactions()
 		}
 		rawBlockCbor := block.Cbor()
 		headerCbor := header.Cbor()
@@ -2164,7 +2178,7 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 			txSlot = announcingSlot
 		}
 		if idx, err := verifyBlockTransactions(
-			block.Transactions(),
+			transactions(),
 			txSlot,
 			common.WithPQConfig(config.LedgerState, config.PQ),
 			config.ProtocolParameters,
@@ -2185,17 +2199,17 @@ func VerifyBlockState(block Block, config common.VerifyConfig) error {
 	}
 	var refScriptSizeErr error
 	if block.Era() != byron.EraByron && !isInlinedCertRb &&
-		!config.SkipBlockLimitsValidation && len(block.Transactions()) > 0 {
-		switch typedBlock := block.(type) {
+		!config.SkipBlockLimitsValidation && len(transactions()) > 0 {
+		switch block.(type) {
 		case *conway.ConwayBlock:
-			refScriptSizeErr = conway.ValidateRefScriptSizePerBlock(
-				typedBlock,
+			refScriptSizeErr = conway.ValidateRefScriptSizePerBlockTransactions(
+				transactions(),
 				config.ProtocolParameters,
 				config.LedgerState,
 			)
 		case *dijkstra.DijkstraBlock:
-			refScriptSizeErr = dijkstra.ValidateRefScriptSizePerBlock(
-				typedBlock,
+			refScriptSizeErr = dijkstra.ValidateRefScriptSizePerBlockTransactions(
+				transactions(),
 				config.ProtocolParameters,
 				config.LedgerState,
 			)

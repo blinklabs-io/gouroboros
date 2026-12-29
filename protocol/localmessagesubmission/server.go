@@ -31,8 +31,9 @@ type Server struct {
 	config          *Config
 	callbackContext CallbackContext
 	now             func() time.Time
-	protocolMu      sync.RWMutex
-	protoOptions    protocol.ProtocolOptions
+	// protocolMu guards proto and stopped.
+	protocolMu   sync.RWMutex
+	protoOptions protocol.ProtocolOptions
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
 	stopped bool
@@ -48,6 +49,8 @@ var (
 )
 
 type submissionReplayState struct {
+	// mu guards acceptedIDs and nextToken, and is held across a
+	// reservation's authentication commit so that both happen or neither.
 	mu          sync.Mutex
 	acceptedIDs map[string]replayEntry
 	nextToken   uint64

@@ -56,6 +56,9 @@ bounded by the receive queue, the state's pending-message byte limit, and the
 protocol's ingress limit; a client that keeps sending past them fails the
 connection.
 
+`Sync` keeps `PipelineLimit` requests outstanding, up to
+`protocol.SendQueueSize`, so that queueing them never blocks the vote loop.
+
 ## Optional server responder
 
 Leios votes has no state-machine-valid empty batch response. When
@@ -78,7 +81,8 @@ the normal protocol-error path.
 ## Usage
 
 ```go
-cfg := leiosvotes.NewConfig(
+// NewConfig returns an error if an option value is out of range
+cfg, err := leiosvotes.NewConfig(
     leiosvotes.WithRequestNextFunc(func(
         ctx leiosvotes.CallbackContext,
         count uint64,
@@ -92,4 +96,7 @@ cfg := leiosvotes.NewConfig(
         return handleVote(vote)
     }),
 )
+if err != nil {
+    return err
+}
 ```

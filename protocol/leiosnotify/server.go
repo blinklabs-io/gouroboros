@@ -54,8 +54,9 @@ func (q *quitSignal) fired() bool {
 }
 
 type Server struct {
-	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
-	quit            *quitSignal
+	proto *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	quit  *quitSignal
+	// protocolMu guards proto, quit, stopped and retired.
 	protocolMu      sync.RWMutex
 	config          *Config
 	callbackContext CallbackContext

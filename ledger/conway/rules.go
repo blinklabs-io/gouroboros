@@ -4161,8 +4161,10 @@ func UtxoValidateUnknownGovActionIds(
 	return UnknownGovActionIdError{ActionIds: unknown}
 }
 
-func electedCommitteeColdCredentials(
-	tx common.Transaction,
+// snapshotElectedCommitteeColdCredentials returns the elected cold credentials
+// that currently authorize hotCredential in votingState, ignoring any
+// transaction.
+func snapshotElectedCommitteeColdCredentials(
 	votingState common.CommitteeVotingState,
 	hotCredential common.Credential,
 ) (map[credOverlayKey]struct{}, error) {
@@ -4183,6 +4185,21 @@ func electedCommitteeColdCredentials(
 		if isElected {
 			elected[credKey(coldCredential)] = struct{}{}
 		}
+	}
+	return elected, nil
+}
+
+func electedCommitteeColdCredentials(
+	tx common.Transaction,
+	votingState common.CommitteeVotingState,
+	hotCredential common.Credential,
+) (map[credOverlayKey]struct{}, error) {
+	elected, err := snapshotElectedCommitteeColdCredentials(
+		votingState,
+		hotCredential,
+	)
+	if err != nil {
+		return nil, err
 	}
 	for _, cert := range tx.Certificates() {
 		switch c := cert.(type) {
@@ -4718,8 +4735,42 @@ func UtxoValidateUnelectedCommitteeVoters(
 		return nil
 	}
 
+	return validateElectedCommitteeVoters(tx, ls, true)
+}
+
+// validateElectedCommitteeVoters rejects the first committee voter whose hot
+// credential no elected cold credential authorizes. With applyTxCertificates
+// the transaction's own committee certificates are applied first, as the GOV
+// rule sees them; without it only the supplied ledger state counts, as in the
+// MEMPOOL rule.
+func validateElectedCommitteeVoters(
+	tx common.Transaction,
+	ls common.LedgerState,
+	applyTxCertificates bool,
+) error {
 	votes := tx.VotingProcedures()
 	if len(votes) == 0 {
+		return nil
+	}
+
+	voters := make([]*common.Voter, 0, len(votes))
+	for voter := range votes {
+		if voter == nil ||
+			(voter.Type != common.VoterTypeConstitutionalCommitteeHotKeyHash &&
+				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) {
+			continue
+		}
+		voters = append(voters, voter)
+	}
+	slices.SortFunc(voters, func(a, b *common.Voter) int {
+		if a.Type != b.Type {
+			return int(a.Type) - int(b.Type)
+		}
+		return bytes.Compare(a.Hash[:], b.Hash[:])
+	})
+	// Only committee voters need committee state; DRep and stake pool voters
+	// must not require the capabilities.
+	if len(voters) == 0 {
 		return nil
 	}
 
@@ -4739,22 +4790,6 @@ func UtxoValidateUnelectedCommitteeVoters(
 		return CommitteeStateUnavailableError{}
 	}
 
-	voters := make([]*common.Voter, 0, len(votes))
-	for voter := range votes {
-		if voter == nil ||
-			(voter.Type != common.VoterTypeConstitutionalCommitteeHotKeyHash &&
-				voter.Type != common.VoterTypeConstitutionalCommitteeHotScriptHash) {
-			continue
-		}
-		voters = append(voters, voter)
-	}
-	slices.SortFunc(voters, func(a, b *common.Voter) int {
-		if a.Type != b.Type {
-			return int(a.Type) - int(b.Type)
-		}
-		return bytes.Compare(a.Hash[:], b.Hash[:])
-	})
-
 	for _, voter := range voters {
 		hotType := uint(common.CredentialTypeAddrKeyHash)
 		if voter.Type == common.VoterTypeConstitutionalCommitteeHotScriptHash {
@@ -4771,11 +4806,20 @@ func UtxoValidateUnelectedCommitteeVoters(
 				Err:              err,
 			}
 		}
-		elected, err := electedCommitteeColdCredentials(
-			tx,
-			votingState,
-			hotCredential,
-		)
+		var elected map[credOverlayKey]struct{}
+		var err error
+		if applyTxCertificates {
+			elected, err = electedCommitteeColdCredentials(
+				tx,
+				votingState,
+				hotCredential,
+			)
+		} else {
+			elected, err = snapshotElectedCommitteeColdCredentials(
+				votingState,
+				hotCredential,
+			)
+		}
 		if err != nil {
 			return lookupError(err)
 		}

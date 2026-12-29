@@ -821,6 +821,10 @@ type auxiliaryDataEraRules struct {
 	allowTaggedMap                bool
 	maxNativeScriptConstructor    uint
 	maxPlutusVersion              uint
+	// definiteScriptBytes makes the script fields refuse an indefinite-length
+	// byte string, which the reference ledger's decodeBytes does not read.
+	// Metadata is read by a decoder that accepts one.
+	definiteScriptBytes bool
 }
 
 func auxiliaryDataRulesForEra(
@@ -863,6 +867,7 @@ func auxiliaryDataRulesForEra(
 			allowTaggedMap:                true,
 			maxNativeScriptConstructor:    6,
 			maxPlutusVersion:              4,
+			definiteScriptBytes:           true,
 		}, nil
 	default:
 		return auxiliaryDataEraRules{}, fmt.Errorf(
@@ -1008,6 +1013,14 @@ func (s *ShelleyMaAuxiliaryData) unmarshalCBOR(
 	s.metadata = md
 
 	// Second element is array of native scripts
+	if rules.definiteScriptBytes {
+		if err := rejectIndefiniteByteStrings(
+			arr[1],
+			"auxiliary-data native scripts",
+		); err != nil {
+			return err
+		}
+	}
 	if _, err := cbor.Decode(arr[1], &s.nativeScripts); err != nil {
 		return fmt.Errorf("failed to decode native scripts: %w", err)
 	}
@@ -1179,6 +1192,14 @@ func (a *AlonzoAuxiliaryData) decodeTaggedAuxiliaryDataField(
 		return fmt.Errorf("unknown auxiliary-data field %d", key)
 	}
 	var err error
+	if key >= 1 && rules.definiteScriptBytes {
+		if err = rejectIndefiniteByteStrings(
+			value,
+			"auxiliary-data scripts",
+		); err != nil {
+			return err
+		}
+	}
 	switch key {
 	case 0:
 		a.metadata, err = decodeTransactionMetadataLabels(
@@ -1479,4 +1500,72 @@ func (s TransactionMetadataSet) ValidateAuxiliaryDataForEra(
 		}
 	}
 	return nil
+}
+
+// rejectIndefiniteByteStrings returns an error wrapping ErrDecodeNotAccepted
+// when raw holds an indefinite-length byte string at any depth. Input that
+// is malformed before such a byte string is accepted so the caller's decoder
+// reports it.
+func rejectIndefiniteByteStrings(raw []byte, name string) error {
+	if _, err := scanDefiniteByteStrings(raw, 0, 0); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+// scanDefiniteByteStrings walks the item at offset and returns the offset
+// just past it, or 0 for input it cannot read, which the caller's decoder
+// reports. It fails with ErrDecodeNotAccepted at an indefinite-length byte
+// string.
+func scanDefiniteByteStrings(raw []byte, offset, depth int) (int, error) {
+	if depth > cbor.MaxNestedLevels {
+		return 0, nil
+	}
+	major, arg, next, indefinite, err := cborItemHead(raw, offset)
+	if err != nil {
+		return 0, nil //nolint:nilerr // unreadable input is the decoder's to report
+	}
+	switch major {
+	case cborTypeByteString, cborTypeTextString:
+		if indefinite && major == cborTypeByteString {
+			return 0, fmt.Errorf(
+				"%w: indefinite-length byte string is not allowed: "+
+					"expected a definite-length byte string",
+				ErrDecodeNotAccepted,
+			)
+		}
+		end, ok := decodeCBORItemEnd(raw, offset)
+		if !ok {
+			return 0, nil
+		}
+		return end, nil
+	case cborTypeTag:
+		return scanDefiniteByteStrings(raw, next, depth+1)
+	case cborTypeArray, cborTypeMap:
+		items := arg
+		if major == cborTypeMap {
+			// A map of this many pairs holds twice as many items. A count
+			// that large cannot be read from the data anyway.
+			if items > uint64(len(raw)) {
+				return 0, nil
+			}
+			items *= 2
+		}
+		pos := next
+		for ; indefinite || items > 0; items-- {
+			if pos >= len(raw) {
+				return 0, nil
+			}
+			if indefinite && raw[pos] == cborBreak {
+				return pos + 1, nil
+			}
+			pos, err = scanDefiniteByteStrings(raw, pos, depth+1)
+			if err != nil || pos == 0 {
+				return 0, err
+			}
+		}
+		return pos, nil
+	default:
+		return next, nil
+	}
 }

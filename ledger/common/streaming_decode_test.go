@@ -15,6 +15,8 @@
 package common_test
 
 import (
+	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -59,6 +61,31 @@ func TestStreamingBlockDecoder(t *testing.T) {
 		_, err = decoder.DecodeWithOffsets()
 		assert.Error(t, err, "decoding invalid CBOR should fail")
 	})
+}
+
+func TestSegwitBlockAuxiliaryViewsBorrowAndValidateShape(t *testing.T) {
+	for _, data := range [][]byte{
+		{0x85, 0x80, 0x80, 0x80, 0xa0, 0x80},
+		{0x9f, 0x80, 0x80, 0x80, 0xa0, 0x80, 0xff},
+	} {
+		metadata, invalid, err := common.SegwitBlockAuxiliaryViews(data)
+		require.NoError(t, err)
+		require.Equal(t, []byte{0xa0}, metadata)
+		require.Equal(t, []byte{0x80}, invalid)
+		require.Same(t, &data[4], &metadata[0])
+		require.Same(t, &data[5], &invalid[0])
+		require.Equal(t, len(metadata), cap(metadata))
+		require.Equal(t, len(invalid), cap(invalid))
+	}
+	for _, data := range [][]byte{
+		{0x84, 0x80, 0x80, 0x80, 0xa0},
+		{0x85, 0x80, 0x80, 0x80, 0xa0},
+		{0x85, 0x80, 0x80, 0x80, 0xa0, 0x80, 0x00},
+		{0x86, 0x80, 0x80, 0x80, 0xa0, 0x80, 0x00},
+	} {
+		_, _, err := common.SegwitBlockAuxiliaryViews(data)
+		require.Error(t, err)
+	}
 }
 
 func TestStreamingBlockDecoderUsesEncodedArrayHeaders(t *testing.T) {
@@ -414,4 +441,39 @@ func extractOffsetsWithStreamingParity(
 		require.Equal(t, expected, actual)
 	}
 	return expected, expectedErr
+}
+
+func TestBlockTransactionPartsRetainStrippedArrayNestingLimit(t *testing.T) {
+	t.Parallel()
+	for _, depth := range []int{cbor.MaxNestedLevels, cbor.MaxNestedLevels + 1} {
+		t.Run(fmt.Sprintf("depth=%d", depth), func(t *testing.T) {
+			header := append(bytes.Repeat([]byte{0x81}, depth), 0x00)
+			block := append([]byte{0x83}, header...)
+			block = append(block, 0x80, 0x80)
+			parts, err := common.DecodeBlockTransactionParts[cbor.RawMessage, cbor.RawMessage, cbor.RawMessage](
+				block,
+				nil,
+			)
+			if depth > cbor.MaxNestedLevels {
+				require.ErrorContains(t, err, "exceeded max nested level")
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, parts.Header)
+			require.Equal(t, header, []byte(*parts.Header))
+			require.Empty(t, parts.Bodies)
+			require.Empty(t, parts.Witnesses)
+		})
+	}
+}
+
+func TestBlockTransactionPartsRejectFirstBodyBeforeLaterTag(t *testing.T) {
+	t.Parallel()
+	// A later tag 2 over a scalar must not preempt the first body's map error.
+	block := []byte{0x83, 0x00, 0x82, 0x00, 0xc2, 0x01, 0x82, 0xa0, 0xa0}
+	_, err := common.DecodeBlockTransactionParts[cbor.RawMessage, cbor.RawMessage, cbor.RawMessage](
+		block,
+		[]uint64{0},
+	)
+	require.ErrorContains(t, err, "decode transaction body 0")
 }

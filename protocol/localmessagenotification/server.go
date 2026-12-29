@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 )
@@ -31,13 +32,17 @@ type Server struct {
 	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
 	config          *Config
 	callbackContext CallbackContext
-	protocolMu      sync.RWMutex
-	protoOptions    protocol.ProtocolOptions
+	// protocolMu guards proto and stopped.
+	protocolMu   sync.RWMutex
+	protoOptions protocol.ProtocolOptions
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
 	stopped bool
 
 	// Message queue management
+	// lock guards messageQueue, acknowledgedIDs and messageAdded, makes
+	// AddMessage's checks, authentication commit and append atomic, and
+	// serializes closing expirationStopChan.
 	lock               sync.Mutex
 	messageQueue       []*pcommon.DmqMessage
 	acknowledgedIDs    map[string]time.Time // Maps message ID to acknowledgment timestamp for TTL-based expiration
@@ -325,7 +330,11 @@ func (s *Server) handleBlockingRequest() error {
 	}
 }
 
+// drainValidMessagesLocked empties the queue, returning the messages still
+// valid at now and recording them as acknowledged. The caller must hold
+// s.lock.
 func (s *Server) drainValidMessagesLocked(now time.Time) []pcommon.DmqMessage {
+	lockcheck.Held(&s.lock)
 	messages := make([]pcommon.DmqMessage, 0, len(s.messageQueue))
 	for _, msg := range s.messageQueue {
 		if msg == nil || !msg.IsValidAt(now) {

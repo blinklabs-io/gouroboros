@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -185,10 +186,43 @@ func CertificateLogicalKey(certificate Certificate) (string, error) {
 	if certificate == nil {
 		return "", errors.New("certificate is nil")
 	}
+	if err := checkCertificateNotNil(certificate); err != nil {
+		return "", err
+	}
 	return certificateLogicalKey(certificate)
 }
 
+// checkCertificateNotNil rejects a nil certificate interface and a typed-nil
+// pointer inside one, whose value-receiver methods would panic.
+func checkCertificateNotNil(certificate Certificate) error {
+	if certificate == nil {
+		return errors.New("certificate is nil")
+	}
+	if v := reflect.ValueOf(certificate); v.Kind() == reflect.Pointer &&
+		v.IsNil() {
+		return errors.New("certificate is a nil pointer")
+	}
+	return nil
+}
+
+// certificatePointer returns a pointer form of a value-form certificate. The
+// logical key switch and the generic encoder both require pointers, while the
+// certificate interface is also satisfied by struct values.
+func certificatePointer(certificate Certificate) Certificate {
+	v := reflect.ValueOf(certificate)
+	if v.Kind() == reflect.Pointer {
+		return certificate
+	}
+	ptr := reflect.New(v.Type())
+	ptr.Elem().Set(v)
+	if normalized, ok := ptr.Interface().(Certificate); ok {
+		return normalized
+	}
+	return certificate
+}
+
 func certificateLogicalKey(certificate Certificate) (string, error) {
+	certificate = certificatePointer(certificate)
 	key := appendLogicalNumber(
 		make([]byte, 0, 64),
 		certificate.Type(),
@@ -216,12 +250,15 @@ func certificateLogicalKey(certificate Certificate) (string, error) {
 			return bytes.Compare(a[:], b[:])
 		})
 		normalized.PoolOwners = slices.Compact(normalized.PoolOwners)
-		encoded, err := cbor.EncodeGeneric(&normalized)
+		type tPoolRegistrationCertificate PoolRegistrationCertificate
+		encoded, err := cbor.Encode(
+			(*tPoolRegistrationCertificate)(&normalized),
+		)
 		if err != nil {
 			return "", fmt.Errorf("encode pool certificate: %w", err)
 		}
 		key = appendLogicalBytes(key, encoded)
-		// EncodeGeneric omits private fields. The reward account's header
+		// The encoding omits private fields. The reward account's header
 		// carries both credential type and network, and both affect identity.
 		key = appendLogicalCredential(key, c.RewardAccountCredential())
 		network, known := c.RewardAccountNetworkId()
@@ -280,12 +317,21 @@ func certificateLogicalKey(certificate Certificate) (string, error) {
 	case *UpdateDrepCertificate:
 		key = appendLogicalCredential(key, c.DrepCredential)
 		key = appendLogicalAnchor(key, c.Anchor)
+	case *MoveInstantaneousRewardsCertificate:
+		// MIR aggregates over maps, so its identity is its canonical
+		// re-encoding.
+		type tMoveInstantaneousRewardsCertificate MoveInstantaneousRewardsCertificate
+		encoded, err := cbor.Encode(
+			(*tMoveInstantaneousRewardsCertificate)(c),
+		)
+		if err != nil {
+			return "", fmt.Errorf("encode transaction certificate: %w", err)
+		}
+		key = appendLogicalBytes(key, encoded)
 	default:
-		// MoveInstantaneousRewardsCertificate aggregates over maps. Types
-		// added later have no enumerated identity here yet. A canonical
-		// re-encoding is a
-		// correct identity for all of them, so a new certificate type keeps
-		// working without touching this file.
+		// Types added later have no enumerated identity here yet. A
+		// canonical re-encoding is a correct identity for all of them, so a
+		// new certificate type keeps working without touching this file.
 		encoded, err := cbor.EncodeGeneric(certificate)
 		if err != nil {
 			return "", fmt.Errorf("encode transaction certificate: %w", err)
@@ -302,9 +348,10 @@ func ValidateCertificateSet(certificates []CertificateWrapper) error {
 	typeCounts := make(map[uint]int, len(certificates))
 	hasRepeatedType := false
 	for _, certificate := range certificates {
-		if certificate.Certificate == nil {
-			return errors.New(
-				"transaction certificate set contains a nil certificate",
+		if err := checkCertificateNotNil(certificate.Certificate); err != nil {
+			return fmt.Errorf(
+				"transaction certificate set contains an invalid certificate: %w",
+				err,
 			)
 		}
 		certificateType := certificate.Certificate.Type()

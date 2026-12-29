@@ -621,14 +621,24 @@ func TestServerStopAfterRestartBeganReleasesReceiver(t *testing.T) {
 	}
 	server.Start()
 	t.Cleanup(func() { _ = server.Stop(context.Background()) })
+	original := server.ProtocolInstance()
 	h.send(t, NewMsgDone())
-	<-stopped
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the restart never reached its hook")
+	}
+	// The restart releases the receiver after the hook returns, on the old
+	// instance's receive loop. Stop joins that loop.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, original.Stop(ctx), "the restart never returned")
 	// The muxer hands up to 11 segments to a receiver's channel and its
-	// forwarder before they stay charged to the budget, so send more.
+	// forwarder before they stay charged to the budget, so send more. A
+	// net.Pipe write returns only once the muxer has read it.
 	for range 20 {
 		h.send(t, NewMsgKeepAlive(modelCookie))
 	}
-	held := func() bool { return opts.Muxer.IngressInUse() > 0 }
-	assert.Never(t, held, 200*time.Millisecond, 5*time.Millisecond,
+	require.Zero(t, opts.Muxer.IngressInUse(),
 		"a stopped server's receiver is still buffering ingress")
 }

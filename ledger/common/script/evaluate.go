@@ -173,8 +173,13 @@ func EvaluatePlutusScriptsWithLogs(
 			protocolMajor,
 		)
 		if err != nil {
-			// Redeemer doesn't match any valid purpose (index out of bounds, etc.)
-			return nil, common.ExtraRedeemerError{RedeemerKey: redeemerKey}
+			// Only a redeemer that matches no purpose (index out of
+			// bounds, etc.) is extra; any other error, such as an
+			// unconvertible proposal, is a context construction failure.
+			if _, ok := errors.AsType[UnmatchedRedeemerError](err); ok {
+				return nil, common.ExtraRedeemerError{RedeemerKey: redeemerKey}
+			}
+			return nil, common.ScriptContextConstructionError{Err: err}
 		}
 
 		// Check if the purpose actually requires a script
@@ -275,7 +280,10 @@ func EvaluatePlutusScriptsWithLogs(
 				ExUnits: redeemerValue.ExUnits,
 			}
 			ctx := NewScriptContextV3(txInfoV3Cached, redeemer, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV3,
 				protocolMajor,
@@ -320,7 +328,10 @@ func EvaluatePlutusScriptsWithLogs(
 			}
 			// Build V1V2 context
 			ctx := NewScriptContextV1V2(txInfoV2Cached, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV2,
 				protocolMajor,
@@ -367,7 +378,10 @@ func EvaluatePlutusScriptsWithLogs(
 			}
 			// Build V1V2 context
 			ctx := NewScriptContextV1V2(txInfoV1Cached, purpose)
-			ctxData := ctx.ToPlutusData()
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, common.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV1,
 				protocolMajor,

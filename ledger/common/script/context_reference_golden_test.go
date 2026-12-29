@@ -627,7 +627,7 @@ func checkTranslationGolden(
 			if err != nil {
 				t.Fatalf("PlutusV%d TxInfo at protocol %d: %v", lang+1, major, err)
 			}
-			compareTxInfoData(t, expected, actual.ToPlutusData())
+			compareTxInfoData(t, expected, mustToPlutusData(t, actual))
 		})
 	}
 }

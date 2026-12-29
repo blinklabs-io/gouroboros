@@ -82,7 +82,8 @@ type PipelineMetrics struct {
 	validateTimer stageTimer
 	applyTimer    stageTimer
 
-	// Queue tracking (requires mutex)
+	// mu guards currentQueueDepth, peakQueueDepth, lastBlockTime and
+	// startTime.
 	mu                sync.RWMutex
 	currentQueueDepth int
 	peakQueueDepth    int

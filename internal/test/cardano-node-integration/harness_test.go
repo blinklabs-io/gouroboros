@@ -73,7 +73,7 @@ func dialNode(
 	}
 
 	rollForward := make(chan rollForwardResult, 1)
-	chainSyncConfig := chainsync.NewConfig(
+	chainSyncConfig := mustChainSyncConfig(
 		// A node answers FindIntersect with RollBackward to the intersection
 		// before sending any block, and the client fails the connection when
 		// no RollBackward callback is configured.

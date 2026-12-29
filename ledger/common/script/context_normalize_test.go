@@ -230,7 +230,7 @@ func TestTxInfoV2InputDatumNormalized(t *testing.T) {
 	// txInfoInputs is field 0; each entry is Constr 0 [TxOutRef, TxOut], and a
 	// TxOut is Constr 0 [address, value, datumOption, ...]. An inline datum is
 	// datumOption Constr 2 [datum].
-	rendered, ok := txInfo.ToPlutusData().(*data.Constr)
+	rendered, ok := mustToPlutusData(t, txInfo).(*data.Constr)
 	if !ok {
 		t.Fatalf("TxInfoV2 did not render as a Constr")
 	}

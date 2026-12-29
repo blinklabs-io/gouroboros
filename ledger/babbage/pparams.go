@@ -284,7 +284,7 @@ func ratOutOfRange(r *big.Rat) bool {
 		r.Denom().Cmp(new(big.Int).SetUint64(math.MaxUint32)) > 0
 }
 
-func (p *BabbageProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
+func (p *BabbageProtocolParameters) UtxorpcV1Alpha() (*utxorpc.PParams, error) {
 	// sanity check
 	//
 	// Checks the embedded *big.Rat for nil separately from the *cbor.Rat
@@ -369,6 +369,13 @@ func (p *BabbageProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
 			Steps:  uint64(p.MaxBlockExUnits.Steps),
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (p *BabbageProtocolParameters) Utxorpc() (*utxorpc.PParams, error) {
+	return p.UtxorpcV1Alpha()
 }
 
 // UpgradePParams derives the Babbage protocol parameters from the preceding

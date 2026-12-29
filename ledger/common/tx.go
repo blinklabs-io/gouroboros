@@ -75,6 +75,9 @@ type TransactionBody interface {
 	ProposalProcedures() []ProposalProcedure
 	CurrentTreasuryValue() *big.Int
 	Donation() *big.Int
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionBodyUtxorpcV1Alpha (or TransactionUtxorpcV1Alpha for a
+	// Transaction) for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.Tx, error)
 }
 
@@ -213,6 +216,8 @@ type TransactionInput interface {
 	Id() Blake2b256
 	Index() uint32
 	String() string
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionInputUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.TxInput, error)
 	ToPlutusData() data.PlutusData
 }
@@ -224,6 +229,8 @@ type TransactionOutput interface {
 	Datum() *Datum
 	DatumHash() *Blake2b256
 	Cbor() []byte
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// TransactionOutputUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.TxOutput, error)
 	ScriptRef() Script
 	ToPlutusData() data.PlutusData
@@ -646,7 +653,9 @@ func (b *TransactionBodyBase) recordFieldPresence(
 
 // EncodeTransactionBodyWithValidityIntervalUpperBound encodes a constructed
 // transaction body while retaining explicitly present zero values. Required
-// fields are supplied by eras whose wire schema requires them.
+// fields are supplied by eras whose wire schema requires them. It builds the
+// field map reflectively; a caller that knows the concrete body type can
+// encode the map itself and use EncodeTransactionBodyFromFieldMap.
 func EncodeTransactionBodyWithValidityIntervalUpperBound(
 	body TransactionBody,
 	requiredFields ...uint,
@@ -658,6 +667,18 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 			err,
 		)
 	}
+	return EncodeTransactionBodyFromFieldMap(body, cborData, requiredFields...)
+}
+
+// EncodeTransactionBodyFromFieldMap finishes the encoding of a constructed
+// transaction body. fieldMap is the CBOR map of body's struct fields, encoded
+// through a type without body's MarshalCBOR method. The result retains
+// explicitly present zero values and contains the required fields.
+func EncodeTransactionBodyFromFieldMap(
+	body TransactionBody,
+	fieldMap []byte,
+	requiredFields ...uint,
+) ([]byte, error) {
 	upperBound, present := TransactionValidityIntervalUpperBound(body)
 	lowerBound, lowerBoundPresent := TransactionValidityIntervalLowerBound(body)
 	preserveLowerBoundZero := lowerBoundPresent && lowerBound == 0
@@ -678,9 +699,10 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 	preserveTotalCollateralZero := TransactionTotalCollateralPresent(body) &&
 		totalCollateral != nil && totalCollateral.Sign() == 0
 	bodyFields := make(map[uint]cbor.RawMessage)
-	if _, err := cbor.DecodeLedgerMap(cborData, &bodyFields); err != nil {
+	_, err := cbor.DecodeLedgerMap(fieldMap, &bodyFields)
+	if err != nil {
 		return nil, fmt.Errorf(
-			"EncodeTransactionBodyWithValidityIntervalUpperBound: decode CBOR map: %w",
+			"EncodeTransactionBodyFromFieldMap: decode CBOR map: %w",
 			err,
 		)
 	}
@@ -695,7 +717,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedWithdrawals, err = EncodeRewardAccountMap(withdrawals)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: encode CBOR map: %w",
+				"EncodeTransactionBodyFromFieldMap: encode CBOR map: %w",
 				err,
 			)
 		}
@@ -722,7 +744,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encoded, err := cbor.Encode(value)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -732,7 +754,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedUpperBound, err := cbor.Encode(upperBound)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -742,7 +764,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedLowerBound, err := cbor.Encode(lowerBound)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -752,7 +774,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedTreasuryValue, err := cbor.Encode(uint64(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -762,7 +784,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedNetworkId, err := cbor.Encode(uint8(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -772,7 +794,7 @@ func EncodeTransactionBodyWithValidityIntervalUpperBound(
 		encodedTotalCollateral, err := cbor.Encode(uint64(0))
 		if err != nil {
 			return nil, fmt.Errorf(
-				"EncodeTransactionBodyWithValidityIntervalUpperBound: cbor encode: %w",
+				"EncodeTransactionBodyFromFieldMap: cbor encode: %w",
 				err,
 			)
 		}
@@ -898,12 +920,32 @@ func (b *TransactionBodyBase) Donation() *big.Int {
 	return nil
 }
 
+// Utxorpc returns nil: the base body holds no fields to convert. The
+// version-specific conversions are deliberately not defined here, so a type
+// embedding this base does not satisfy the optional extension interfaces
+// without implementing a conversion.
 func (b *TransactionBodyBase) Utxorpc() (*utxorpc.Tx, error) {
 	return nil, nil
 }
 
-// TransactionBodyToUtxorpc is a common helper for converting TransactionBody to utxorpc.Tx
+// TransactionBodyToUtxorpc is a common helper for converting TransactionBody to utxorpc.Tx.
+// It is the legacy conversion: the inputs, outputs and certificates convert
+// through their own Utxorpc methods, even when they also have UtxorpcV1Alpha.
 func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
+	return transactionBodyToUtxorpc(tx, legacyUtxorpcDispatch)
+}
+
+// TransactionBodyToUtxorpcV1Alpha converts a TransactionBody like
+// TransactionBodyToUtxorpc, except that the inputs, outputs and certificates
+// convert through their UtxorpcV1Alpha methods when they have them.
+func TransactionBodyToUtxorpcV1Alpha(tx TransactionBody) (*utxorpc.Tx, error) {
+	return transactionBodyToUtxorpc(tx, extensionUtxorpcDispatch)
+}
+
+func transactionBodyToUtxorpc(
+	tx TransactionBody,
+	dispatch utxorpcDispatch,
+) (*utxorpc.Tx, error) {
 	inputs := tx.Inputs()
 	outputs := tx.Outputs()
 	referenceInputs := tx.ReferenceInputs()
@@ -912,14 +954,14 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 	txi := make([]*utxorpc.TxInput, 0, len(inputs))
 	txo := make([]*utxorpc.TxOutput, 0, len(outputs))
 	for _, i := range inputs {
-		input, err := i.Utxorpc()
+		input, err := dispatch.input(i)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
 		txi = append(txi, input)
 	}
 	for _, o := range outputs {
-		output, err := o.Utxorpc()
+		output, err := dispatch.output(o)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
@@ -940,7 +982,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 		)
 	}
 	ret.Withdrawals = withdrawals
-	collateral, err := collateralToUtxorpc(tx)
+	collateral, err := collateralToUtxorpc(tx, dispatch)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"TransactionBodyToUtxorpc: collateral to utxorpc: %w",
@@ -969,7 +1011,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 		)
 	}
 	for _, ri := range referenceInputs {
-		input, err := ri.Utxorpc()
+		input, err := dispatch.input(ri)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}
@@ -983,7 +1025,7 @@ func TransactionBodyToUtxorpc(tx TransactionBody) (*utxorpc.Tx, error) {
 		)
 	}
 	for _, c := range certificates {
-		cert, err := c.Utxorpc()
+		cert, err := dispatch.cert(c)
 		if err != nil {
 			return nil, fmt.Errorf("TransactionBodyToUtxorpc: utxorpc: %w", err)
 		}

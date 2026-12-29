@@ -17,6 +17,8 @@ package muxer
 import (
 	"context"
 	"sync"
+
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 )
 
 // protocolLoops tracks the goroutines that run the mini-protocols on this
@@ -25,6 +27,7 @@ import (
 // cancels and waits for all of them before its run returns (network-mux
 // Network/Mux.hs:280-287, Control/Concurrent/JobPool.hs:105-109).
 type protocolLoops struct {
+	// mu guards closed, running, excused and changed.
 	mu      sync.Mutex
 	closed  bool
 	running map[*protocolLoop]struct{}
@@ -43,7 +46,9 @@ type protocolLoop struct {
 	owner any
 }
 
+// notifyLocked wakes every waiter to re-check. The caller must hold l.mu.
 func (l *protocolLoops) notifyLocked() {
+	lockcheck.Held(&l.mu)
 	if l.changed != nil {
 		close(l.changed)
 	}

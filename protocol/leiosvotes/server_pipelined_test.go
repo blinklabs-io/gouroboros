@@ -38,7 +38,7 @@ func TestServerAnswersPipelinedRequestNext(t *testing.T) {
 	errs := make(chan error, 4)
 	entered := make(chan uint64, 2)
 	release := make(chan struct{})
-	server := NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{
 			ConnectionId: connection.ConnectionId{
 				LocalAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)},

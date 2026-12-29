@@ -236,9 +236,10 @@ func TestLeiosEndorserBlockAcceptsIndefiniteMap(t *testing.T) {
 	require.NoError(t, block.Validate())
 }
 
-// At protocol version 12 the reference decodes the hash with
-// decodeBytesDefOrIndef, so a chunked hash names the same transaction.
-func TestLeiosEndorserBlockAcceptsIndefiniteLengthHash(t *testing.T) {
+// The reference decodes the hash with decodeBytes, which accepts only a
+// definite-length byte string, so a chunked hash is refused in a definite and
+// in an indefinite map, while the same hash written definite decodes.
+func TestLeiosEndorserBlockRejectsIndefiniteLengthHash(t *testing.T) {
 	t.Parallel()
 	hash := make([]byte, Blake2b256Size)
 	for i := range hash {
@@ -249,18 +250,18 @@ func TestLeiosEndorserBlockAcceptsIndefiniteLengthHash(t *testing.T) {
 	chunked = append(chunked, 0x50)
 	chunked = append(chunked, hash[16:]...)
 	chunked = append(chunked, 0xff)
-	for name, wire := range map[string][]byte{
-		"definite map": append(
-			append([]byte{0xa1}, chunked...),
-			0x18, 0x26,
-		),
-		"indefinite map": append(
-			append([]byte{0xbf}, chunked...),
-			0x18, 0x26, 0xff,
-		),
+	definite := append([]byte{0x58, 0x20}, hash...)
+	for name, build := range map[string]func(key []byte) []byte{
+		"definite map": func(key []byte) []byte {
+			return append(append([]byte{0xa1}, key...), 0x18, 0x26)
+		},
+		"indefinite map": func(key []byte) []byte {
+			return append(append([]byte{0xbf}, key...), 0x18, 0x26, 0xff)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			wire := build(definite)
 			block, err := NewLeiosEndorserBlockFromCbor(wire)
 			require.NoError(t, err)
 			require.Equal(
@@ -272,6 +273,15 @@ func TestLeiosEndorserBlockAcceptsIndefiniteLengthHash(t *testing.T) {
 				block.TransactionReferences,
 			)
 			require.Equal(t, Blake2b256Hash(wire), block.Hash())
+
+			_, err = NewLeiosEndorserBlockFromCbor(build(chunked))
+			require.ErrorContains(t, err, "indefinite")
+			var direct LeiosEndorserBlock
+			require.ErrorContains(
+				t,
+				direct.UnmarshalCBOR(build(chunked)),
+				"indefinite",
+			)
 		})
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/protocol"
 )
 
@@ -30,13 +31,16 @@ type Client struct {
 	// period is config.Period, or the default when that is not positive:
 	// a zero period re-arms the timer at once, pinging as fast as the
 	// server answers.
-	period          time.Duration
-	cookie          uint16
-	inFlight        bool
+	period   time.Duration
+	cookie   uint16
+	inFlight bool
+	// cookieMutex guards cookie and inFlight.
 	cookieMutex     sync.Mutex
 	callbackContext CallbackContext
 	timer           *time.Timer
-	timerMutex      sync.Mutex
+	// timerMutex guards timer and orders each timerCallbacks.Add before
+	// the cleanup loop's Wait.
+	timerMutex sync.Mutex
 	// timerCallbacks counts the timer callbacks that are armed or running:
 	// one is added under timerMutex for each timer armed, and released when
 	// a Stop prevents that timer from firing or when its callback returns.
@@ -178,8 +182,9 @@ func (c *Client) startTimer() {
 }
 
 // stopTimerLocked stops and clears the armed timer, releasing its count
-// when the Stop prevented the callback. timerMutex must be held.
+// when the Stop prevented the callback. The caller must hold c.timerMutex.
 func (c *Client) stopTimerLocked() {
+	lockcheck.Held(&c.timerMutex)
 	if c.timer != nil && c.timer.Stop() {
 		c.timerCallbacks.Done()
 	}

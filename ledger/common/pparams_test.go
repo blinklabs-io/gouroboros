@@ -161,20 +161,22 @@ func TestCostModelsToPlutusDataRejectsLanguageIDsOutsideWord8(t *testing.T) {
 	if err := ValidateCostModelLanguageIDs(map[uint][]int64{255: {1}}); err != nil {
 		t.Fatalf("unknown in-domain language ID rejected: %v", err)
 	}
-	if CostModelsToPlutusData(map[uint][]int64{255: {1}}) == nil {
+	pd, err := CostModelsToPlutusData(map[uint][]int64{255: {1}})
+	if err != nil {
+		t.Fatalf("in-domain language ID rejected: %v", err)
+	}
+	if pd == nil {
 		t.Fatal("in-domain language ID produced nil ChangedParameters data")
 	}
 	if err := ValidateCostModelLanguageIDs(map[uint][]int64{256: {1}}); err == nil {
 		t.Fatal("out-of-domain language ID accepted")
 	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal(
-				"ChangedParameters conversion accepted out-of-domain language ID",
-			)
-		}
-	}()
-	_ = CostModelsToPlutusData(map[uint][]int64{256: {1}})
+	_, err = CostModelsToPlutusData(map[uint][]int64{256: {1}})
+	if err == nil {
+		t.Fatal(
+			"ChangedParameters conversion accepted out-of-domain language ID",
+		)
+	}
 }
 
 // TestConvertToUtxorpcCardanoCostModels_KeyZeroIsPlutusV1 is a focused

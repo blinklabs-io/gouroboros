@@ -34,8 +34,24 @@ import (
 //
 // Redeemers for voting and proposing purposes are not attached: the UTxO-RPC
 // messages for votes and proposals carry no redeemer field.
+//
+// It is the legacy conversion; see TransactionBodyToUtxorpc.
 func TransactionToUtxorpc(tx Transaction) (*utxorpc.Tx, error) {
-	ret, err := TransactionBodyToUtxorpc(tx)
+	return transactionToUtxorpc(tx, legacyUtxorpcDispatch)
+}
+
+// TransactionToUtxorpcV1Alpha converts a full transaction like
+// TransactionToUtxorpc, except that the inputs, outputs and certificates
+// convert through their UtxorpcV1Alpha methods when they have them.
+func TransactionToUtxorpcV1Alpha(tx Transaction) (*utxorpc.Tx, error) {
+	return transactionToUtxorpc(tx, extensionUtxorpcDispatch)
+}
+
+func transactionToUtxorpc(
+	tx Transaction,
+	dispatch utxorpcDispatch,
+) (*utxorpc.Tx, error) {
+	ret, err := transactionBodyToUtxorpc(tx, dispatch)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"TransactionToUtxorpc: transaction body to utxorpc: %w",
@@ -75,25 +91,7 @@ func witnessSetToUtxorpc(
 			&utxorpc.VKeyWitness{Vkey: w.Vkey, Signature: w.Signature},
 		)
 	}
-	var scripts []Script
-	for _, s := range ws.NativeScripts() {
-		scripts = append(scripts, s)
-	}
-	for _, s := range ws.PlutusV1Scripts() {
-		scripts = append(scripts, s)
-	}
-	for _, s := range ws.PlutusV2Scripts() {
-		scripts = append(scripts, s)
-	}
-	for _, s := range ws.PlutusV3Scripts() {
-		scripts = append(scripts, s)
-	}
-	if v4, ok := ws.(TransactionWitnessSetWithPlutusV4); ok {
-		for _, s := range v4.PlutusV4Scripts() {
-			scripts = append(scripts, s)
-		}
-	}
-	for _, s := range scripts {
+	for _, s := range WitnessSetScripts(ws) {
 		script, err := ScriptToUtxorpc(s)
 		if err != nil {
 			return nil, fmt.Errorf(
@@ -114,6 +112,29 @@ func witnessSetToUtxorpc(
 		ret.PlutusDatums = append(ret.PlutusDatums, datum)
 	}
 	return ret, nil
+}
+
+// WitnessSetScripts returns the native and Plutus scripts of a witness set.
+func WitnessSetScripts(ws TransactionWitnessSet) []Script {
+	var scripts []Script
+	for _, s := range ws.NativeScripts() {
+		scripts = append(scripts, s)
+	}
+	for _, s := range ws.PlutusV1Scripts() {
+		scripts = append(scripts, s)
+	}
+	for _, s := range ws.PlutusV2Scripts() {
+		scripts = append(scripts, s)
+	}
+	for _, s := range ws.PlutusV3Scripts() {
+		scripts = append(scripts, s)
+	}
+	if v4, ok := ws.(TransactionWitnessSetWithPlutusV4); ok {
+		for _, s := range v4.PlutusV4Scripts() {
+			scripts = append(scripts, s)
+		}
+	}
+	return scripts
 }
 
 // ErrScriptNotRepresentable reports a script that the UTxO RPC schema has no
@@ -364,7 +385,37 @@ func auxDataToUtxorpc(
 	metadata TransactionMetadatum,
 	aux AuxiliaryData,
 ) (*utxorpc.AuxData, error) {
-	ret := &utxorpc.AuxData{}
+	labels, err := MetadataToUtxorpc(metadata)
+	if err != nil {
+		return nil, err
+	}
+	ret := &utxorpc.AuxData{Metadata: labels}
+	scripts, err := AuxiliaryDataScripts(aux)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range scripts {
+		script, err := ScriptToUtxorpc(s)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"auxDataToUtxorpc: script to utxorpc: %w",
+				err,
+			)
+		}
+		ret.Scripts = append(ret.Scripts, script)
+	}
+	if len(ret.GetMetadata()) == 0 && len(ret.GetScripts()) == 0 {
+		return nil, nil
+	}
+	return ret, nil
+}
+
+// MetadataToUtxorpc converts transaction metadata, one entry per label. Nil
+// metadata converts to no entries.
+func MetadataToUtxorpc(
+	metadata TransactionMetadatum,
+) ([]*utxorpc.Metadata, error) {
+	var ret []*utxorpc.Metadata
 	if metadata != nil {
 		m, ok := metadata.(MetaMap)
 		if !ok {
@@ -378,80 +429,74 @@ func auxDataToUtxorpc(
 			value, err := metadatumToUtxorpc(pair.Value)
 			if err != nil {
 				return nil, fmt.Errorf(
-					"auxDataToUtxorpc: metadatum to utxorpc: %w",
+					"MetadataToUtxorpc: metadatum to utxorpc: %w",
 					err,
 				)
 			}
-			ret.Metadata = append(
-				ret.Metadata,
+			ret = append(
+				ret,
 				&utxorpc.Metadata{Label: label.Value.Uint64(), Value: value},
 			)
 		}
 	}
-	if aux != nil {
-		var scripts []Script
-		native, err := aux.NativeScripts()
-		if err != nil {
-			return nil, fmt.Errorf("auxDataToUtxorpc: native scripts: %w", err)
-		}
-		for _, s := range native {
-			scripts = append(scripts, s)
-		}
-		v1, err := aux.PlutusV1Scripts()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"auxDataToUtxorpc: plutus v1 scripts: %w",
-				err,
-			)
-		}
-		for _, s := range v1 {
-			scripts = append(scripts, s)
-		}
-		v2, err := aux.PlutusV2Scripts()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"auxDataToUtxorpc: plutus v2 scripts: %w",
-				err,
-			)
-		}
-		for _, s := range v2 {
-			scripts = append(scripts, s)
-		}
-		v3, err := aux.PlutusV3Scripts()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"auxDataToUtxorpc: plutus v3 scripts: %w",
-				err,
-			)
-		}
-		for _, s := range v3 {
-			scripts = append(scripts, s)
-		}
-		v4, err := aux.PlutusV4Scripts()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"auxDataToUtxorpc: plutus v4 scripts: %w",
-				err,
-			)
-		}
-		for _, s := range v4 {
-			scripts = append(scripts, s)
-		}
-		for _, s := range scripts {
-			script, err := ScriptToUtxorpc(s)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"auxDataToUtxorpc: script to utxorpc: %w",
-					err,
-				)
-			}
-			ret.Scripts = append(ret.Scripts, script)
-		}
-	}
-	if len(ret.GetMetadata()) == 0 && len(ret.GetScripts()) == 0 {
+	return ret, nil
+}
+
+// AuxiliaryDataScripts returns the native and Plutus scripts carried in
+// auxiliary data. Nil auxiliary data has none.
+func AuxiliaryDataScripts(aux AuxiliaryData) ([]Script, error) {
+	if aux == nil {
 		return nil, nil
 	}
-	return ret, nil
+	var scripts []Script
+	native, err := aux.NativeScripts()
+	if err != nil {
+		return nil, fmt.Errorf("AuxiliaryDataScripts: native scripts: %w", err)
+	}
+	for _, s := range native {
+		scripts = append(scripts, s)
+	}
+	v1, err := aux.PlutusV1Scripts()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AuxiliaryDataScripts: plutus v1 scripts: %w",
+			err,
+		)
+	}
+	for _, s := range v1 {
+		scripts = append(scripts, s)
+	}
+	v2, err := aux.PlutusV2Scripts()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AuxiliaryDataScripts: plutus v2 scripts: %w",
+			err,
+		)
+	}
+	for _, s := range v2 {
+		scripts = append(scripts, s)
+	}
+	v3, err := aux.PlutusV3Scripts()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AuxiliaryDataScripts: plutus v3 scripts: %w",
+			err,
+		)
+	}
+	for _, s := range v3 {
+		scripts = append(scripts, s)
+	}
+	v4, err := aux.PlutusV4Scripts()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AuxiliaryDataScripts: plutus v4 scripts: %w",
+			err,
+		)
+	}
+	for _, s := range v4 {
+		scripts = append(scripts, s)
+	}
+	return scripts, nil
 }
 
 func metadatumToUtxorpc(m TransactionMetadatum) (*utxorpc.Metadatum, error) {
@@ -544,6 +589,25 @@ func redeemerPurposeToUtxorpc(tag RedeemerTag) utxorpc.RedeemerPurpose {
 	return utxorpc.RedeemerPurpose_REDEEMER_PURPOSE_UNSPECIFIED
 }
 
+// RedeemerInputOrder returns the positions of inputs in the order spend
+// redeemer indexes address them, by transaction ID and then output index.
+func RedeemerInputOrder(inputs []TransactionInput) []int {
+	ret := make([]int, len(inputs))
+	for i := range ret {
+		ret[i] = i
+	}
+	slices.SortStableFunc(ret, func(a, b int) int {
+		if c := bytes.Compare(
+			inputs[a].Id().Bytes(),
+			inputs[b].Id().Bytes(),
+		); c != 0 {
+			return c
+		}
+		return cmp.Compare(inputs[a].Index(), inputs[b].Index())
+	})
+	return ret
+}
+
 // attachRedeemers sets each redeemer on the input, mint policy, withdrawal or
 // certificate it applies to. A redeemer index addresses the lexicographically
 // sorted inputs, the sorted mint policies, the withdrawals in the order
@@ -553,20 +617,7 @@ func attachRedeemers(tx Transaction, ret *utxorpc.Tx) error {
 	if witnesses == nil || witnesses.Redeemers() == nil {
 		return nil
 	}
-	inputs := tx.Inputs()
-	sortedInputs := make([]int, len(inputs))
-	for i := range sortedInputs {
-		sortedInputs[i] = i
-	}
-	slices.SortStableFunc(sortedInputs, func(a, b int) int {
-		if c := bytes.Compare(
-			inputs[a].Id().Bytes(),
-			inputs[b].Id().Bytes(),
-		); c != 0 {
-			return c
-		}
-		return cmp.Compare(inputs[a].Index(), inputs[b].Index())
-	})
+	sortedInputs := RedeemerInputOrder(tx.Inputs())
 	for key, value := range witnesses.Redeemers().Iter() {
 		payload, err := PlutusDataToUtxorpc(value.Data.Data)
 		if err != nil {
@@ -654,7 +705,10 @@ func mintToUtxorpc(mint *MultiAsset[MultiAssetTypeMint]) []*utxorpc.Multiasset {
 	return ret
 }
 
-func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
+func collateralToUtxorpc(
+	tx TransactionBody,
+	dispatch utxorpcDispatch,
+) (*utxorpc.Collateral, error) {
 	inputs := tx.Collateral()
 	returnOutput := tx.CollateralReturn()
 	totalPresent := TransactionTotalCollateralPresent(tx)
@@ -663,14 +717,14 @@ func collateralToUtxorpc(tx TransactionBody) (*utxorpc.Collateral, error) {
 	}
 	ret := &utxorpc.Collateral{}
 	for _, i := range inputs {
-		input, err := i.Utxorpc()
+		input, err := dispatch.input(i)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
 		ret.Collateral = append(ret.Collateral, input)
 	}
 	if returnOutput != nil {
-		output, err := returnOutput.Utxorpc()
+		output, err := dispatch.output(returnOutput)
 		if err != nil {
 			return nil, fmt.Errorf("collateralToUtxorpc: utxorpc: %w", err)
 		}
@@ -835,7 +889,7 @@ func updateCommitteeToUtxorpc(
 		GovActionId: govActionIdToUtxorpc(a.ActionId),
 	}
 	for i := range a.Credentials {
-		cred, err := a.Credentials[i].Utxorpc()
+		cred, err := a.Credentials[i].UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}
@@ -845,7 +899,7 @@ func updateCommitteeToUtxorpc(
 		)
 	}
 	for credential, epoch := range a.CredEpochs {
-		cred, err := credential.Utxorpc()
+		cred, err := credential.UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf("updateCommitteeToUtxorpc: utxorpc: %w", err)
 		}

@@ -24,6 +24,7 @@ import (
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/internal/cbortags"
 	"github.com/blinklabs-io/gouroboros/internal/transactionwire"
 	"github.com/blinklabs-io/gouroboros/ledger/alonzo"
 	"github.com/blinklabs-io/gouroboros/ledger/babbage"
@@ -77,35 +78,34 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	if err != nil {
 		return err
 	}
-	// Retain the wire type of the required invalid-transaction array.
-	type tmpConwayBlock struct {
-		cbor.StructAsArray
-		BlockHeader            cbor.RawMessage
-		TransactionBodies      cbor.RawMessage
-		TransactionWitnessSets cbor.RawMessage
-		TransactionMetadataSet common.TransactionMetadataSet
-		InvalidTransactions    cbor.RawMessage
+	if err := cbortags.Check(conwayTagRuleBlock, cborData); err != nil {
+		return fmt.Errorf("ConwayBlock.UnmarshalCBOR: %w", err)
 	}
-
-	var tmp tmpConwayBlock
-	if _, err := cbor.Decode(cborData, &tmp); err != nil {
+	metadataRaw, invalidRaw, err := common.SegwitBlockAuxiliaryViews(cborData)
+	if err != nil {
 		return fmt.Errorf(
-			"ConwayBlock.UnmarshalCBOR: decode tmpConwayBlock: %w",
+			"ConwayBlock.UnmarshalCBOR: decode block components: %w",
 			err,
 		)
 	}
-	if len(tmp.InvalidTransactions) == 0 ||
-		tmp.InvalidTransactions[0]&0xe0 != 0x80 {
+	var metadataSet common.TransactionMetadataSet
+	if _, err := cbor.Decode(metadataRaw, &metadataSet); err != nil {
+		return fmt.Errorf(
+			"ConwayBlock.UnmarshalCBOR: decode auxiliary data: %w",
+			err,
+		)
+	}
+	if len(invalidRaw) == 0 || invalidRaw[0]&0xe0 != 0x80 {
 		return errors.New("block invalid transactions must be a CBOR array")
 	}
 	var invalidTransactions []uint64
-	if _, err := cbor.Decode(tmp.InvalidTransactions, &invalidTransactions); err != nil {
+	if _, err := cbor.Decode(invalidRaw, &invalidTransactions); err != nil {
 		return fmt.Errorf(
 			"ConwayBlock.UnmarshalCBOR: decode CBOR array: %w",
 			err,
 		)
 	}
-	if err := tmp.TransactionMetadataSet.ValidateAuxiliaryDataForEra(
+	if err := metadataSet.ValidateAuxiliaryDataForEra(
 		common.AuxiliaryDataEraConway,
 	); err != nil {
 		return fmt.Errorf(
@@ -138,7 +138,7 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	} else {
 		b.InvalidTransactions = result
 	}
-	if err := tmp.TransactionMetadataSet.ValidateIndices(
+	if err := metadataSet.ValidateIndices(
 		len(parts.Bodies),
 	); err != nil {
 		return fmt.Errorf(
@@ -151,7 +151,7 @@ func (b *ConwayBlock) UnmarshalCBOR(cborData []byte) error {
 	b.BlockHeader = parts.Header
 	b.TransactionBodies = parts.Bodies
 	b.TransactionWitnessSets = parts.Witnesses
-	b.TransactionMetadataSet = tmp.TransactionMetadataSet
+	b.TransactionMetadataSet = metadataSet
 
 	b.SetCbor(cborData)
 
@@ -290,11 +290,11 @@ func (b *ConwayBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *ConwayBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf("ConwayBlock.Utxorpc: transaction: %w", err)
 		}
@@ -313,6 +313,13 @@ func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
 		Header: header,
 	}
 	return block, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *ConwayBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *ConwayBlock) BlockBodyHash() common.Blake2b256 {
@@ -506,10 +513,14 @@ func (r ConwayRedeemers) Iter() iter.Seq2[common.RedeemerKey, common.RedeemerVal
 		return r.legacyRedeemers.Iter()
 	}
 	return func(yield func(common.RedeemerKey, common.RedeemerValue) bool) {
-		// Sort redeemers
+		if len(r.Redeemers) == 1 {
+			for key, value := range r.Redeemers {
+				yield(key, value)
+				return
+			}
+		}
 		sorted := slices.Collect(maps.Keys(r.Redeemers))
 		slices.SortFunc(sorted, common.CompareRedeemerKeys)
-		// Yield keys
 		for _, redeemerKey := range sorted {
 			tmpVal := r.Redeemers[redeemerKey]
 			if !yield(redeemerKey, tmpVal) {
@@ -567,6 +578,9 @@ func (w *ConwayTransactionWitnessSet) UnmarshalCBOR(cborData []byte) error {
 		[]uint64{},
 		[]uint64{0, 1, 2, 3, 4, 5, 6, 7},
 	); err != nil {
+		return fmt.Errorf("invalid Conway witness set: %w", err)
+	}
+	if err := cbortags.Check(conwayTagRuleWitnessSet, cborData); err != nil {
 		return fmt.Errorf("invalid Conway witness set: %w", err)
 	}
 	previous := *w
@@ -791,7 +805,9 @@ type ConwayTransactionBody struct {
 	TxDonation              uint64                                        `cbor:"22,keyasint,omitempty"`
 }
 
-func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
+func (b *ConwayTransactionBody) UnmarshalCBOR(
+	cborData []byte,
+) (err error) {
 	// Conway replaced the Babbage update field (key 6) with governance
 	// proposal procedures. Decode the keys first so a pre-Conway body cannot
 	// be silently accepted by a struct that happens to retain compatibility
@@ -808,15 +824,29 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
+	if err := cbortags.Check(conwayTagRuleBody, cborData); err != nil {
+		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: %w", err)
+	}
 	if err := validateConwayTransactionBodyFields(fields); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: validate conway transaction body fields: %w",
 			err,
 		)
 	}
+	// Decode into the receiver rather than a heap-allocated temporary. The
+	// saved copy keeps a rejected body from changing the receiver.
+	previous := *b
+	defer func() {
+		if err != nil {
+			*b = previous
+		}
+	}()
+	*b = ConwayTransactionBody{}
 	type tConwayTransactionBody ConwayTransactionBody
-	var tmp tConwayTransactionBody
-	if _, err := cbor.DecodeLedgerMap(cborData, &tmp); err != nil {
+	if _, err := cbor.DecodeLedgerMap(
+		cborData,
+		(*tConwayTransactionBody)(b),
+	); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: decode tConwayTransactionBody: %w",
 			err,
@@ -834,35 +864,35 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 			err,
 		)
 	}
-	for idx := range tmp.TxOutputs {
-		if err := common.ValidateNativeScriptOutputConstructor(&tmp.TxOutputs[idx], 5); err != nil {
+	for idx := range b.TxOutputs {
+		if err := common.ValidateNativeScriptOutputConstructor(&b.TxOutputs[idx], 5); err != nil {
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
 	}
-	if tmp.TxCollateralReturn != nil {
-		if err := common.ValidateNativeScriptOutputConstructor(tmp.TxCollateralReturn, 5); err != nil {
+	if b.TxCollateralReturn != nil {
+		if err := common.ValidateNativeScriptOutputConstructor(b.TxCollateralReturn, 5); err != nil {
 			return fmt.Errorf("collateral return: %w", err)
 		}
 	}
-	if err := common.ValidateWithdrawalAddresses(tmp.TxWithdrawals); err != nil {
+	if err := common.ValidateWithdrawalAddresses(b.TxWithdrawals); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: common validate withdrawal addresses: %w",
 			err,
 		)
 	}
-	if err := validateConwayCertificateTypes(tmp.TxCertificates); err != nil {
+	if err := validateConwayCertificateTypes(b.TxCertificates); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: validate conway certificate types: %w",
 			err,
 		)
 	}
-	if err := common.ValidateCertificateSet(tmp.TxCertificates); err != nil {
+	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: common validate certificate set: %w",
 			err,
 		)
 	}
-	if err := common.ValidatePoolRegistrationOwners(tmp.TxCertificates); err != nil {
+	if err := common.ValidatePoolRegistrationOwners(b.TxCertificates); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: common validate pool registration owners: %w",
 			err,
@@ -870,72 +900,75 @@ func (b *ConwayTransactionBody) UnmarshalCBOR(cborData []byte) error {
 	}
 	// Reject duplicate members in every Conway set encoding, including
 	// untagged arrays.
-	if err := tmp.TxInputs.CheckForDuplicatesAlways(); err != nil {
-		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: check for duplicates always: %w", err)
+	if err := b.checkDuplicateSetMembers(); err != nil {
+		return fmt.Errorf("ConwayTransactionBody.UnmarshalCBOR: %w", err)
 	}
-	// Fixed-width input and signer values have injective CBOR encodings, so
-	// value equality gives the same duplicate verdict without re-encoding.
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxCollateral); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxCollateral members: %w",
-			err,
-		)
-	}
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxRequiredSigners); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxRequiredSigners members: %w",
-			err,
-		)
-	}
-	if err := cbor.CheckForDuplicateComparableSetMembers(&tmp.TxReferenceInputs); err != nil {
-		return fmt.Errorf(
-			"ConwayTransactionBody.UnmarshalCBOR: check duplicate TxReferenceInputs members: %w",
-			err,
-		)
-	}
-	if err := checkDuplicateProposalProcedures(tmp.TxProposalProcedures); err != nil {
+	if err := checkDuplicateProposalProcedures(b.TxProposalProcedures); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: check duplicate proposal procedures: %w",
 			err,
 		)
 	}
-	if err := checkMultiAssetEncoding(tmp.TxMint); err != nil {
+	if err := checkMultiAssetEncoding(b.TxMint); err != nil {
 		return fmt.Errorf(
 			"ConwayTransactionBody.UnmarshalCBOR: check multi asset encoding: %w",
 			err,
 		)
 	}
-	if err := tmp.TxMint.ValidateMintQuantities(); err != nil {
+	if err := b.TxMint.ValidateMintQuantities(); err != nil {
 		return fmt.Errorf("mint: %w", err)
 	}
-	for idx := range tmp.TxOutputs {
-		if err := checkMultiAssetEncoding(tmp.TxOutputs[idx].Assets()); err != nil {
+	for idx := range b.TxOutputs {
+		if err := checkMultiAssetEncoding(b.TxOutputs[idx].Assets()); err != nil {
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
 		// Conway is decoder version 9, where fromCborBothAddr switches from
 		// decodePtrLenient to decodePtr. The output type is Babbage's, which
 		// still has to normalize, so the stricter rule is applied here.
 		if err := common.CheckAddressPointerInRange(
-			tmp.TxOutputs[idx].OutputAddress,
+			b.TxOutputs[idx].OutputAddress,
+		); err != nil {
+			return fmt.Errorf("transaction output %d: %w", idx, err)
+		}
+		if err := checkConwayScriptRefLanguage(
+			b.TxOutputs[idx].TxOutScriptRef,
 		); err != nil {
 			return fmt.Errorf("transaction output %d: %w", idx, err)
 		}
 	}
-	if tmp.TxCollateralReturn != nil {
+	if b.TxCollateralReturn != nil {
 		if err := checkMultiAssetEncoding(
-			tmp.TxCollateralReturn.Assets(),
+			b.TxCollateralReturn.Assets(),
 		); err != nil {
 			return fmt.Errorf("collateral return: %w", err)
 		}
 		if err := common.CheckAddressPointerInRange(
-			tmp.TxCollateralReturn.OutputAddress,
+			b.TxCollateralReturn.OutputAddress,
+		); err != nil {
+			return fmt.Errorf("collateral return: %w", err)
+		}
+		if err := checkConwayScriptRefLanguage(
+			b.TxCollateralReturn.TxOutScriptRef,
 		); err != nil {
 			return fmt.Errorf("collateral return: %w", err)
 		}
 	}
-	*b = ConwayTransactionBody(tmp)
 	b.RecordTransactionBodyFieldPresence(fields)
 	b.SetCborReference(cborData)
+	return nil
+}
+
+// checkConwayScriptRefLanguage refuses a reference script in a language
+// the Conway era does not know. The shared script reference decoder accepts
+// Plutus V4 for every era, while Conway's languages end at Plutus V3.
+func checkConwayScriptRefLanguage(ref *common.ScriptRef) error {
+	if ref != nil && ref.Type > common.ScriptRefTypePlutusV3 {
+		return fmt.Errorf(
+			"%w: reference script language %d is not supported in Conway",
+			common.ErrDecodeNotAccepted,
+			ref.Type,
+		)
+	}
 	return nil
 }
 
@@ -1020,12 +1053,71 @@ func validateConwayTransactionBodyFields(
 	return nil
 }
 
+// checkDuplicateSetMembers rejects duplicate members in the input, collateral,
+// required-signer and reference-input sets. UnmarshalCBOR and MarshalCBOR both call it so the
+// encoder and decoder agree on which bodies are valid.
+func (b *ConwayTransactionBody) checkDuplicateSetMembers() error {
+	if err := b.TxInputs.CheckForDuplicatesAlways(); err != nil {
+		return fmt.Errorf("check for duplicates always: %w", err)
+	}
+	// Fixed-width input and signer values have injective CBOR encodings, so
+	// value equality gives the same duplicate verdict without re-encoding.
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxCollateral); err != nil {
+		return fmt.Errorf("check duplicate TxCollateral members: %w", err)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxRequiredSigners); err != nil {
+		return fmt.Errorf("check duplicate TxRequiredSigners members: %w", err)
+	}
+	if err := cbor.CheckForDuplicateComparableSetMembers(&b.TxReferenceInputs); err != nil {
+		return fmt.Errorf("check duplicate TxReferenceInputs members: %w", err)
+	}
+	return nil
+}
+
 func (b ConwayTransactionBody) MarshalCBOR() ([]byte, error) {
+	// Cached CBOR came from decoding, which already ran these checks, so it is
+	// returned as is.
 	if b.Cbor() != nil {
 		return b.Cbor(), nil
 	}
-	encoded, err := common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	if err := common.ValidateWithdrawalAddresses(b.TxWithdrawals); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate withdrawal addresses: %w",
+			err,
+		)
+	}
+	if err := common.ValidateCertificateSet(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate certificate set: %w",
+			err,
+		)
+	}
+	if err := common.ValidatePoolRegistrationOwners(b.TxCertificates); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: common validate pool registration owners: %w",
+			err,
+		)
+	}
+	if err := b.checkDuplicateSetMembers(); err != nil {
+		return nil, fmt.Errorf("ConwayTransactionBody.MarshalCBOR: %w", err)
+	}
+	if err := checkDuplicateProposalProcedures(b.TxProposalProcedures); err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: check duplicate proposal procedures: %w",
+			err,
+		)
+	}
+	type tConwayTransactionBody ConwayTransactionBody
+	encoded, err := cbor.Encode((*tConwayTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ConwayTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	encoded, err = common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -1262,6 +1354,15 @@ func (b *ConwayTransactionBody) Donation() *big.Int {
 	return new(big.Int).SetUint64(b.TxDonation)
 }
 
+func (b *ConwayTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *ConwayTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
 }
@@ -1287,6 +1388,9 @@ func (t *ConwayTransaction) UnmarshalCBOR(cborData []byte) error {
 			"ConwayTransaction.UnmarshalCBOR: transactionwire decode alonzo family envelope: %w",
 			err,
 		)
+	}
+	if err := cbortags.Check(conwayTagRuleTransaction, cborData); err != nil {
+		return fmt.Errorf("ConwayTransaction.UnmarshalCBOR: %w", err)
 	}
 
 	// Decode body
@@ -1569,6 +1673,19 @@ func (t ConwayTransaction) Cbor() []byte {
 	return cborData
 }
 
+func (t ConwayTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	tx, err := common.TransactionToUtxorpcV1Alpha(t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Conway transaction: %w", err)
+	}
+	return tx, nil
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t ConwayTransaction) Utxorpc() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(t)
 	if err != nil {
@@ -1624,6 +1741,9 @@ func NewConwayBlockHeaderFromCbor(data []byte) (*ConwayBlockHeader, error) {
 func NewConwayTransactionBodyFromCbor(
 	data []byte,
 ) (*ConwayTransactionBody, error) {
+	if err := rejectLeadingTag(data); err != nil {
+		return nil, fmt.Errorf("decode Conway transaction body error: %w", err)
+	}
 	var conwayTx ConwayTransactionBody
 	if _, err := cbor.DecodeExact(data, &conwayTx); err != nil {
 		return nil, fmt.Errorf("decode Conway transaction body error: %w", err)
@@ -1632,6 +1752,9 @@ func NewConwayTransactionBodyFromCbor(
 }
 
 func NewConwayTransactionFromCbor(data []byte) (*ConwayTransaction, error) {
+	if err := rejectLeadingTag(data); err != nil {
+		return nil, fmt.Errorf("decode Conway transaction error: %w", err)
+	}
 	var conwayTx ConwayTransaction
 	if _, err := cbor.DecodeExact(data, &conwayTx); err != nil {
 		return nil, fmt.Errorf("decode Conway transaction error: %w", err)

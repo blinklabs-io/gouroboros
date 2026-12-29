@@ -1437,7 +1437,7 @@ func UtxoValidatePoolCertificates(
 	// reference rule only adds the pool to psRetiring and leaves it in
 	// psStakePools until POOLREAP runs at the epoch boundary.
 	inTxPoolRegs := make(map[common.PoolKeyHash]bool)
-	poolState := newPoolCertificateState(ls)
+	poolState := newPoolCertificateState(ls, slot)
 
 	for _, cert := range certs {
 		switch c := cert.(type) {
@@ -1480,14 +1480,19 @@ func UtxoValidatePoolCertificates(
 // registrations for existing pools replace their deferred parameters.
 type poolCertificateState struct {
 	base      common.LedgerState
+	slot      uint64
 	current   map[common.PoolKeyHash]*common.PoolRegistrationCertificate
 	future    map[common.PoolKeyHash]*common.PoolRegistrationCertificate
 	vrfOwners map[common.VrfKeyHash]common.PoolKeyHash
 }
 
-func newPoolCertificateState(ls common.LedgerState) *poolCertificateState {
+func newPoolCertificateState(
+	ls common.LedgerState,
+	slot uint64,
+) *poolCertificateState {
 	return &poolCertificateState{
 		base: ls,
+		slot: slot,
 		current: make(
 			map[common.PoolKeyHash]*common.PoolRegistrationCertificate,
 		),
@@ -1505,7 +1510,17 @@ func (s *poolCertificateState) currentRegistration(
 		return current, nil
 	}
 	current, _, err := s.base.PoolCurrentState(pool)
-	return current, err
+	if err != nil || current == nil {
+		return nil, err
+	}
+	// A provider may still report the last registration of a pool that
+	// POOLREAP has removed. Such a pool is not in psStakePools, so its next
+	// registration is a new one rather than a parameter update.
+	registered, err := common.PoolRegistered(s.base, s.slot, pool)
+	if err != nil || !registered {
+		return nil, err
+	}
+	return current, nil
 }
 
 func (s *poolCertificateState) applyRegistration(

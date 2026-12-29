@@ -57,7 +57,7 @@ func TestConwayProposalProcedureToPlutusData(t *testing.T) {
 		PPGovAction:     ConwayGovAction{Action: action},
 	}
 
-	pd := pp.ToPlutusData()
+	pd := mustToPlutusData(t, pp)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(0), constr.Tag)

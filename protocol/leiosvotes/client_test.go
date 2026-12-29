@@ -106,7 +106,7 @@ func isTimeout(err error) bool {
 }
 
 func TestNewClient(t *testing.T) {
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		nil,
 	)
@@ -118,7 +118,7 @@ func TestNewClient(t *testing.T) {
 
 func TestNewClientPropagatesConnectionDoneChan(t *testing.T) {
 	done := make(chan any)
-	client := NewClient(protocol.ProtocolOptions{
+	client := mustNewClient(protocol.ProtocolOptions{
 		ConnectionId:       testConnectionId(),
 		ConnectionDoneChan: done,
 	}, nil)
@@ -132,7 +132,7 @@ func TestNewClientPropagatesConnectionDoneChan(t *testing.T) {
 
 func TestVoteLoopStartupContainsCallbackPanic(t *testing.T) {
 	errorChan := make(chan error, 1)
-	client := NewClient(protocol.ProtocolOptions{
+	client := mustNewClient(protocol.ProtocolOptions{
 		ConnectionId: testConnectionId(),
 		ErrorChan:    errorChan,
 	}, &Config{
@@ -155,7 +155,7 @@ func TestVoteLoopStartupContainsCallbackPanic(t *testing.T) {
 
 func TestNewClientNormalizesZeroValueConfig(t *testing.T) {
 	cfg := Config{}
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
@@ -167,13 +167,13 @@ func TestNewClientNormalizesZeroValueConfig(t *testing.T) {
 }
 
 func TestNewClientWithConfig(t *testing.T) {
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithTimeout(10*time.Second),
 		WithRequestNextCount(25),
 		WithPipelineLimit(2),
 	)
 
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
@@ -186,10 +186,10 @@ func TestNewClientWithConfig(t *testing.T) {
 
 func TestVoteCallbackPanicFailsProtocol(t *testing.T) {
 	errorChan := make(chan error, 1)
-	cfg := NewConfig(WithVoteFunc(func(CallbackContext, Vote) error {
+	cfg := mustNewConfig(WithVoteFunc(func(CallbackContext, Vote) error {
 		panic("injected vote callback panic")
 	}))
-	client := NewClient(protocol.ProtocolOptions{
+	client := mustNewClient(protocol.ProtocolOptions{
 		ConnectionId: testConnectionId(),
 		ErrorChan:    errorChan,
 	}, &cfg)
@@ -222,7 +222,7 @@ func TestVoteCallbackPanicFailsProtocol(t *testing.T) {
 }
 
 func TestClientMessageHandler(t *testing.T) {
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		nil,
 	)
@@ -244,7 +244,7 @@ func TestClientMessageHandler(t *testing.T) {
 }
 
 func TestClientMessageHandlerUnexpectedType(t *testing.T) {
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		nil,
 	)
@@ -260,7 +260,7 @@ func TestStopReturnsOriginalErrorOnRepeatedCalls(t *testing.T) {
 	defer connA.Close()
 	defer connB.Close()
 
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{
 			ConnectionId: testConnectionId(),
 			Muxer:        muxer.New(connA),
@@ -285,7 +285,7 @@ func TestStopDuringSyncDoesNotRefillAfterDone(t *testing.T) {
 
 	stopErr := make(chan error, 1)
 	var client *Client
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRequestNextCount(1),
 		WithVoteFunc(func(ctx CallbackContext, vote Vote) error {
@@ -293,7 +293,7 @@ func TestStopDuringSyncDoesNotRefillAfterDone(t *testing.T) {
 			return nil
 		}),
 	)
-	client = NewClient(
+	client = mustNewClient(
 		protocol.ProtocolOptions{
 			ConnectionId: testConnectionId(),
 			Muxer:        m,
@@ -349,7 +349,7 @@ func TestStopDuringSyncDoesNotRefillAfterDone(t *testing.T) {
 }
 
 func TestRequestNextRejectsWhileSyncRunning(t *testing.T) {
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		nil,
 	)
@@ -415,7 +415,7 @@ func TestStateTransitionRejectsInvalidCount(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	cfg := NewConfig()
+	cfg := mustNewConfig()
 	assert.Equal(t, DefaultTimeout, cfg.Timeout)
 	assert.Equal(t, DefaultPipelineLimit, cfg.PipelineLimit)
 	assert.Equal(t, DefaultRequestNextCount, cfg.RequestNextCount)
@@ -424,7 +424,7 @@ func TestConfig(t *testing.T) {
 
 	requestNextCalled := false
 	voteCalled := false
-	cfg = NewConfig(
+	cfg = mustNewConfig(
 		WithRequestNextFunc(
 			func(ctx CallbackContext, count uint64) ([]Vote, error) {
 				requestNextCalled = true

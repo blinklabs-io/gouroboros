@@ -222,6 +222,8 @@ func (c *CertificateWrapper) MarshalCBOR() ([]byte, error) {
 type Certificate interface {
 	isCertificate()
 	Cbor() []byte
+	// Utxorpc is the legacy conversion, an alias for UtxorpcV1Alpha. Use
+	// CertificateUtxorpcV1Alpha for the explicit v1alpha conversion.
 	Utxorpc() (*utxorpc.Certificate, error)
 	Type() uint
 }
@@ -343,7 +345,7 @@ func (d *Drep) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (d *Drep) Utxorpc() (*utxorpc.DRep, error) {
+func (d *Drep) UtxorpcV1Alpha() (*utxorpc.DRep, error) {
 	switch d.Type {
 	case DrepTypeAddrKeyHash:
 		return &utxorpc.DRep{
@@ -364,6 +366,13 @@ func (d *Drep) Utxorpc() (*utxorpc.DRep, error) {
 	default:
 		return nil, fmt.Errorf("unknown DRep type: %d", d.Type)
 	}
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (d *Drep) Utxorpc() (*utxorpc.DRep, error) {
+	return d.UtxorpcV1Alpha()
 }
 
 func (d *Drep) ToPlutusData() data.PlutusData {
@@ -451,8 +460,8 @@ func (c *StakeRegistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (c StakeRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeCred, err := c.StakeCredential.Utxorpc()
+func (c StakeRegistrationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeRegistrationCertificate.Utxorpc: stake credential: %w",
@@ -464,6 +473,13 @@ func (c StakeRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			StakeRegistration: stakeCred,
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeRegistrationCertificate) Type() uint {
@@ -502,8 +518,8 @@ func (c *StakeDeregistrationCertificate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (c StakeDeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeDeReg, err := c.StakeCredential.Utxorpc()
+func (c StakeDeregistrationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeDeReg, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeDeregistrationCertificate.Utxorpc: stake credential: %w",
@@ -517,6 +533,13 @@ func (c StakeDeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 			},
 		},
 		nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeDeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeDeregistrationCertificate) Type() uint {
@@ -559,8 +582,8 @@ func (c *StakeDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (c StakeDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeCred, err := c.StakeCredential.Utxorpc()
+func (c StakeDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeDelegationCertificate.Utxorpc: stake credential: %w",
@@ -576,6 +599,13 @@ func (c StakeDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 		nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeDelegationCertificate) Type() uint {
@@ -883,7 +913,7 @@ func (p PoolMetadata) MarshalJSON() ([]byte, error) {
 	})
 }
 
-func (p *PoolMetadata) Utxorpc() (*utxorpc.PoolMetadata, error) {
+func (p *PoolMetadata) UtxorpcV1Alpha() (*utxorpc.PoolMetadata, error) {
 	if p == nil {
 		return nil, nil
 	}
@@ -898,6 +928,13 @@ func (p *PoolMetadata) Utxorpc() (*utxorpc.PoolMetadata, error) {
 			Hash: p.Hash[:],
 		},
 		nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (p *PoolMetadata) Utxorpc() (*utxorpc.PoolMetadata, error) {
+	return p.UtxorpcV1Alpha()
 }
 
 const (
@@ -1316,10 +1353,10 @@ func (p PoolRelay) MarshalCBOR() ([]byte, error) {
 	}
 }
 
-// Utxorpc converts the relay to its UTxO RPC form. Each field comes only from
+// UtxorpcV1Alpha converts the relay to its UTxO RPC form. Each field comes only from
 // the relay types that carry it: UnmarshalCBOR leaves the fields of another
 // relay type in place when a PoolRelay is decoded into more than once.
-func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
+func (p PoolRelay) UtxorpcV1Alpha() (*utxorpc.Relay, error) {
 	ret := &utxorpc.Relay{}
 	switch p.Type {
 	case PoolRelayTypeSingleHostAddress, PoolRelayTypeSingleHostName:
@@ -1348,6 +1385,13 @@ func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
 		ret.IpV6 = []byte(PoolRelayIpv6WireOrder(normalized))
 	}
 	return ret, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (p PoolRelay) Utxorpc() (*utxorpc.Relay, error) {
+	return p.UtxorpcV1Alpha()
 }
 
 type PoolRegistrationCertificate struct {
@@ -2264,7 +2308,7 @@ func (c *PoolRegistrationCertificate) rewardAccountBytes() ([]byte, error) {
 	return ret, nil
 }
 
-func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c *PoolRegistrationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	if err := ValidatePoolMargin(c.Margin); err != nil {
 		return nil, fmt.Errorf("invalid pool registration margin: %w", err)
 	}
@@ -2288,7 +2332,7 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 	tmpRelays := make([]*utxorpc.Relay, len(c.Relays))
 	for i, relay := range c.Relays {
-		relayUtxo, err := relay.Utxorpc()
+		relayUtxo, err := relay.UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert relay %d: %w", i, err)
 		}
@@ -2296,7 +2340,7 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 	}
 
 	// Handle pool metadata with error checking
-	poolMetadata, err := c.PoolMetadata.Utxorpc()
+	poolMetadata, err := c.PoolMetadata.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert pool metadata: %w", err)
 	}
@@ -2315,6 +2359,13 @@ func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c *PoolRegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func poolMarginUtxorpc(margin GenesisRat) (*utxorpc.RationalNumber, error) {
@@ -2368,7 +2419,7 @@ func (c *PoolRetirementCertificate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (c PoolRetirementCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c PoolRetirementCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_PoolRetirement{
 			PoolRetirement: &utxorpc.PoolRetirementCert{
@@ -2377,6 +2428,13 @@ func (c PoolRetirementCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c PoolRetirementCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c PoolRetirementCertificate) Type() uint {
@@ -2417,7 +2475,7 @@ func (c *GenesisKeyDelegationCertificate) UnmarshalCBOR(cborData []byte) error {
 	return nil
 }
 
-func (c GenesisKeyDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c GenesisKeyDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	return &utxorpc.Certificate{
 		Certificate: &utxorpc.Certificate_GenesisKeyDelegation{
 			GenesisKeyDelegation: &utxorpc.GenesisKeyDelegationCert{
@@ -2427,6 +2485,13 @@ func (c GenesisKeyDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error)
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c GenesisKeyDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c GenesisKeyDelegationCertificate) Type() uint {
@@ -2637,7 +2702,7 @@ func (c *MoveInstantaneousRewardsCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c MoveInstantaneousRewardsCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	from, err := mirSourceToUtxorpc(c.Reward.Source)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -2647,7 +2712,7 @@ func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, er
 	}
 	tmpMirTargets := []*utxorpc.MirTarget{}
 	for stakeCred, deltaCoin := range c.Reward.Rewards {
-		stakeCr, err := stakeCred.Utxorpc()
+		stakeCr, err := stakeCred.UtxorpcV1Alpha()
 		if err != nil {
 			return nil, fmt.Errorf(
 				"MoveInstantaneousRewardsCertificate.Utxorpc: stake credential: %w",
@@ -2677,6 +2742,13 @@ func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, er
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c MoveInstantaneousRewardsCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c MoveInstantaneousRewardsCertificate) Type() uint {
@@ -2739,8 +2811,8 @@ func (c *RegistrationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c RegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeCred, err := c.StakeCredential.Utxorpc()
+func (c RegistrationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"RegistrationCertificate.Utxorpc: stake credential: %w",
@@ -2755,6 +2827,13 @@ func (c RegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c RegistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c RegistrationCertificate) Type() uint {
@@ -2801,8 +2880,8 @@ func (c *DeregistrationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c DeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeCred, err := c.StakeCredential.Utxorpc()
+func (c DeregistrationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"DeregistrationCertificate.Utxorpc: stake credential: %w",
@@ -2817,6 +2896,13 @@ func (c DeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c DeregistrationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c DeregistrationCertificate) Type() uint {
@@ -2863,12 +2949,12 @@ func (c *VoteDelegationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c VoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	drep, err := c.Drep.Utxorpc()
+func (c VoteDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	drep, err := c.Drep.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert DRep: %w", err)
 	}
-	stakeCred, err := c.StakeCredential.Utxorpc()
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"VoteDelegationCertificate.Utxorpc: stake credential: %w",
@@ -2883,6 +2969,13 @@ func (c VoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c VoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c VoteDelegationCertificate) Type() uint {
@@ -2925,13 +3018,13 @@ func (c *StakeVoteDelegationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c StakeVoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c StakeVoteDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	// Handle DRep conversion with error checking
-	drepProto, err := c.Drep.Utxorpc()
+	drepProto, err := c.Drep.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert DRep: %w", err)
 	}
-	stakeCred, err := c.StakeCredential.Utxorpc()
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeVoteDelegationCertificate.Utxorpc: stake credential: %w",
@@ -2947,6 +3040,13 @@ func (c StakeVoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeVoteDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeVoteDelegationCertificate) Type() uint {
@@ -2989,8 +3089,8 @@ func (c *StakeRegistrationDelegationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c StakeRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	stakeCred, err := c.StakeCredential.Utxorpc()
+func (c StakeRegistrationDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
@@ -3006,6 +3106,13 @@ func (c StakeRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate,
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeRegistrationDelegationCertificate) Type() uint {
@@ -3053,13 +3160,13 @@ func (c *VoteRegistrationDelegationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c VoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c VoteRegistrationDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	// Handle DRep conversion with error checking
-	drep, err := c.Drep.Utxorpc()
+	drep, err := c.Drep.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert DRep: %w", err)
 	}
-	stakeCred, err := c.StakeCredential.Utxorpc()
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"VoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
@@ -3075,6 +3182,13 @@ func (c VoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, 
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c VoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c VoteRegistrationDelegationCertificate) Type() uint {
@@ -3123,14 +3237,14 @@ func (c *StakeVoteRegistrationDelegationCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c StakeVoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c StakeVoteRegistrationDelegationCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	// Handle DRep conversion with error checking
-	drepProto, err := c.Drep.Utxorpc()
+	drepProto, err := c.Drep.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert DRep: %w", err)
 	}
 
-	stakeCred, err := c.StakeCredential.Utxorpc()
+	stakeCred, err := c.StakeCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"StakeVoteRegistrationDelegationCertificate.Utxorpc: stake credential: %w",
@@ -3147,6 +3261,13 @@ func (c StakeVoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certific
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c StakeVoteRegistrationDelegationCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c StakeVoteRegistrationDelegationCertificate) Type() uint {
@@ -3193,15 +3314,15 @@ func (c *AuthCommitteeHotCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c AuthCommitteeHotCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	coldCred, err := c.ColdCredential.Utxorpc()
+func (c AuthCommitteeHotCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	coldCred, err := c.ColdCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"AuthCommitteeHotCertificate.Utxorpc: cold credential: %w",
 			err,
 		)
 	}
-	hotCred, err := c.HotCredential.Utxorpc()
+	hotCred, err := c.HotCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"AuthCommitteeHotCertificate.Utxorpc: hot credential: %w",
@@ -3216,6 +3337,13 @@ func (c AuthCommitteeHotCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c AuthCommitteeHotCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c AuthCommitteeHotCertificate) Type() uint {
@@ -3257,7 +3385,7 @@ func (c *ResignCommitteeColdCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c ResignCommitteeColdCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	var anchor *utxorpc.Anchor
 	if c.Anchor != nil {
 		anchor = &utxorpc.Anchor{
@@ -3265,7 +3393,7 @@ func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 			ContentHash: c.Anchor.DataHash[:],
 		}
 	}
-	coldCred, err := c.ColdCredential.Utxorpc()
+	coldCred, err := c.ColdCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"ResignCommitteeColdCertificate.Utxorpc: cold credential: %w",
@@ -3280,6 +3408,13 @@ func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) 
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c ResignCommitteeColdCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c ResignCommitteeColdCertificate) Type() uint {
@@ -3322,7 +3457,7 @@ func (c *RegistrationDrepCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c RegistrationDrepCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	// Handle anchor data if present
 	var anchor *utxorpc.Anchor
 	if c.Anchor != nil {
@@ -3331,7 +3466,7 @@ func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			ContentHash: c.Anchor.DataHash[:],
 		}
 	}
-	drepCred, err := c.DrepCredential.Utxorpc()
+	drepCred, err := c.DrepCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"RegistrationDrepCertificate.Utxorpc: drep credential: %w",
@@ -3347,6 +3482,13 @@ func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c RegistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c RegistrationDrepCertificate) Type() uint {
@@ -3418,8 +3560,8 @@ func (c *DeregistrationDrepCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c DeregistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
-	drepCred, err := c.DrepCredential.Utxorpc()
+func (c DeregistrationDrepCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
+	drepCred, err := c.DrepCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"DeregistrationDrepCertificate.Utxorpc: drep credential: %w",
@@ -3434,6 +3576,13 @@ func (c DeregistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c DeregistrationDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c DeregistrationDrepCertificate) Type() uint {
@@ -3503,7 +3652,7 @@ func (c *UpdateDrepCertificate) UnmarshalCBOR(
 	return nil
 }
 
-func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+func (c UpdateDrepCertificate) UtxorpcV1Alpha() (*utxorpc.Certificate, error) {
 	var anchor *utxorpc.Anchor
 	if c.Anchor != nil {
 		anchor = &utxorpc.Anchor{
@@ -3511,7 +3660,7 @@ func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			ContentHash: c.Anchor.DataHash[:],
 		}
 	}
-	drepCred, err := c.DrepCredential.Utxorpc()
+	drepCred, err := c.DrepCredential.UtxorpcV1Alpha()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"UpdateDrepCertificate.Utxorpc: drep credential: %w",
@@ -3526,6 +3675,13 @@ func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
 			},
 		},
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (c UpdateDrepCertificate) Utxorpc() (*utxorpc.Certificate, error) {
+	return c.UtxorpcV1Alpha()
 }
 
 func (c UpdateDrepCertificate) Type() uint {

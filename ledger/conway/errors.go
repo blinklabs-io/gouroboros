@@ -579,6 +579,24 @@ func (e UnelectedCommitteeVoterError) Error() string {
 	)
 }
 
+// MempoolFailureUnelectedCommitteeVoterError is the mempool-time rejection of
+// a vote by a committee hot credential that no enacted committee member
+// authorizes (Conway MEMPOOL rule, below protocol version 11). The reference
+// node reports it as ConwayMempoolFailure, LEDGER failure tag 7, carrying a
+// text reason; it is distinct from the GOV failure
+// UnelectedCommitteeVoterError.
+type MempoolFailureUnelectedCommitteeVoterError struct {
+	Voter common.Voter
+}
+
+func (e MempoolFailureUnelectedCommitteeVoterError) Error() string {
+	return fmt.Sprintf(
+		"mempool failure: committee voter is not elected: type=%d hash=%x",
+		e.Voter.Type,
+		e.Voter.Hash[:8],
+	)
+}
+
 func (e CCVotingRestrictionError) Error() string {
 	return fmt.Sprintf(
 		"constitutional committee voting restriction: voter %x on action %x#%d - %s",

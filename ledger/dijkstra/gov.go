@@ -19,10 +19,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"reflect"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/ledger/conway"
 	"github.com/blinklabs-io/plutigo/data"
 	utxorpc "github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano"
 )
@@ -37,7 +37,7 @@ type DijkstraProposalProcedure struct {
 }
 
 func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraProposalProcedure.UnmarshalCBOR: definite length form: %w",
@@ -72,11 +72,23 @@ func (p *DijkstraProposalProcedure) UnmarshalCBOR(wireCbor []byte) error {
 	return nil
 }
 
-func (p DijkstraProposalProcedure) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the proposal to PlutusData. It returns an error if its
+// governance action cannot be converted.
+func (p DijkstraProposalProcedure) ToPlutusData() (data.PlutusData, error) {
+	govAction, err := p.PPGovAction.ToPlutusData()
+	if err != nil {
+		return nil, err
+	}
+	return p.plutusData(govAction), nil
+}
+
+func (p DijkstraProposalProcedure) plutusData(
+	govAction data.PlutusData,
+) data.PlutusData {
 	return data.NewConstr(0,
 		data.NewInteger(new(big.Int).SetUint64(p.PPDeposit)),
 		p.PPRewardAccount.ToPlutusData(),
-		p.PPGovAction.ToPlutusData(),
+		govAction,
 	)
 }
 
@@ -102,21 +114,46 @@ type DijkstraGovAction struct {
 }
 
 // isNilGovAction reports whether action is nil, including an interface that
-// contains a typed-nil pointer.
+// holds a nil pointer. A type not listed here is recognized as a nil pointer
+// only if it implements IsNilGovAction, which must accept a nil receiver. A
+// method promoted through an embedded pointer does not: calling it on a nil
+// outer pointer panics.
 func isNilGovAction(action common.GovAction) bool {
 	if action == nil {
 		return true
 	}
-	rv := reflect.ValueOf(action)
-	return rv.Kind() == reflect.Pointer && rv.IsNil()
+	switch a := action.(type) {
+	case *common.HardForkInitiationGovAction:
+		return a == nil
+	case *common.TreasuryWithdrawalGovAction:
+		return a == nil
+	case *common.NoConfidenceGovAction:
+		return a == nil
+	case *common.UpdateCommitteeGovAction:
+		return a == nil
+	case *common.NewConstitutionGovAction:
+		return a == nil
+	case *common.InfoGovAction:
+		return a == nil
+	case *DijkstraParameterChangeGovAction:
+		return a == nil
+	case *conway.ConwayParameterChangeGovAction:
+		return a == nil
+	case interface{ IsNilGovAction() bool }:
+		return a.IsNilGovAction()
+	default:
+		return false
+	}
 }
 
-func (g DijkstraGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if the
+// underlying action cannot be converted.
+func (g DijkstraGovAction) ToPlutusData() (data.PlutusData, error) {
 	return g.Action.ToPlutusData()
 }
 
 func (g *DijkstraGovAction) UnmarshalCBOR(wireCbor []byte) error {
-	cborData, err := definiteLengthForm(wireCbor)
+	cborData, err := wireDefiniteForm(wireCbor)
 	if err != nil {
 		return fmt.Errorf(
 			"DijkstraGovAction.UnmarshalCBOR: definite length form: %w",
@@ -211,6 +248,13 @@ type DijkstraParameterChangeGovAction struct {
 
 var _ common.ParameterChangeGovAction = (*DijkstraParameterChangeGovAction)(nil)
 
+// IsNilGovAction reports whether a is a nil pointer. It lets rules from earlier
+// eras, which cannot name this type, recognize one held in a
+// common.GovAction.
+func (a *DijkstraParameterChangeGovAction) IsNilGovAction() bool {
+	return a == nil
+}
+
 func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 	wireCbor []byte,
 ) error {
@@ -267,7 +311,22 @@ func (a *DijkstraParameterChangeGovAction) UnmarshalCBOR(
 	return nil
 }
 
-func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
+// ToPlutusData converts the action to PlutusData. It returns an error if its
+// parameter update cannot be converted.
+func (a *DijkstraParameterChangeGovAction) ToPlutusData() (
+	data.PlutusData,
+	error,
+) {
+	paramUpdate, err := a.ParamUpdate.ToPlutusData()
+	if err != nil {
+		return nil, err
+	}
+	return a.plutusData(paramUpdate), nil
+}
+
+func (a *DijkstraParameterChangeGovAction) plutusData(
+	paramUpdate data.PlutusData,
+) data.PlutusData {
 	actionId := data.NewConstr(1)
 	if a.ActionId != nil {
 		actionId = data.NewConstr(0, a.ActionId.ToPlutusData())
@@ -281,7 +340,7 @@ func (a *DijkstraParameterChangeGovAction) ToPlutusData() data.PlutusData {
 	}
 	return data.NewConstr(0,
 		actionId,
-		a.ParamUpdate.ToPlutusData(),
+		paramUpdate,
 		policyHash,
 	)
 }
@@ -307,7 +366,7 @@ func (a *DijkstraParameterChangeGovAction) ProtocolParamUpdateUtxorpc() (*utxorp
 	if a == nil {
 		return nil, nil
 	}
-	return a.ParamUpdate.conwayUpdate().Utxorpc()
+	return a.ParamUpdate.conwayUpdate().UtxorpcV1Alpha()
 }
 
 // SecurityGroupFields returns the security-group parameters changed by this

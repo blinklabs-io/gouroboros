@@ -136,10 +136,16 @@ not retracted: `Reintersect` and `StopAfterDrain` wait for each of them, and no
 new request is sent until they are answered. Byron deliveries are not measured
 and keep the full window.
 
+`ReintersectContext` is `Reintersect` bounded by a context. When the context
+ends it returns the context's error without starting a new sync, and the
+previous sync may already be stopped. A `FindIntersect` already sent is still
+answered, and the client admits no other operation until then.
+
 ## Configuration Options
 
 ```go
-chainsync.NewConfig(
+// NewConfig returns an error if an option value is out of range
+cfg, err := chainsync.NewConfig(
     chainsync.WithRollBackwardFunc(rollBackwardCallback),
     chainsync.WithRollForwardFunc(rollForwardCallback),
     chainsync.WithRollForwardRawFunc(rollForwardRawCallback),

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
@@ -58,6 +59,8 @@ type Client struct {
 //     does not describe that request is rejected instead of delivered. The
 //     state machine only checks the response's message type.
 type requestSlot struct {
+	// mu guards every field below except beforeDrainWait, which tests set
+	// before the slot is in use. It is not held while waiting on drainedCh.
 	mu           sync.Mutex
 	request      protocol.Message
 	rangeSeen    map[lcommon.Blake2b256]struct{}
@@ -83,6 +86,8 @@ type requestSlot struct {
 }
 
 type requestDelivery struct {
+	// mu guards queue, and orders enqueue's check of stopped against stop
+	// discarding the queue.
 	mu      sync.Mutex
 	queue   []queuedResponse
 	signal  chan struct{}
@@ -278,6 +283,7 @@ func (s *requestSlot) deliverRange(
 // stopFinishedRangeLocked stops the delivery of w's range if its last reply
 // has arrived. The caller must hold s.mu.
 func (s *requestSlot) stopFinishedRangeLocked(w chan protocol.Message) {
+	lockcheck.Held(&s.mu)
 	if d, ok := s.finishedRanges[w]; ok {
 		d.stop()
 		delete(s.finishedRanges, w)
@@ -469,6 +475,7 @@ func (s *requestSlot) deliver(
 // freeLocked marks the slot as no longer busy and wakes any goroutine waiting
 // in acquire. The caller must hold s.mu.
 func (s *requestSlot) freeLocked() {
+	lockcheck.Held(&s.mu)
 	if !s.busy {
 		return
 	}

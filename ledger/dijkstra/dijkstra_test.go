@@ -472,39 +472,81 @@ func TestDijkstraTransactionBodiesRejectNegativeCurrentTreasuryValue(
 }
 
 func TestDijkstraTransactionBodiesRejectDuplicatePoolOwners(t *testing.T) {
-	var owner common.AddrKeyHash
-	owner[0] = 1
-	certificate := &common.PoolRegistrationCertificate{
-		CertType:   uint(common.CertificateTypePoolRegistration),
-		Margin:     cbor.Rat{Rat: big.NewRat(0, 1)},
-		PoolOwners: []common.AddrKeyHash{owner, owner},
+	t.Parallel()
+	var first, second common.AddrKeyHash
+	first[0] = 1
+	second[0] = 2
+	certificates := func(owners ...common.AddrKeyHash) []common.CertificateWrapper {
+		certificate := &common.PoolRegistrationCertificate{
+			CertType:   uint(common.CertificateTypePoolRegistration),
+			Margin:     cbor.Rat{Rat: big.NewRat(0, 1)},
+			PoolOwners: owners,
+		}
+		require.NoError(t, certificate.SetRewardAccountCredential(
+			common.Credential{CredType: common.CredentialTypeAddrKeyHash},
+			common.AddressNetworkTestnet,
+		))
+		return []common.CertificateWrapper{{
+			Type:        uint(common.CertificateTypePoolRegistration),
+			Certificate: certificate,
+		}}
 	}
-	require.NoError(t, certificate.SetRewardAccountCredential(
-		common.Credential{CredType: common.CredentialTypeAddrKeyHash},
-		common.AddressNetworkTestnet,
-	))
-	certificates := []common.CertificateWrapper{{
-		Type:        uint(common.CertificateTypePoolRegistration),
-		Certificate: certificate,
-	}}
-	topLevel, err := cbor.Encode(DijkstraTransactionBody{
-		TxCertificates: certificates,
-	})
-	require.NoError(t, err)
-	subTransaction, err := cbor.Encode(DijkstraSubTransactionBody{
-		TxCertificates: certificates,
-	})
-	require.NoError(t, err)
+	wantErr := "pool registration certificate 0 contains duplicate owner " +
+		first.String()
+	// The encoder refuses a repeated owner, so build the wire bytes from a
+	// body with distinct owners and overwrite the second owner.
+	overwriteSecond := func(encoded []byte) []byte {
+		require.Equal(t, 1, bytes.Count(encoded, second[:]))
+		return bytes.Replace(encoded, second[:], first[:], 1)
+	}
 
 	t.Run("top-level", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := cbor.Encode(DijkstraTransactionBody{
+			TxCertificates: certificates(first, second),
+		})
+		require.NoError(t, err)
 		var decoded DijkstraTransactionBody
-		err := decoded.UnmarshalCBOR(topLevel)
-		require.ErrorContains(t, err, "duplicate owner")
+		decodeErr := decoded.UnmarshalCBOR(overwriteSecond(encoded))
+		require.ErrorContains(t, decodeErr, wantErr)
+
+		dup := DijkstraTransactionBody{
+			TxCertificates: certificates(first, first),
+		}
+		_, encodeErr := dup.MarshalCBOR()
+		require.ErrorContains(t, encodeErr, wantErr)
+
+		valid := DijkstraTransactionBody{
+			TxCertificates: certificates(first, second),
+		}
+		validCbor, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var roundTrip DijkstraTransactionBody
+		require.NoError(t, roundTrip.UnmarshalCBOR(validCbor))
 	})
 	t.Run("subtransaction", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := cbor.Encode(DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, second),
+		})
+		require.NoError(t, err)
 		var decoded DijkstraSubTransactionBody
-		err := decoded.UnmarshalCBOR(subTransaction)
-		require.ErrorContains(t, err, "duplicate owner")
+		decodeErr := decoded.UnmarshalCBOR(overwriteSecond(encoded))
+		require.ErrorContains(t, decodeErr, wantErr)
+
+		dup := DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, first),
+		}
+		_, encodeErr := dup.MarshalCBOR()
+		require.ErrorContains(t, encodeErr, wantErr)
+
+		valid := DijkstraSubTransactionBody{
+			TxCertificates: certificates(first, second),
+		}
+		validCbor, err := valid.MarshalCBOR()
+		require.NoError(t, err)
+		var roundTrip DijkstraSubTransactionBody
+		require.NoError(t, roundTrip.UnmarshalCBOR(validCbor))
 	})
 }
 
@@ -1791,17 +1833,21 @@ func TestDijkstraTransactionBodyRejectsDuplicateSubTransactionReferenceInputs(
 	t *testing.T,
 ) {
 	refInput := testShelleyInput()
-	subTx := DijkstraSubTransaction{
-		Body: DijkstraSubTransactionBody{
-			TxReferenceInputs: cbor.NewSetType(
+	subTx := []any{
+		map[uint]any{
+			0: []any{},
+			1: []any{},
+			18: cbor.NewSetType(
 				[]shelley.ShelleyTransactionInput{refInput, refInput},
 				true,
 			),
 		},
+		map[uint]any{},
+		nil,
 	}
 	bodyCbor, err := cbor.Encode(map[uint]any{
 		0: []any{}, 1: []any{}, 2: uint64(0),
-		23: cbor.NewSetType([]DijkstraSubTransaction{subTx}, true),
+		23: cbor.NewSetType([]any{subTx}, true),
 	})
 	require.NoError(t, err)
 
@@ -2854,7 +2900,7 @@ func TestDijkstraMaxPledgeLeverageNullUpdate(t *testing.T) {
 	require.NoError(t, params.ApplyUpdate(&update))
 	require.Nil(t, params.MaxPledgeLeverage)
 
-	got := update.ToPlutusData()
+	got := mustToPlutusData(t, update)
 	want := data.NewMap([][2]data.PlutusData{{
 		data.NewInteger(big.NewInt(38)),
 		data.NewConstr(1),
@@ -2869,7 +2915,7 @@ func TestDijkstraMaxPledgeLeverageNullUpdate(t *testing.T) {
 		want,
 		data.NewConstr(1),
 	)
-	require.True(t, action.ToPlutusData().Equal(wantAction))
+	require.True(t, mustToPlutusData(t, &action).Equal(wantAction))
 }
 
 // cardano-ledger types maxPledgeLeverage as a NonNegativeInterval and its
@@ -3208,7 +3254,7 @@ func TestDijkstraProtocolParameterUpdateNullEncodingChangedParameters(
 	require.True(t, decoded.MaxPledgeLeverageSet)
 	require.Nil(t, decoded.MaxPledgeLeverage)
 
-	got := update.ToPlutusData()
+	got := mustToPlutusData(t, update)
 	want := data.NewMap([][2]data.PlutusData{{
 		data.NewInteger(big.NewInt(38)),
 		data.NewConstr(1),
@@ -3219,7 +3265,7 @@ func TestDijkstraProtocolParameterUpdateNullEncodingChangedParameters(
 		MaxPledgeLeverageSet: true,
 		MaxPledgeLeverage:    &cbor.Rat{Rat: big.NewRat(3, 2)},
 	}
-	got = ratioUpdate.ToPlutusData()
+	got = mustToPlutusData(t, ratioUpdate)
 	want = data.NewMap([][2]data.PlutusData{{
 		data.NewInteger(big.NewInt(38)),
 		data.NewConstr(0, data.NewList(
@@ -3391,7 +3437,7 @@ func TestDijkstraProtocolParameterUpdateRoundTripsPerasAndReferenceInputFields(
 		{data.NewInteger(big.NewInt(55)), data.NewInteger(big.NewInt(14))},
 		{data.NewInteger(big.NewInt(56)), data.NewInteger(big.NewInt(15))},
 	})
-	require.True(t, update.ToPlutusData().Equal(wantPlutus))
+	require.True(t, mustToPlutusData(t, update).Equal(wantPlutus))
 	update.PerasHealingFactor.SetInt64(99)
 	require.Equal(t, big.NewRat(3, 2), params.PerasHealingFactor.Rat)
 	update.PerasQuorumThresholdSafetyMargin.SetInt64(99)
@@ -3423,7 +3469,7 @@ func TestDijkstraProtocolParameterUpdateClearsPerasBootstrapRound(
 		data.NewInteger(big.NewInt(53)),
 		data.NewConstr(1),
 	}})
-	require.True(t, update.ToPlutusData().Equal(want))
+	require.True(t, mustToPlutusData(t, update).Equal(want))
 }
 
 func TestDijkstraProtocolParameterUpdateRejectsGenesisOnlyLeiosFields(
@@ -3935,7 +3981,7 @@ func TestDijkstraProtocolParameterUpdateToPlutusDataCostModels(t *testing.T) {
 		},
 	})
 
-	result := update.ToPlutusData()
+	result := mustToPlutusData(t, update)
 	require.True(t, expected.Equal(result), "got %#v", result)
 }
 
@@ -4007,4 +4053,50 @@ func TestDijkstraUpdate_CostModelsNotAliased(t *testing.T) {
 
 	src0[0] = -1
 	require.Equal(t, []int64{1, 2}, params.CostModels[0])
+}
+
+func TestDijkstraUpdateReturnsErrorOnInvalidCostModelLanguageID(t *testing.T) {
+	params := &DijkstraProtocolParameters{}
+	upd := &DijkstraProtocolParameterUpdate{
+		CostModels: map[uint][]int64{256: {1}},
+	}
+	require.NotPanics(t, func() {
+		require.Error(t, params.Update(upd))
+	})
+	_, err := upd.ToPlutusData()
+	require.Error(t, err)
+}
+
+func TestDijkstraGovActionChainReportsUnconvertibleCostModels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		costModels map[uint][]int64
+		wantErr    bool
+	}{
+		"invalid": {map[uint][]int64{256: {1}}, true},
+		"valid":   {map[uint][]int64{2: {1}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			action := &DijkstraParameterChangeGovAction{
+				ParamUpdate: DijkstraProtocolParameterUpdate{
+					CostModels: tc.costModels,
+				},
+			}
+			govAction := DijkstraGovAction{Action: action}
+			proposal := DijkstraProposalProcedure{PPGovAction: govAction}
+			conversions := map[string]func() (data.PlutusData, error){
+				"action":    action.ToPlutusData,
+				"govaction": govAction.ToPlutusData,
+				"proposal":  proposal.ToPlutusData,
+			}
+			for label, convert := range conversions {
+				pd, err := convert()
+				if tc.wantErr {
+					require.Error(t, err, label)
+					continue
+				}
+				require.NoError(t, err, label)
+				require.NotNil(t, pd, label)
+			}
+		})
+	}
 }

@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/blinklabs-io/gouroboros/connection"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/muxer"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	"github.com/blinklabs-io/gouroboros/protocol/blockfetch"
@@ -93,8 +94,14 @@ type Connection struct {
 	handshakeTimeout      time.Duration
 	handshakeStateTimeout time.Duration
 	queryReplyVersionMap  protocol.ProtocolVersionMap
-	protocolMu            sync.RWMutex
-	protocolsReady        bool
+	customVersionMap      map[uint16][]byte
+	customVersionMapErr   error
+	// protocolMu guards protocolsReady and the mini-protocol handler fields
+	// below (not their configs) as setupConnection publishes them to shutdown
+	// and allProtocolsIdle. setupConnection, their only writer, and the
+	// exported accessors read the handlers without it.
+	protocolMu     sync.RWMutex
+	protocolsReady bool
 	// Mini-protocols
 	blockFetch              *blockfetch.BlockFetch
 	blockFetchConfig        *blockfetch.Config
@@ -133,7 +140,9 @@ type Connection struct {
 	// setupMu orders setupConnection's writes of doneChan and muxer against
 	// Close and shutdown, which can run on another goroutine while Dial is
 	// still setting up: shutdown either finds the muxer and stops it, or
-	// setup finds doneChan closed and creates none.
+	// setup finds doneChan closed and creates none. It guards conn, doneChan,
+	// muxer and closeRequested across those goroutines; setupConnection, the
+	// goroutines it starts and Muxer read them without it.
 	setupMu sync.Mutex
 	// closeRequested is set by Close, under setupMu, so that a Dial or
 	// setup that has not yet published doneChan gives up.
@@ -170,6 +179,11 @@ func NewConnection(options ...ConnectionOptionFunc) (*Connection, error) {
 	for _, option := range options {
 		option(c)
 	}
+	if c.customVersionMap != nil {
+		if _, err := c.protocolVersionMap(); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.synchronizeByronSlotsPerEpoch(); err != nil {
 		return nil, err
 	}
@@ -183,6 +197,119 @@ func NewConnection(options ...ConnectionOptionFunc) (*Connection, error) {
 		}
 	}
 	return c, nil
+}
+
+func (c *Connection) protocolVersionMap() (protocol.ProtocolVersionMap, error) {
+	mode := protocol.ProtocolModeNodeToClient
+	if c.useNodeToNodeProto {
+		mode = protocol.ProtocolModeNodeToNode
+	}
+	handshakeDiffusionMode := protocol.DiffusionModeInitiatorOnly
+	if c.fullDuplex {
+		handshakeDiffusionMode = protocol.DiffusionModeInitiatorAndResponder
+	}
+	var protoVersions protocol.ProtocolVersionMap
+	if c.useDMQProtocol {
+		// DMQ uses a separate version-encoding namespace (bit 12) and a
+		// topic-specific network magic distinct from any Cardano network.
+		protoVersions = protocol.GetProtocolVersionMapDMQNtC(
+			c.networkMagic,
+			c.queryMode,
+		)
+	} else {
+		protoVersions = protocol.GetProtocolVersionMapWithPerasSupport(
+			mode,
+			c.networkMagic,
+			handshakeDiffusionMode,
+			c.peerSharingEnabled,
+			c.queryMode,
+			c.perasVotesConfig != nil,
+		)
+	}
+
+	if c.customVersionMap == nil {
+		return protoVersions, nil
+	}
+	if c.customVersionMapErr != nil {
+		return nil, fmt.Errorf(
+			"encode protocol version map: %w",
+			c.customVersionMapErr,
+		)
+	}
+	if len(c.customVersionMap) == 0 {
+		return nil, errors.New("protocol version map is empty")
+	}
+	selected := make(protocol.ProtocolVersionMap, len(c.customVersionMap))
+	for version, raw := range c.customVersionMap {
+		if len(raw) == 1 && raw[0] == 0xf6 {
+			return nil, fmt.Errorf("protocol version %d data is nil", version)
+		}
+		expected, ok := protoVersions[version]
+		if !ok {
+			return nil, fmt.Errorf(
+				"protocol version %d is unsupported in this connection mode",
+				version,
+			)
+		}
+		decoder := protocol.GetProtocolVersion(
+			version,
+		).NewVersionDataFromCborFunc
+		if decoder == nil {
+			return nil, fmt.Errorf(
+				"protocol version %d has no decoder",
+				version,
+			)
+		}
+		data, err := decoder(raw)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"decode protocol version %d data: %w",
+				version,
+				err,
+			)
+		}
+		if entry, ok := data.(protocol.VersionDataNtN11to12); ok &&
+			entry.CborPeerSharing > protocol.PeerSharingModeV11PeerSharingPublic {
+			return nil, fmt.Errorf(
+				"protocol version %d has invalid peer-sharing mode %d",
+				version,
+				entry.CborPeerSharing,
+			)
+		}
+		if c.queryMode && !data.Query() {
+			return nil, fmt.Errorf(
+				"protocol version %d does not support handshake queries",
+				version,
+			)
+		}
+		if data.NetworkMagic() != expected.NetworkMagic() ||
+			data.Query() != expected.Query() ||
+			data.DiffusionMode() != expected.DiffusionMode() ||
+			data.PeerSharing() != expected.PeerSharing() {
+			return nil, fmt.Errorf(
+				"protocol version %d data conflicts with connection settings",
+				version,
+			)
+		}
+		if peras, ok := data.(protocol.VersionDataNtN16andUp); ok &&
+			peras.CborPerasSupport {
+			if version < 17 {
+				return nil, fmt.Errorf(
+					"protocol version %d cannot advertise Peras support",
+					version,
+				)
+			}
+			if c.perasVotesConfig == nil {
+				return nil, fmt.Errorf(
+					"protocol version %d advertises Peras without a configuration",
+					version,
+				)
+			}
+		}
+
+		selected[version] = data
+	}
+	return selected, nil
 }
 
 func (c *Connection) synchronizeByronSlotsPerEpoch() error {
@@ -216,7 +343,10 @@ func (c *Connection) synchronizeByronSlotsPerEpoch() error {
 		c.blockFetchConfig = &config
 	}
 	if c.chainSyncConfig == nil {
-		config := chainsync.NewConfig()
+		config, err := chainsync.NewConfig()
+		if err != nil {
+			return fmt.Errorf("create ChainSync config: %w", err)
+		}
 		c.chainSyncConfig = &config
 	}
 	c.blockFetchConfig.ByronSlotsPerEpoch = slotsPerEpoch
@@ -618,6 +748,7 @@ func (c *Connection) stopProtocols() {
 func (c *Connection) restartingServersLocked() []interface {
 	Stop(context.Context) error
 } {
+	lockcheck.Held(&c.protocolMu)
 	servers := make([]interface {
 		Stop(context.Context) error
 	}, 0, 8)
@@ -678,6 +809,7 @@ func (c *Connection) lockProtocolSetup() error {
 // protocolInstancesLocked returns the protocols constructed for this
 // connection. The caller must hold c.protocolMu for reading.
 func (c *Connection) protocolInstancesLocked() []*protocol.Protocol {
+	lockcheck.Held(&c.protocolMu)
 	protocols := make([]*protocol.Protocol, 0)
 	if c.handshake != nil {
 		if c.handshake.Client != nil {
@@ -865,6 +997,11 @@ func (c *Connection) setupConnection() error {
 	if c.useDMQProtocol && c.useNodeToNodeProto {
 		return errors.New("WithDMQ and WithNodeToNode are mutually exclusive")
 	}
+	protoVersions, err := c.protocolVersionMap()
+	if err != nil {
+		return err
+	}
+
 	// Start Goroutine to shutdown when doneChan is closed
 	doneChan := make(chan any)
 	c.setupMu.Lock()
@@ -949,29 +1086,6 @@ func (c *Connection) setupConnection() error {
 	} else {
 		protoOptions.Role = protocol.ProtocolRoleClient
 	}
-	// Generate protocol version map for handshake
-	handshakeDiffusionMode := protocol.DiffusionModeInitiatorOnly
-	if c.fullDuplex {
-		handshakeDiffusionMode = protocol.DiffusionModeInitiatorAndResponder
-	}
-	var protoVersions protocol.ProtocolVersionMap
-	if c.useDMQProtocol {
-		// DMQ uses a separate version-encoding namespace (bit 12) and a
-		// topic-specific network magic distinct from any Cardano network.
-		protoVersions = protocol.GetProtocolVersionMapDMQNtC(
-			c.networkMagic,
-			c.queryMode,
-		)
-	} else {
-		protoVersions = protocol.GetProtocolVersionMapWithPerasSupport(
-			protoOptions.Mode,
-			c.networkMagic,
-			handshakeDiffusionMode,
-			c.peerSharingEnabled,
-			c.queryMode,
-			c.perasVotesConfig != nil,
-		)
-	}
 	// Perform handshake
 	var handshakeFullDuplex bool
 	handshakeOptions := []handshake.HandshakeOptionFunc{}
@@ -987,6 +1101,12 @@ func (c *Connection) setupConnection() error {
 			func(ctx handshake.CallbackContext, version uint16, versionData protocol.VersionData) error {
 				// Only a query reply finishes without a negotiated version,
 				// and mini-protocols are not started in query mode.
+				if c.queryMode &&
+					(version != 0 || c.queryReplyVersionMap == nil) {
+					return errors.New(
+						"handshake query finished without a query reply",
+					)
+				}
 				knownVersion := protocol.GetProtocolVersion(version).
 					NewVersionDataFromCborFunc != nil
 				if !c.queryMode && (!knownVersion || versionData == nil) {
@@ -1128,9 +1248,20 @@ func (c *Connection) setupConnection() error {
 			c.leiosFetch = leiosfetch.New(protoOptions, c.leiosFetchConfig)
 		}
 		if c.leiosVotesConfig != nil {
-			c.leiosVotes = leiosvotes.New(protoOptions, c.leiosVotesConfig)
+			leiosVotes, err := leiosvotes.New(
+				protoOptions,
+				c.leiosVotesConfig,
+			)
+			if err != nil {
+				// Release the setup lock first: Close takes it to stop
+				// the protocols.
+				c.protocolMu.Unlock()
+				_ = c.Close(context.Background())
+				return fmt.Errorf("create LeiosVotes protocol: %w", err)
+			}
+			c.leiosVotes = leiosVotes
 		}
-		if c.perasVotesConfig != nil {
+		if c.perasVotesConfig != nil && c.handshakeVersion >= 17 {
 			if versionData, ok := c.handshakeVersionData.(interface {
 				PerasSupported() bool
 			}); ok && versionData.PerasSupported() {

@@ -36,7 +36,8 @@ type BlockItem struct {
 	// see ApplyContext.
 	applyCtx context.Context
 
-	// Mutable fields protected by mutex
+	// mu guards rawCbor, releaseBytes, releaseFunc and the decode, validate
+	// and apply stage results below.
 	mu sync.RWMutex
 	// rawCbor remains available until Release retires the result.
 	rawCbor      []byte

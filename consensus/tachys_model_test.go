@@ -17,6 +17,7 @@ package consensus
 import (
 	"crypto/ed25519"
 	"fmt"
+	"math"
 	"math/big"
 	"strings"
 	"testing"
@@ -87,8 +88,12 @@ func tachysSpecLeader(
 	var lo uint64
 	for _, pool := range dist {
 		hi := lo + pool.stake
-		loRat := new(big.Rat).SetFrac64(int64(lo), int64(total)) //nolint:gosec
-		hiRat := new(big.Rat).SetFrac64(int64(hi), int64(total)) //nolint:gosec
+		loRat := new(big.Rat).SetFrac(
+			new(big.Int).SetUint64(lo), new(big.Int).SetUint64(total),
+		)
+		hiRat := new(big.Rat).SetFrac(
+			new(big.Int).SetUint64(hi), new(big.Int).SetUint64(total),
+		)
 		if loRat.Cmp(x) <= 0 && x.Cmp(hiRat) < 0 {
 			return pool.id, true
 		}
@@ -202,6 +207,20 @@ func TestTachysModelSchedule(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTachysModelMaxTotalStake(t *testing.T) {
+	t.Parallel()
+	spec := []tachysModelPool{
+		{id: 1, stake: math.MaxUint64 - 1},
+		{id: 2, stake: 1},
+	}
+	selector, err := NewTachysLeaderSelector([]TachysPool{
+		tachysPool(1, spec[0].stake),
+		tachysPool(2, spec[1].stake),
+	}, math.MaxUint64)
+	require.NoError(t, err)
+	checkTachysModelEdges(t, selector, spec, math.MaxUint64)
 }
 
 // checkTachysModelEdges checks the leader against the CIP-0177 schedule at

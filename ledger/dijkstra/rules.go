@@ -20,9 +20,9 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"math/big"
-	"reflect"
 	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -448,6 +448,10 @@ func buildDijkstraUtxoValidationRules() []common.UtxoValidationRuleFunc {
 // UtxoValidationRules is initialized from the authoritative descriptors and
 // explicit phase classifications. It remains mutable for compatibility;
 // mutations are not reflected by UtxoValidationRuleDescriptors.
+//
+// A missing ledger state must be passed to these rules as a nil interface, not
+// as an interface holding a nil pointer. common.VerifyTransaction does this
+// conversion; a caller that invokes a rule directly has to do it itself.
 var UtxoValidationRules = buildDijkstraUtxoValidationRules()
 
 func dijkstraPparams(
@@ -1934,7 +1938,7 @@ func UtxoValidateRequiredVKeyWitnesses(
 	// Without a ledger state no owner can be shown exempt, and wrapping a nil
 	// state would make every pool lookup panic.
 	var state *common.BlockLedgerState
-	if ls != nil && !dijkstraLedgerStateIsNil(ls) {
+	if ls != nil {
 		state = common.NewBlockLedgerStateAt(ls, slot)
 	}
 	ownersRequired := func(cert *common.PoolRegistrationCertificate) bool {
@@ -2046,6 +2050,7 @@ func dijkstraScriptLevels(
 		}
 		levels = append(levels, level)
 	}
+	maps.Copy(available, dijkstraCreatedOutputScripts(tx))
 	for idx := range levels {
 		levels[idx].view = levels[idx].view.WithAvailableScripts(
 			levels[idx].tx,
@@ -2114,6 +2119,44 @@ func dijkstraWitnessRuleLevels(
 	return levels, available, nil
 }
 
+// ScriptSupplyingOutputs returns the outputs whose reference scripts the
+// whole batch provides (CIP-0172): the top-level outputs, the collateral
+// return whether or not it is collected, and every sub-transaction's outputs.
+// It matches getRefScriptsFromCreatedTxOuts in cardano-ledger
+// (eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs).
+func (t DijkstraTransaction) ScriptSupplyingOutputs() []common.TransactionOutput {
+	ret := slices.Clone(t.Outputs())
+	if collateralReturn := t.CollateralReturn(); collateralReturn != nil {
+		ret = append(ret, collateralReturn)
+	}
+	subTxs := t.Body.TxSubTransactions.Items()
+	for idx := range subTxs {
+		ret = append(ret, subTxs[idx].Body.Outputs()...)
+	}
+	return ret
+}
+
+// ScriptSupplyingOutputs returns the batch's outputs, not this level's: a
+// script created by any level is available to all of them.
+func (t dijkstraConwayFeatureTransaction) ScriptSupplyingOutputs() []common.TransactionOutput {
+	if batch, ok := t.Transaction.(*DijkstraTransaction); ok {
+		return batch.ScriptSupplyingOutputs()
+	}
+	return nil
+}
+
+func dijkstraCreatedOutputScripts(
+	tx *DijkstraTransaction,
+) map[common.ScriptHash]common.Script {
+	ret := make(map[common.ScriptHash]common.Script)
+	for _, output := range tx.ScriptSupplyingOutputs() {
+		if candidate := output.ScriptRef(); candidate != nil {
+			ret[candidate.Hash()] = candidate
+		}
+	}
+	return ret
+}
+
 // dijkstraResolvableLevelInputs resolves a level's inputs as the witness
 // predicates see them. A consumed input absent from ls is skipped and keeps no
 // spending purpose, as in cardano-ledger's getSpendingScriptsNeeded, while the
@@ -2122,7 +2165,7 @@ func dijkstraResolvableLevelInputs(
 	tx common.Transaction,
 	ls common.LedgerState,
 ) (inputs, refInputs []common.Utxo, err error) {
-	if ls == nil || dijkstraLedgerStateIsNil(ls) {
+	if ls == nil {
 		if refs := tx.ReferenceInputs(); len(refs) > 0 {
 			return nil, nil, common.ReferenceInputResolutionError{
 				Input: refs[0],
@@ -2152,11 +2195,6 @@ func dijkstraResolvableLevelInputs(
 }
 
 var errDijkstraLedgerStateUnavailable = errors.New("ledger state unavailable")
-
-func dijkstraLedgerStateIsNil(ls common.LedgerState) bool {
-	rv := reflect.ValueOf(ls)
-	return rv.Kind() == reflect.Pointer && rv.IsNil()
-}
 
 func addDijkstraWitnessScripts(
 	available map[common.ScriptHash]common.Script,
@@ -3504,7 +3542,10 @@ func dijkstraPlutusV4RedeemerKeys(
 	for key := range wits.Redeemers().Iter() {
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		if _, ok := available[purpose.ScriptHash()].(common.PlutusV4Script); ok {
 			ret[key] = struct{}{}
@@ -3550,7 +3591,10 @@ func validateDijkstraPlutusV4Scripts(
 		}
 		purpose, err := dijkstraPurposeForKey(level, key)
 		if err != nil {
-			return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			if _, ok := errors.AsType[script.UnmatchedRedeemerError](err); ok {
+				return nil, conway.ExtraRedeemerError{RedeemerKey: key}
+			}
+			return nil, conway.ScriptContextConstructionError{Err: err}
 		}
 		candidate, ok := available[purpose.ScriptHash()].(common.PlutusV4Script)
 		if !ok {
@@ -3967,6 +4011,10 @@ func validateGuardingPlutusScripts(
 				guardingRedeemer(redeemerKey, redeemerValue),
 				purpose,
 			)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV3,
 				pp.ProtocolVersion.Major,
@@ -3977,7 +4025,7 @@ func validateGuardingPlutusScripts(
 			}
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)
@@ -3998,6 +4046,10 @@ func validateGuardingPlutusScripts(
 				txInfoV2Cached = script.NewCachedTxInfo(txInfoV2)
 			}
 			ctx := script.NewScriptContextV1V2(txInfoV2Cached, purpose)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV2,
 				pp.ProtocolVersion.Major,
@@ -4011,7 +4063,7 @@ func validateGuardingPlutusScripts(
 				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)
@@ -4032,6 +4084,10 @@ func validateGuardingPlutusScripts(
 				txInfoV1Cached = script.NewCachedTxInfo(txInfoV1)
 			}
 			ctx := script.NewScriptContextV1V2(txInfoV1Cached, purpose)
+			ctxData, err := ctx.ToPlutusData()
+			if err != nil {
+				return nil, conway.ScriptContextConstructionError{Err: err}
+			}
 			evalContext, err := common.PooledEvalContext(
 				lang.LanguageVersionV1,
 				pp.ProtocolVersion.Major,
@@ -4045,7 +4101,7 @@ func validateGuardingPlutusScripts(
 				context.Background(),
 				datum,
 				data.NormalizeShared(redeemerValue.Data.Data),
-				ctx.ToPlutusData(),
+				ctxData,
 				units,
 				evalContext,
 			)
@@ -4348,7 +4404,8 @@ func witnessSetHasPlutus(wits common.TransactionWitnessSet) bool {
 
 // UtxoValidateScriptWitnesses compares globally supplied Dijkstra scripts to
 // the scripts required across all transaction levels. Reference scripts from
-// any level satisfy requirements without requiring a duplicate witness.
+// any level's inputs or created outputs satisfy requirements, and make a
+// witness for the same script extraneous.
 func UtxoValidateScriptWitnesses(
 	tx common.Transaction,
 	slot uint64,
@@ -4366,6 +4423,9 @@ func UtxoValidateScriptWitnesses(
 	required := make(map[common.ScriptHash]struct{})
 	referenceScripts := make(map[common.ScriptHash]struct{})
 	witnessScripts := make(map[common.ScriptHash]struct{})
+	for hash := range dijkstraCreatedOutputScripts(dijkstraTx) {
+		referenceScripts[hash] = struct{}{}
+	}
 	for _, level := range levels {
 		for _, purpose := range dijkstraRequiredScriptPurposes(level) {
 			required[purpose.purpose.ScriptHash()] = struct{}{}
@@ -5551,6 +5611,26 @@ func ValidateRefScriptSizePerBlock(
 	pp common.ProtocolParameters,
 	utxoStates ...common.UtxoState,
 ) error {
+	return validateRefScriptSizePerBlock(block.Transactions, pp, utxoStates...)
+}
+
+// ValidateRefScriptSizePerBlockTransactions checks the Dijkstra block limit
+// using a transaction view already assembled from the block.
+func ValidateRefScriptSizePerBlockTransactions(
+	txs []common.Transaction,
+	pp common.ProtocolParameters,
+	utxoStates ...common.UtxoState,
+) error {
+	return validateRefScriptSizePerBlock(
+		func() []common.Transaction { return txs }, pp, utxoStates...,
+	)
+}
+
+func validateRefScriptSizePerBlock(
+	transactions func() []common.Transaction,
+	pp common.ProtocolParameters,
+	utxoStates ...common.UtxoState,
+) error {
 	maxSize, err := maxRefScriptSizePerBlock(pp)
 	if err != nil {
 		return err
@@ -5566,11 +5646,9 @@ func ValidateRefScriptSizePerBlock(
 	if err != nil {
 		return err
 	}
-	totalSize, err := common.ConsumedReferenceScriptSizePerBlock(
-		block,
-		utxoState,
-		conwayPp.ProtocolVersion.Major >= common.ProtocolVersionVanRossem,
-		nil,
+	includeProduced := conwayPp.ProtocolVersion.Major >= common.ProtocolVersionVanRossem
+	totalSize, err := common.ConsumedReferenceScriptSizePerBlockTransactions(
+		transactions(), utxoState, includeProduced, nil,
 	)
 	if err != nil {
 		return err

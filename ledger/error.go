@@ -592,10 +592,14 @@ func (e *EraMismatch) Error() string {
 // MsgRejectTx.Reason instead of falling back to encoding Error() as a
 // CBOR text string.
 //
-// EncodeGeneric is used to avoid infinite recursion: cbor.Encode would
-// otherwise re-enter MarshalCBOR.
+// The method-less shadow type avoids infinite recursion: cbor.Encode of e
+// would otherwise re-enter MarshalCBOR.
 func (e *EraMismatch) MarshalCBOR() ([]byte, error) {
-	return cbor.EncodeGeneric(e)
+	if e == nil {
+		return nil, errors.New("cannot encode nil EraMismatch")
+	}
+	type tEraMismatch EraMismatch
+	return cbor.Encode((*tEraMismatch)(e))
 }
 
 // Helper function to try to parse CBOR as various error types

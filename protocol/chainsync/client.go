@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/internal/chanlock"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	ledgerbyron "github.com/blinklabs-io/gouroboros/ledger/byron"
 	lcommon "github.com/blinklabs-io/gouroboros/ledger/common"
@@ -44,10 +45,24 @@ const (
 // Client implements the ChainSync client
 type Client struct {
 	*protocol.Protocol
-	protocolMu             sync.RWMutex
-	config                 *Config
-	callbackContext        CallbackContext
-	busyMutex              sync.Mutex
+	// protocolMu guards the replacement of Protocol. It is replaced only with
+	// lifecycleMutex also held, so a holder of that lock, and the instance's
+	// own handlers, read it without protocolMu.
+	protocolMu      sync.RWMutex
+	config          *Config
+	callbackContext CallbackContext
+	// busyMutex is a busy gate serializing request operations: while it is
+	// held no sync loop is started and no other holder sends a request. It
+	// can be handed to a callee to unlock, as quiesceSync and StopAfterDrain
+	// do. A Stop that cannot get it proceeds without it.
+	busyMutex chanlock.Mutex
+	// lifecycleMutex guards lifecycleState, startingDone, stoppingDone,
+	// activeOperations, operationsDrained, protocolStarted,
+	// readyForNextBlockChan and sends on it, outstandingRequestNext,
+	// requestNextDrained, stoppedWithoutDone, syncLoopStop, syncLoopDone,
+	// syncStopRequests, the window* fields, awaitReplyCtx, awaitReplyCancel,
+	// lastTip and haveLastTip. It also orders syncLoopWaitGroup.Add before
+	// the Wait of a stop. It is taken after busyMutex.
 	lifecycleMutex         sync.Mutex
 	lifecycleState         clientLifecycleState
 	startingDone           chan struct{}
@@ -128,7 +143,7 @@ func NewClient(
 	cfg *Config,
 ) *Client {
 	if cfg == nil {
-		tmpCfg := NewConfig()
+		tmpCfg := defaultConfig()
 		cfg = &tmpCfg
 	}
 	// Apply defaults for zero values to handle Config{} created without NewConfig()
@@ -144,6 +159,7 @@ func NewClient(
 		protoOptions:          protoOptions,
 		lifecycleState:        clientStateNew,
 		readyForNextBlockChan: nil,
+		busyMutex:             chanlock.New(),
 	}
 	c.callbackContext = CallbackContext{
 		Client:             c,
@@ -526,21 +542,11 @@ func (c *Client) stopRunning(
 	if !busyLocked && protocol.CallbackOwner(ctx) != proto {
 		deadline := time.NewTimer(busyLockTimeout)
 		defer deadline.Stop()
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-	wait:
-		for {
-			select {
-			case <-ctx.Done():
-				break wait
-			case <-deadline.C:
-				break wait
-			case <-ticker.C:
-				if c.busyMutex.TryLock() {
-					busyLocked = true
-					break wait
-				}
-			}
+		select {
+		case <-ctx.Done():
+		case <-deadline.C:
+		case c.busyMutex <- struct{}{}:
+			busyLocked = true
 		}
 	}
 
@@ -1149,20 +1155,39 @@ func (c *Client) findIntersect(
 	doneChan <-chan struct{},
 	points []pcommon.Point,
 ) (clientPointResult, error) {
+	result, _, err := c.findIntersectContext(
+		context.Background(), proto, doneChan, points,
+	)
+	return result, err
+}
+
+// findIntersectContext is findIntersect bounded by ctx. If ctx ends after the
+// request is queued, the returned channel is not nil and delivers the answer
+// still owed by the server.
+func (c *Client) findIntersectContext(
+	ctx context.Context,
+	proto *protocol.Protocol,
+	doneChan <-chan struct{},
+	points []pcommon.Point,
+) (clientPointResult, <-chan clientPointResult, error) {
 	offeredPoints := clonePoints(points)
 	resultChan, cancel := c.wantIntersectFound(offeredPoints)
-	if err := proto.SendMessage(NewMsgFindIntersect(offeredPoints)); err != nil {
+	if err := proto.SendMessageContext(
+		ctx, NewMsgFindIntersect(offeredPoints),
+	); err != nil {
 		cancel()
-		return clientPointResult{}, fmt.Errorf(
+		return clientPointResult{}, nil, fmt.Errorf(
 			"Client.findIntersect: send message: %w",
 			err,
 		)
 	}
 	select {
 	case <-doneChan:
-		return clientPointResult{}, protocol.ErrProtocolShuttingDown
+		return clientPointResult{}, nil, protocol.ErrProtocolShuttingDown
 	case result := <-resultChan:
-		return result, result.error
+		return result, nil, result.error
+	case <-ctx.Done():
+		return clientPointResult{}, resultChan, ctx.Err()
 	}
 }
 
@@ -1193,6 +1218,24 @@ func (c *Client) findIntersect(
 func (c *Client) Reintersect(
 	points []pcommon.Point,
 ) (pcommon.Point, Tip, error) {
+	return c.ReintersectContext(context.Background(), points)
+}
+
+// ReintersectContext is Reintersect bounded by ctx. When ctx ends it returns
+// ctx's error without starting a new sync. The previous sync loop may already
+// be stopped. A MsgFindIntersect already sent is still answered, and the
+// client admits no other operation until then.
+func (c *Client) ReintersectContext(
+	ctx context.Context,
+	points []pcommon.Point,
+) (pcommon.Point, Tip, error) {
+	// A call that has already expired must leave a running sync alone.
+	if err := ctx.Err(); err != nil {
+		return pcommon.Point{}, Tip{}, fmt.Errorf(
+			"Client.Reintersect: %w",
+			err,
+		)
+	}
 	proto, readyChan, doneChan, endOperation, err := c.beginOperation()
 	if err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
@@ -1200,20 +1243,28 @@ func (c *Client) Reintersect(
 			err,
 		)
 	}
-	defer endOperation()
+	// An abandoned exchange takes over the operation slot and busyMutex.
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			endOperation()
+		}
+	}()
 	c.lifecycleMutex.Lock()
 	fenceCtx := c.awaitReplyCtx
 	stopsBefore := c.syncStopRequests
 	c.lifecycleMutex.Unlock()
-	if err := c.quiesceSync(
-		context.Background(), doneChan, fenceCtx,
-	); err != nil {
+	if err := c.quiesceSync(ctx, doneChan, fenceCtx); err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
 			"Client.Reintersect: quiesce sync: %w",
 			err,
 		)
 	}
-	defer c.busyMutex.Unlock()
+	defer func() {
+		if !handedOff {
+			c.busyMutex.Unlock()
+		}
+	}()
 
 	if err := discardReadySignals(readyChan); err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
@@ -1231,14 +1282,28 @@ func (c *Client) Reintersect(
 	if len(points) == 0 {
 		points = []pcommon.Point{pcommon.NewPointOrigin()}
 	}
-	result, err := c.findIntersect(proto, doneChan, points)
+	result, pending, err := c.findIntersectContext(ctx, proto, doneChan, points)
+	if pending != nil {
+		handedOff = true
+		go func() {
+			defer endOperation()
+			defer c.busyMutex.Unlock()
+			select {
+			case <-doneChan:
+			case <-pending:
+			}
+		}()
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return pcommon.Point{}, result.tip, fmt.Errorf(
 			"Client.Reintersect: find intersect: %w",
 			err,
 		)
 	}
-	if err := c.sendInitialRequestAndStartSyncLoop(); err != nil {
+	if err := c.startSync(ctx); err != nil {
 		return pcommon.Point{}, Tip{}, fmt.Errorf(
 			"Client.Reintersect: send initial request and start sync loop: %w",
 			err,
@@ -1362,6 +1427,10 @@ func (c *Client) quiesceSync(
 			break
 		}
 		c.busyMutex.Unlock()
+		// Do not stop the newer loop for a caller that has given up.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 
 	// Wait for every unanswered MsgRequestNext.
@@ -1395,33 +1464,27 @@ func (c *Client) quiesceSync(
 }
 
 // lockBusy acquires busyMutex unless ctx ends, the protocol stops or the
-// client's fence is cancelled first. A blocking Lock cannot be abandoned, and
-// the holder may be a Reintersect drain that waits indefinitely at the chain
-// tip, so the lock is polled to keep the caller's bounds in force.
+// client's fence is cancelled first. The holder may be a Reintersect drain
+// that waits indefinitely at the chain tip, so the wait must keep the caller's
+// bounds in force.
 func (c *Client) lockBusy(
 	ctx context.Context,
 	doneChan <-chan struct{},
 	fenceCtx context.Context,
 ) error {
+	// A free lock is taken even if a bound has already passed.
 	if c.busyMutex.TryLock() {
 		return nil
 	}
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-doneChan:
-			return protocol.ErrProtocolShuttingDown
-		case <-fenceCtx.Done():
-			return protocol.ErrProtocolShuttingDown
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			if c.busyMutex.TryLock() {
-				return nil
-			}
-		}
+	select {
+	case c.busyMutex <- struct{}{}:
+		return nil
+	case <-doneChan:
+	case <-fenceCtx.Done():
+	case <-ctx.Done():
+		return ctx.Err()
 	}
+	return protocol.ErrProtocolShuttingDown
 }
 
 // StopAfterDrain stops the sync and sends MsgDone without abandoning the
@@ -1491,6 +1554,12 @@ func (c *Client) StopAfterDrain(ctx context.Context) error {
 }
 
 func (c *Client) sendInitialRequestAndStartSyncLoop() error {
+	return c.startSync(context.Background())
+}
+
+// startSync is sendInitialRequestAndStartSyncLoop bounded by ctx, which covers
+// the enqueue of the first request.
+func (c *Client) startSync(ctx context.Context) error {
 	c.lifecycleMutex.Lock()
 	if c.lifecycleState != clientStateRunning ||
 		c.readyForNextBlockChan == nil {
@@ -1508,7 +1577,7 @@ func (c *Client) sendInitialRequestAndStartSyncLoop() error {
 	if c.testInitialRequestBeforeEnqueue != nil {
 		c.testInitialRequestBeforeEnqueue()
 	}
-	if err := c.sendRequestNext(proto); err != nil {
+	if err := c.sendRequestNextContext(ctx, proto); err != nil {
 		c.syncLoopWaitGroup.Done()
 		return fmt.Errorf(
 			"Client.sendInitialRequestAndStartSyncLoop: send request next: %w",
@@ -1531,6 +1600,8 @@ func (c *Client) sendInitialRequestAndStartSyncLoop() error {
 	loopDone := make(chan struct{})
 	c.syncLoopStop = make(chan struct{})
 	c.syncLoopDone = loopDone
+	// The loop outlives this call, so ctx does not apply to it.
+	//nolint:contextcheck
 	go func() {
 		defer c.syncLoopWaitGroup.Done()
 		defer close(loopDone)
@@ -1742,10 +1813,19 @@ func (c *Client) requestFindIntersect(
 // its RollForward or RollBackward arrives. The count is raised before the send
 // so that a reply can never be observed ahead of its request.
 func (c *Client) sendRequestNext(proto *protocol.Protocol) error {
+	return c.sendRequestNextContext(context.Background(), proto)
+}
+
+func (c *Client) sendRequestNextContext(
+	ctx context.Context,
+	proto *protocol.Protocol,
+) error {
 	c.lifecycleMutex.Lock()
 	c.outstandingRequestNext++
 	c.lifecycleMutex.Unlock()
-	if err := proto.SendMessage(NewMsgRequestNext()); err != nil {
+	if err := proto.SendMessageContext(
+		ctx, NewMsgRequestNext(),
+	); err != nil {
 		c.requestNextAnswered()
 		return fmt.Errorf("Client.sendRequestNext: send message: %w", err)
 	}

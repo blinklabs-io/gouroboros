@@ -44,6 +44,13 @@ const MaxLeiosSignerBitfieldSize = MaxLeiosCommitteeSize / 8
 // two apart must not route the block around it.
 var ErrDecodeBoundExceeded = errors.New("CDDL bound exceeded")
 
+// ErrDecodeNotAccepted marks a decode failure where the wire layout was read
+// in full and holds an encoding cardano-ledger does not decode at that
+// position: a misplaced CBOR tag, a reward address as an output address, or
+// a reference script language the era does not know. Like
+// ErrDecodeBoundExceeded, it is a verdict on a representable block.
+var ErrDecodeNotAccepted = errors.New("encoding not accepted by the ledger")
+
 // LeiosSignerBitfieldTooLargeError reports a Leios signer bitfield that is
 // larger than any addressable committee, and so cannot be interpreted.
 type LeiosSignerBitfieldTooLargeError struct {

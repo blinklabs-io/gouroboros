@@ -38,7 +38,7 @@ func TestUnconfiguredRequestRemainsBusyAndPreservesSharedBearer(t *testing.T) {
 		LocalAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)},
 		RemoteAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)},
 	}
-	server := NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{
 			ConnectionId: connId,
 			ErrorChan:    errs,
@@ -115,7 +115,7 @@ func TestUnconfiguredInvalidRequestReportsStateError(t *testing.T) {
 	connA, connB := net.Pipe()
 	m := muxer.New(connA)
 	errs := make(chan error, 1)
-	server := NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{
 			ConnectionId: testConnectionId(),
 			ErrorChan:    errs,
@@ -148,8 +148,8 @@ func TestUnconfiguredInvalidRequestReportsStateError(t *testing.T) {
 }
 
 func TestNewServer(t *testing.T) {
-	cfg := NewConfig()
-	server := NewServer(
+	cfg := mustNewConfig()
+	server := mustNewServer(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
@@ -161,7 +161,7 @@ func TestNewServer(t *testing.T) {
 
 func TestNewServerPropagatesConnectionDoneChan(t *testing.T) {
 	done := make(chan any)
-	server := NewServer(protocol.ProtocolOptions{
+	server := mustNewServer(protocol.ProtocolOptions{
 		ConnectionId:       testConnectionId(),
 		ConnectionDoneChan: done,
 	}, nil)
@@ -183,7 +183,7 @@ func TestStartedServerCallbackObservesConnectionShutdown(t *testing.T) {
 	connectionDone := make(chan any)
 	callbackEntered := make(chan struct{})
 	callbackReturned := make(chan struct{})
-	cfg := NewConfig(WithRequestNextFunc(
+	cfg := mustNewConfig(WithRequestNextFunc(
 		func(ctx CallbackContext, _ uint64) ([]Vote, error) {
 			close(callbackEntered)
 			<-ctx.ConnectionDoneChan
@@ -191,7 +191,7 @@ func TestStartedServerCallbackObservesConnectionShutdown(t *testing.T) {
 			return nil, errors.New("test: connection shutdown")
 		},
 	))
-	server := NewServer(protocol.ProtocolOptions{
+	server := mustNewServer(protocol.ProtocolOptions{
 		ConnectionId:       testConnectionId(),
 		ConnectionDoneChan: connectionDone,
 		Muxer:              m,
@@ -231,7 +231,7 @@ func TestStartedServerCallbackObservesConnectionShutdown(t *testing.T) {
 
 func TestHandleRequestNextCallbackIsCalled(t *testing.T) {
 	called := false
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithRequestNextFunc(
 			func(ctx CallbackContext, count uint64) ([]Vote, error) {
 				called = true
@@ -253,7 +253,7 @@ func TestHandleRequestNextCallbackIsCalled(t *testing.T) {
 }
 
 func TestHandleRequestNextNilCallback(t *testing.T) {
-	cfg := NewConfig()
+	cfg := mustNewConfig()
 	server := &Server{
 		config:          &cfg,
 		callbackContext: CallbackContext{ConnectionId: testConnectionId()},
@@ -278,7 +278,7 @@ func TestHandleRequestNextNilConfig(t *testing.T) {
 }
 
 func TestHandleRequestNextInvalidCount(t *testing.T) {
-	cfg := NewConfig()
+	cfg := mustNewConfig()
 	server := &Server{
 		config:          &cfg,
 		callbackContext: CallbackContext{ConnectionId: testConnectionId()},
@@ -292,7 +292,7 @@ func TestHandleRequestNextInvalidCount(t *testing.T) {
 }
 
 func TestHandleRequestNextWrongVoteCount(t *testing.T) {
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithRequestNextFunc(
 			func(ctx CallbackContext, count uint64) ([]Vote, error) {
 				return []Vote{testVote()}, nil
@@ -312,8 +312,8 @@ func TestHandleRequestNextWrongVoteCount(t *testing.T) {
 }
 
 func TestServerMessageHandlerUnexpectedType(t *testing.T) {
-	cfg := NewConfig()
-	server := NewServer(
+	cfg := mustNewConfig()
+	server := mustNewServer(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
@@ -326,7 +326,7 @@ func TestServerMessageHandlerUnexpectedType(t *testing.T) {
 
 func TestServerMessageHandlerRequestNext(t *testing.T) {
 	called := false
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithRequestNextFunc(
 			func(ctx CallbackContext, count uint64) ([]Vote, error) {
 				called = true
@@ -334,7 +334,7 @@ func TestServerMessageHandlerRequestNext(t *testing.T) {
 			},
 		),
 	)
-	server := NewServer(
+	server := mustNewServer(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
@@ -346,12 +346,13 @@ func TestServerMessageHandlerRequestNext(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
-	cfg := NewConfig()
-	leiosVotes := New(
+	cfg := mustNewConfig()
+	leiosVotes, err := New(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
 
+	require.NoError(t, err)
 	require.NotNil(t, leiosVotes)
 	assert.NotNil(t, leiosVotes.Client)
 	assert.NotNil(t, leiosVotes.Server)
@@ -359,11 +360,12 @@ func TestNew(t *testing.T) {
 
 func TestNewNormalizesZeroValueConfig(t *testing.T) {
 	cfg := Config{}
-	leiosVotes := New(
+	leiosVotes, err := New(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)
 
+	require.NoError(t, err)
 	require.NotNil(t, leiosVotes)
 	assert.Equal(
 		t,
@@ -377,20 +379,29 @@ func TestNewNormalizesZeroValueConfig(t *testing.T) {
 	)
 }
 
-func TestNewPanicsOnInvalidConfig(t *testing.T) {
+func TestNewReturnsErrorOnInvalidConfig(t *testing.T) {
 	cfg := Config{
 		PipelineLimit:    MaxPipelineLimit + 1,
 		RequestNextCount: DefaultRequestNextCount,
 	}
 
-	assert.Panics(t, func() {
-		New(protocol.ProtocolOptions{ConnectionId: testConnectionId()}, &cfg)
+	opts := protocol.ProtocolOptions{ConnectionId: testConnectionId()}
+	require.NotPanics(t, func() {
+		lv, err := New(opts, &cfg)
+		require.Error(t, err)
+		assert.Nil(t, lv)
+		c, err := NewClient(opts, &cfg)
+		require.Error(t, err)
+		assert.Nil(t, c)
+		s, err := NewServer(opts, &cfg)
+		require.Error(t, err)
+		assert.Nil(t, s)
 	})
 }
 
 func TestServerCallbackContext(t *testing.T) {
-	cfg := NewConfig()
-	server := NewServer(
+	cfg := mustNewConfig()
+	server := mustNewServer(
 		protocol.ProtocolOptions{ConnectionId: testConnectionId()},
 		&cfg,
 	)

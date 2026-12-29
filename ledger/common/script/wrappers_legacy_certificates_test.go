@@ -98,7 +98,7 @@ func TestTxInfoV1V2LegacyCertificates(t *testing.T) {
 					WithCertificates(certificate.certificate)
 				info, err := context.build(tx)
 				require.NoError(t, err)
-				fields := info.ToPlutusData().(*data.Constr).Fields()
+				fields := mustToPlutusData(t, info).(*data.Constr).Fields()
 				translated := fields[context.fieldIndex].(*data.List)
 				require.Equal(
 					t,

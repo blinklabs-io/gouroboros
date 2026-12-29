@@ -67,6 +67,19 @@ func TestSimpleVRFSignerProve(t *testing.T) {
 	assert.Len(t, output, 64, "expected 64-byte output")
 }
 
+func TestSimpleVRFSignerOutputMatchesProof(t *testing.T) {
+	signer, err := NewSimpleVRFSigner(testVRFSeed)
+	require.NoError(t, err)
+	defer signer.Destroy()
+	for _, input := range [][]byte{nil, []byte("slot"), make([]byte, 32)} {
+		_, want, err := signer.Prove(input)
+		require.NoError(t, err)
+		got, err := signer.Output(input)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+}
+
 func TestIsSlotLeader(t *testing.T) {
 	signer, err := NewSimpleVRFSigner(testVRFSeed)
 	if err != nil {

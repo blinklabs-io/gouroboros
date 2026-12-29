@@ -40,7 +40,7 @@ func TestNtNIngressLimitHoldsTheIngressQueue(t *testing.T) {
 	t.Cleanup(func() { _ = clientMuxer.Stop(context.Background()) })
 	t.Cleanup(func() { _ = serverMuxer.Stop(context.Background()) })
 
-	cfg := NewConfig()
+	cfg := mustNewConfig()
 	client := NewClient(protocol.ProtocolOptions{
 		Muxer:     clientMuxer,
 		ErrorChan: make(chan error, 1),

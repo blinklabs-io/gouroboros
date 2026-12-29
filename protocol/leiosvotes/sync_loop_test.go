@@ -84,12 +84,12 @@ func newSyncTestClient(t *testing.T) (*Client, *muxer.Muxer) {
 	})
 	m := muxer.New(connA)
 	t.Cleanup(func() { _ = m.Stop(context.Background()) })
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRequestNextCount(1),
 		WithVoteFunc(func(CallbackContext, Vote) error { return nil }),
 	)
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{
 			ConnectionId: testConnectionId(),
 			Muxer:        m,

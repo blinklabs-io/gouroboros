@@ -16,6 +16,7 @@ package common
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -79,6 +80,34 @@ type ScriptRef struct {
 }
 
 func decodePlutusScript(script []byte, rejectTrailing bool) ([]byte, error) {
+	if len(script) > 0 && script[0]>>5 == 2 {
+		additional := script[0] & 0x1f
+		var size uint64
+		header := 0
+		switch {
+		case additional < 24:
+			size, header = uint64(additional), 1
+		case additional == 24 && len(script) >= 2:
+			size, header = uint64(script[1]), 2
+		case additional == 25 && len(script) >= 3:
+			size, header = uint64(binary.BigEndian.Uint16(script[1:])), 3
+		case additional == 26 && len(script) >= 5:
+			size, header = uint64(binary.BigEndian.Uint32(script[1:])), 5
+		case additional == 27 && len(script) >= 9:
+			size, header = binary.BigEndian.Uint64(script[1:]), 9
+		}
+		if header > 0 && size <= uint64(len(script)) &&
+			int(size) <= len(script)-header {
+			end := header + int(size)
+			if rejectTrailing && end != len(script) {
+				return nil, fmt.Errorf(
+					"trailing bytes after CBOR script wrapper: %d",
+					len(script)-end,
+				)
+			}
+			return script[header:end], nil
+		}
+	}
 	var innerScript []byte
 	bytesRead, err := cbor.Decode(script, &innerScript)
 	if err != nil {
@@ -202,6 +231,21 @@ func (s *ScriptRef) UnmarshalCBOR(data []byte) error {
 	}
 	if _, err := cbor.Decode(innerCbor, &rawScript); err != nil {
 		return fmt.Errorf("ScriptRef.UnmarshalCBOR: cbor decode: %w", err)
+	}
+	// The reference ledger reads Plutus script bytes with decodeBytes, which
+	// accepts only a definite-length byte string, as it does the hashes of a
+	// native script (checked by NativeScript's own decoder).
+	if rawScript.Type != ScriptRefTypeNativeScript &&
+		rawScript.Type <= ScriptRefTypePlutusV4 {
+		if err := validateDefiniteByteString(
+			rawScript.Raw,
+			"script reference script bytes",
+		); err != nil {
+			return fmt.Errorf(
+				"ScriptRef.UnmarshalCBOR: validate definite byte string: %w",
+				err,
+			)
+		}
 	}
 	var script Script
 	switch rawScript.Type {
@@ -865,6 +909,7 @@ type wellFormedScriptKey struct {
 // again each time block forging revalidates a mempool transaction. Failures
 // are never recorded.
 var wellFormedScripts = struct {
+	// RWMutex guards keys, both the map and its replacement.
 	sync.RWMutex
 	keys map[wellFormedScriptKey]struct{}
 }{keys: make(map[wellFormedScriptKey]struct{})}
@@ -1110,39 +1155,19 @@ func (n NativeScript) Item() any {
 func (n *NativeScript) UnmarshalCBOR(data []byte) error {
 	n.SetCbor(data)
 	raw := n.Cbor()
-	decoded, _, err := parseNativeScriptReference(raw, 0)
+	decoded, _, err := parseNativeScript(raw, 0)
 	if err != nil {
 		return fmt.Errorf(
 			"NativeScript.UnmarshalCBOR: parse native script reference: %w",
 			err,
 		)
 	}
-	*n = decoded.nativeScript()
+	*n = decoded
 	n.SetCborReference(raw)
 	return nil
 }
 
-// nativeScriptReference keeps every nested script's CBOR as a slice of the
-// root NativeScript's owned buffer.
-type nativeScriptReference struct {
-	cbor.DecodeStoreCbor
-	item any
-}
-
-type nativeScriptListReference struct {
-	cbor.StructAsArray
-	Type    uint
-	Scripts []nativeScriptReference
-}
-
-type nativeScriptNofKReference struct {
-	cbor.StructAsArray
-	Type    uint
-	N       int64
-	Scripts []nativeScriptReference
-}
-
-// parseNativeScriptReference decodes the native script at the start of data
+// parseNativeScript decodes the native script at the start of data
 // and returns it with the number of bytes it occupies. Container scripts are
 // walked in place rather than handed whole to the CBOR decoder, which would
 // re-validate every nested script at each level and make decode time
@@ -1151,11 +1176,11 @@ type nativeScriptNofKReference struct {
 //
 // Every script level occupies two CBOR nesting levels (its own array and its
 // child list), so the depth bound matches the decoder's cbor.MaxNestedLevels.
-func parseNativeScriptReference(
+func parseNativeScript(
 	data []byte,
 	depth int,
-) (nativeScriptReference, int, error) {
-	var ret nativeScriptReference
+) (NativeScript, int, error) {
+	var ret NativeScript
 	if 2*depth+2 > cbor.MaxNestedLevels {
 		return ret, 0, errors.New("native script nesting is too deep")
 	}
@@ -1238,14 +1263,17 @@ func parseNativeScriptReference(
 		pos++
 	}
 	ret.SetCborReference(data[:pos:pos])
-	if id == 3 {
-		ret.item = &nativeScriptNofKReference{
+	switch id {
+	case 3:
+		ret.item = &NativeScriptNofK{
 			Type:    id,
 			N:       threshold,
 			Scripts: children,
 		}
-	} else {
-		ret.item = &nativeScriptListReference{Type: id, Scripts: children}
+	case 1:
+		ret.item = &NativeScriptAll{Type: id, Scripts: children}
+	default:
+		ret.item = &NativeScriptAny{Type: id, Scripts: children}
 	}
 	return ret, pos, nil
 }
@@ -1256,7 +1284,7 @@ func parseNativeScriptReference(
 func parseNativeScriptChildren(
 	data []byte,
 	depth int,
-) ([]nativeScriptReference, int, error) {
+) ([]NativeScript, int, error) {
 	if len(data) == 0 {
 		return nil, 0, errors.New("native script child list is missing")
 	}
@@ -1265,11 +1293,12 @@ func parseNativeScriptChildren(
 		return nil, 0, errors.New("native script children must be an array")
 	}
 	pos := int(headerLength)
-	// No preallocation from the declared length: each nesting level would
-	// reserve capacity for the rest of the buffer before its first child is
-	// read, so a chain of lists with oversized lengths costs memory
-	// quadratic in depth. append grows only with children actually parsed.
-	var children []nativeScriptReference
+	var children []NativeScript
+	// Bound reservations so oversized declared lengths at every nesting level
+	// cannot make a short, deeply nested script retain quadratic storage.
+	if !indefinite && length > 1 && length <= 8 {
+		children = make([]NativeScript, 0, length)
+	}
 	for i := 0; indefinite || i < length; i++ {
 		if pos >= len(data) {
 			return nil, 0, errors.New("native script child list is truncated")
@@ -1277,7 +1306,7 @@ func parseNativeScriptChildren(
 		if indefinite && data[pos] == 0xff {
 			return children, pos + 1, nil
 		}
-		child, consumed, err := parseNativeScriptReference(
+		child, consumed, err := parseNativeScript(
 			data[pos:],
 			depth+1,
 		)
@@ -1288,34 +1317,6 @@ func parseNativeScriptChildren(
 		pos += consumed
 	}
 	return children, pos, nil
-}
-
-func (n nativeScriptReference) nativeScript() NativeScript {
-	ret := NativeScript{item: n.item}
-	ret.SetCborReference(n.Cbor())
-	switch item := n.item.(type) {
-	case *nativeScriptListReference:
-		scripts := make([]NativeScript, len(item.Scripts))
-		for i := range item.Scripts {
-			scripts[i] = item.Scripts[i].nativeScript()
-		}
-		if item.Type == 1 {
-			ret.item = &NativeScriptAll{Type: item.Type, Scripts: scripts}
-		} else {
-			ret.item = &NativeScriptAny{Type: item.Type, Scripts: scripts}
-		}
-	case *nativeScriptNofKReference:
-		scripts := make([]NativeScript, len(item.Scripts))
-		for i := range item.Scripts {
-			scripts[i] = item.Scripts[i].nativeScript()
-		}
-		ret.item = &NativeScriptNofK{
-			Type:    item.Type,
-			N:       item.N,
-			Scripts: scripts,
-		}
-	}
-	return ret
 }
 
 // ValidatePreAllegraNativeScripts rejects native-script forms that are not
@@ -1396,18 +1397,6 @@ func validateNativeScriptConstructor(
 		return fmt.Errorf(
 			"native script constructor %d is not supported in this era",
 			constructor,
-		)
-	}
-	// Dijkstra (protocol version 12) is the first era whose maximum
-	// constructor is nativeScriptRequireGuardConstructor, and the first in
-	// which the reference ledger accepts indefinite-length byte strings
-	// (decodeBytesDefOrIndef). Earlier eras accept only the definite form.
-	if pubkey, ok := item.(*NativeScriptPubkey); ok &&
-		pubkey.hashIndefinite &&
-		maxConstructor < nativeScriptRequireGuardConstructor {
-		return errors.New(
-			"decode native script key hash: " +
-				"expected a definite-length byte string",
 		)
 	}
 	switch item := script.Item().(type) {
@@ -1515,18 +1504,11 @@ type NativeScriptPubkey struct {
 	cbor.StructAsArray
 	Type uint
 	Hash []byte
-	// hashIndefinite records that Hash was encoded as an indefinite-length
-	// byte string. The reference ledger reads byte strings with
-	// decodeBytesDefOrIndef from protocol version 12 (Dijkstra) and with
-	// decodeBytesDefinite before it, so the era validation rejects this
-	// form for earlier eras (see validateNativeScriptConstructor).
-	hashIndefinite bool
 }
 
-// UnmarshalCBOR requires the signature hash to match its ledger-defined width.
-// The hash may be a definite- or an indefinite-length byte string; whether
-// the indefinite form is allowed depends on the era and is checked by
-// ValidateNativeScriptConstructors.
+// UnmarshalCBOR requires the signature hash to match its ledger-defined width
+// and to be a definite-length byte string, which is all the reference
+// ledger's decodeBytes accepts in any era.
 func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 	// Check the element count before decoding into a slice, which
 	// allocates in proportion to the item count. For an indefinite array
@@ -1554,23 +1536,7 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 			len(fields),
 		)
 	}
-	_, _, hashIndefinite, err := byteStringHeader(fields[1])
-	if err != nil {
-		return fmt.Errorf("decode native script key hash: %w", err)
-	}
-	if hashIndefinite {
-		var hash [Blake2b224Size]byte
-		if err := unmarshalByteStringDefOrIndef(
-			fields[1],
-			hash[:],
-			"native script key hash",
-		); err != nil {
-			return fmt.Errorf(
-				"NativeScriptPubkey.UnmarshalCBOR: unmarshal byte string def or indef: %w",
-				err,
-			)
-		}
-	} else if err := validateFixedLengthByteString(
+	if err := validateFixedLengthByteString(
 		fields[1],
 		Blake2b224Size,
 		"native script key hash",
@@ -1595,7 +1561,6 @@ func (s *NativeScriptPubkey) UnmarshalCBOR(data []byte) error {
 			len(decoded.Hash),
 		)
 	}
-	decoded.hashIndefinite = hashIndefinite
 	*s = NativeScriptPubkey(decoded)
 	return nil
 }
@@ -1665,21 +1630,15 @@ type NativeScriptInvalidHereafter struct {
 	Slot uint64
 }
 
-// nativeScriptRequireGuardConstructor is the Dijkstra-era script_require_guard
-// constructor, the highest native-script constructor of that era.
-const nativeScriptRequireGuardConstructor = 6
-
 type NativeScriptRequireGuard struct {
 	cbor.StructAsArray
 	Type       uint
 	Credential Credential
 }
 
-// UnmarshalCBOR decodes script_require_guard = [6, credential]. The
-// constructor exists only from Dijkstra (protocol version 12), where the
-// reference ledger reads byte strings with decodeBytesDefOrIndef, so the
-// credential hash may be a definite- or indefinite-length byte string.
-// Earlier eras reject the constructor in ValidateNativeScriptConstructors.
+// UnmarshalCBOR decodes script_require_guard = [6, credential]. The credential
+// hash must be a definite-length byte string. The constructor exists only
+// from Dijkstra; earlier eras reject it in ValidateNativeScriptConstructors.
 func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 	// Bound the element count, definite or indefinite, before decoding
 	// into a slice (see NativeScriptPubkey.UnmarshalCBOR).
@@ -1713,7 +1672,7 @@ func (s *NativeScriptRequireGuard) UnmarshalCBOR(data []byte) error {
 			err,
 		)
 	}
-	if err := decoded.Credential.unmarshalCBOR(fields[1], true); err != nil {
+	if err := decoded.Credential.UnmarshalCBOR(fields[1]); err != nil {
 		return fmt.Errorf(
 			"NativeScriptRequireGuard.UnmarshalCBOR: decode credential: %w",
 			err,

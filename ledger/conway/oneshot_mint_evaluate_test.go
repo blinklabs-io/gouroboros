@@ -399,7 +399,7 @@ func TestDeab9ef3RedeemerEncodingOnlyDifference(t *testing.T) {
 		ExUnits: redeemerValue.ExUnits,
 	}
 	postCtx := script.NewScriptContextV3(txInfoV3, postRedeemer, purpose)
-	postCtxData := postCtx.ToPlutusData()
+	postCtxData := mustToPlutusData(t, postCtx)
 
 	// Bypass run: Normalize disabled at BOTH sites. Deep-copy the builder's
 	// txInfoV3 (its redeemers map was normalized by context.go:808) and set
@@ -430,7 +430,7 @@ func TestDeab9ef3RedeemerEncodingOnlyDifference(t *testing.T) {
 		Redeemer:   bypassRedeemer,
 		ScriptInfo: purpose.ToScriptInfo(),
 	}
-	bypassCtxData := bypassCtx.ToPlutusData()
+	bypassCtxData := mustToPlutusData(t, bypassCtx)
 
 	postEnc, err := data.Encode(postCtxData)
 	if err != nil {
@@ -544,7 +544,7 @@ func TestDeab9ef3RedeemerEncodingOnlyDifference(t *testing.T) {
 		},
 		purpose,
 	)
-	ctorEnc, err := data.Encode(ctorCtx.ToPlutusData())
+	ctorEnc, err := data.Encode(mustToPlutusData(t, ctorCtx))
 	if err != nil {
 		t.Fatalf("encode constructor ctx: %v", err)
 	}
@@ -556,7 +556,7 @@ func TestDeab9ef3RedeemerEncodingOnlyDifference(t *testing.T) {
 		)
 	}
 	if _, err := plutusScript.Evaluate(
-		ctorCtx.ToPlutusData(), redeemerValue.ExUnits, evalContext,
+		mustToPlutusData(t, ctorCtx), redeemerValue.ExUnits, evalContext,
 	); err != nil {
 		t.Fatalf("constructor-built context failed to evaluate: %v", err)
 	}

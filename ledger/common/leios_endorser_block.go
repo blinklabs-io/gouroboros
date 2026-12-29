@@ -295,15 +295,13 @@ func decodeLeiosTransactionReferences(
 				break
 			}
 		}
-		// The reference decodes each entry with decodeBytes and decodeWord32
-		// at protocol version 12. decodeBytes is then decodeBytesDefOrIndef,
-		// so the hash may be an indefinite-length byte string. Neither accepts
-		// a tagged value, so a bignum size is refused too.
+		// The reference decodes each entry with decodeBytes and decodeWord32.
+		// Neither accepts an indefinite-length item or a tagged value, so a
+		// chunked hash and a bignum size are refused.
 		if err := requireLeiosHead(
 			raw,
 			dec.Position(),
 			cbor.CborTypeByteString,
-			true,
 		); err != nil {
 			return nil, fmt.Errorf(
 				"decode leios transaction reference %d hash: %w",
@@ -340,7 +338,6 @@ func decodeLeiosTransactionReferences(
 			raw,
 			dec.Position(),
 			cborTypeUnsignedInt,
-			false,
 		); err != nil {
 			return nil, fmt.Errorf(
 				"decode leios transaction reference %d size: %w",
@@ -384,12 +381,11 @@ func decodeLeiosTransactionReferences(
 }
 
 // requireLeiosHead checks that the data item at pos has the given major type
-// and a definite argument of any width, or an indefinite length when allowed.
+// and a definite argument of any width.
 func requireLeiosHead(
 	raw []byte,
 	pos int,
 	major uint8,
-	allowIndefinite bool,
 ) error {
 	if pos < 0 || pos >= len(raw) {
 		return errors.New("unexpected end of data")
@@ -400,9 +396,6 @@ func requireLeiosHead(
 	}
 	// Additional information 24-27 carries a 1-8 byte argument; 28-30 are
 	// reserved and 31 marks an indefinite length.
-	if allowIndefinite && head&0x1f == 31 {
-		return nil
-	}
 	if head&0x1f > 27 {
 		return errors.New("indefinite or reserved CBOR head")
 	}

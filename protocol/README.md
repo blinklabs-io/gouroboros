@@ -115,8 +115,8 @@ Init → Idle → (request/reply cycle)
   A server with no vote for a blocking request sends `MsgAwaitReply`, then
   IDs or `MsgServerIdle`; the client's `Sync` asks again after
   `MsgServerIdle`.
-  `WithPerasVotesConfig` advertises the Peras flag in node-to-node versions 16
-  and 17, and protocol 17 starts only when the remote peer advertises the same
+  `WithPerasVotesConfig` advertises the Peras flag from node-to-node version
+  17, and protocol 17 starts only when the remote peer advertises the same
   capability. The existing `Vote` helper preserves CIP-0140 revision
   `eb6796a`'s separate eight-field draft record.
 
@@ -144,10 +144,13 @@ protoOptions := protocol.ProtocolOptions{
 }
 
 // Create protocol config with callbacks
-cfg := chainsync.NewConfig(
+cfg, err := chainsync.NewConfig(
     chainsync.WithRollForwardFunc(handleRollForward),
     chainsync.WithRollBackwardFunc(handleRollBackward),
 )
+if err != nil {
+    return err
+}
 
 // Create protocol instance
 cs := chainsync.New(protoOptions, &cfg)

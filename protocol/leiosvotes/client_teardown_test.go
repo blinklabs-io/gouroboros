@@ -51,7 +51,7 @@ func handlerBlockedInVoteDelivery() bool {
 func TestClientStopsAfterVoteCallbackErrorWithVoteInFlight(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(1),
 		WithRequestNextCount(2),
 		WithVoteFunc(func(CallbackContext, Vote) error {
@@ -67,7 +67,7 @@ func TestClientStopsAfterVoteCallbackErrorWithVoteInFlight(t *testing.T) {
 	})
 	m := muxer.New(conn)
 	t.Cleanup(func() { _ = m.Stop(context.Background()) })
-	client := NewClient(protocol.ProtocolOptions{
+	client := mustNewClient(protocol.ProtocolOptions{
 		ConnectionId: testConnectionId(),
 		Muxer:        m,
 		ErrorChan:    make(chan error, 4),

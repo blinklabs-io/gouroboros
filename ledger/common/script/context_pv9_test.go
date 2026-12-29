@@ -95,7 +95,7 @@ func TestTxInfoV3CertificateTranslationUsesProtocolVersion(t *testing.T) {
 			ProtocolVersionMajor: tc.major,
 			Mint:                 common.MultiAsset[common.MultiAssetTypeMint]{},
 		}
-		fields := info.ToPlutusData().(*data.Constr).Fields()
+		fields := mustToPlutusData(t, info).(*data.Constr).Fields()
 		translated := fields[5].(*data.List).Items()[0].(*data.Constr).Fields()[1]
 		require.Equal(t, tc.want, translated)
 	}
@@ -119,7 +119,7 @@ func TestScriptPurposeCertificateTranslationUsesProtocolVersion(t *testing.T) {
 		common.ProtocolVersionConway,
 	)
 	require.NoError(t, err)
-	purposeData := purpose.ToPlutusData().(*data.Constr)
+	purposeData := mustToPlutusData(t, purpose).(*data.Constr)
 	certificateData := purposeData.Fields()[1].(*data.Constr)
 	require.Equal(t, data.NewConstr(1), certificateData.Fields()[1])
 }

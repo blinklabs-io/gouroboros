@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,6 +270,183 @@ func dijkstraBlockWithBody(t *testing.T, txCount int, cert any) []byte {
 	return append(block, body...)
 }
 
+// dijkstraBlockWithRawFields is dijkstraBlockWithBody with the Leios and
+// Peras certificate fields given as encoded CBOR.
+func dijkstraBlockWithRawFields(t *testing.T, leios, peras []byte) []byte {
+	t.Helper()
+	valid := dijkstraBlockWithBody(t, 0, nil)
+	// The body ends [<empty tx list>, null, null].
+	require.Equal(
+		t,
+		[]byte{0x83, 0x9a, 0, 0, 0, 0, 0xf6, 0xf6},
+		valid[len(valid)-8:],
+	)
+	return slices.Concat(valid[:len(valid)-2], leios, peras)
+}
+
+// chunkedBytes encodes b as an indefinite-length byte string of two chunks.
+func chunkedBytes(b []byte) []byte {
+	head := len(b) / 2
+	chunk := func(p []byte) []byte {
+		out, err := cbor.Encode(p)
+		if err != nil {
+			panic(err)
+		}
+		return out
+	}
+	return slices.Concat(
+		[]byte{0x5f}, chunk(b[:head]), chunk(b[head:]), []byte{0xff},
+	)
+}
+
+// A chunked byte string in the Leios signers or the Peras certificate is an
+// encoding the ledger does not accept: the decoder read the whole layout, so
+// the block must not take the raw fallback, where a tampered body would skip
+// the body-hash check.
+func TestBlockLayoutRepresentableKeepsChunkedByteRejection(t *testing.T) {
+	t.Parallel()
+	signers := []byte{0x01, 0x02}
+	aggregate := make([]byte, common.LeiosBlsSignatureSize)
+	byteString := func(b []byte) []byte {
+		out, err := cbor.Encode(b)
+		require.NoError(t, err)
+		return out
+	}
+	cases := map[string][]byte{
+		"chunked peras certificate": dijkstraBlockWithRawFields(
+			t,
+			[]byte{0xf6},
+			chunkedBytes([]byte{0x01, 0x02, 0x03, 0x04}),
+		),
+		"chunked leios signers": dijkstraBlockWithRawFields(
+			t,
+			slices.Concat(
+				[]byte{0x82},
+				chunkedBytes(signers),
+				byteString(aggregate),
+			),
+			[]byte{0xf6},
+		),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ledger.NewBlockFromCbor(
+				ledger.BlockTypeDijkstra,
+				raw,
+				common.VerifyConfig{
+					SkipBodyHashValidation: true,
+					SkipHeaderValidation:   true,
+				},
+			)
+			require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
+			require.ErrorContains(t, err, "definite-length")
+			require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, raw))
+		})
+	}
+}
+
+// dijkstraBlockWithTx is a Dijkstra block whose body holds the one encoded
+// transaction tx.
+func dijkstraBlockWithTx(t *testing.T, tx []byte) []byte {
+	t.Helper()
+	valid := dijkstraBlockWithBody(t, 0, nil)
+	// The body ends [<empty tx list>, null, null].
+	require.Equal(
+		t,
+		[]byte{0x83, 0x9a, 0, 0, 0, 0, 0xf6, 0xf6},
+		valid[len(valid)-8:],
+	)
+	return slices.Concat(
+		valid[:len(valid)-8],
+		[]byte{0x83, 0x81},
+		tx,
+		[]byte{0xf6, 0xf6},
+	)
+}
+
+// A chunked key hash, require-guard credential hash or reference script byte
+// string inside a transaction is an encoding the ledger does not accept. The
+// decoder read the whole layout, so the block must not take the raw fallback.
+func TestBlockLayoutRepresentableKeepsChunkedTransactionByteRejection(
+	t *testing.T,
+) {
+	t.Parallel()
+	byteString := func(b []byte) []byte {
+		out, err := cbor.Encode(b)
+		require.NoError(t, err)
+		return out
+	}
+	hash := bytes.Repeat([]byte{0xab}, common.Blake2b224Size)
+	// tx is [{0: [], 1: [], 2: 0}, witnessSet, null, true].
+	withWitnessSet := func(witnessSet []byte) []byte {
+		return slices.Concat(
+			[]byte{0x84, 0xa3, 0x00, 0x80, 0x01, 0x80, 0x02, 0x00},
+			witnessSet,
+			[]byte{0xf6, 0xf5},
+		)
+	}
+	// {1: [script]}
+	nativeScript := func(script []byte) []byte {
+		return withWitnessSet(slices.Concat([]byte{0xa1, 0x01, 0x81}, script))
+	}
+	// A transaction with one output carrying the reference script field.
+	withScriptRef := func(scriptRef []byte) []byte {
+		address := slices.Concat(
+			[]byte{0x58, 0x1d, 0x61},
+			bytes.Repeat([]byte{0x11}, 28),
+		)
+		output := slices.Concat(
+			[]byte{0xa3, 0x00}, address, []byte{0x01, 0x00, 0x03},
+			[]byte{0xd8, 0x18}, byteString(scriptRef),
+		)
+		input := slices.Concat(
+			[]byte{0x82}, byteString(bytes.Repeat([]byte{0x22}, 32)), []byte{0x00},
+		)
+		return slices.Concat(
+			[]byte{0x84, 0xa3, 0x00, 0x81}, input,
+			[]byte{0x01, 0x81}, output, []byte{0x02, 0x00},
+			[]byte{0xa0, 0xf6, 0xf5},
+		)
+	}
+	cases := map[string]func(encode func([]byte) []byte) []byte{
+		"native script key hash": func(e func([]byte) []byte) []byte {
+			return nativeScript(slices.Concat([]byte{0x82, 0x00}, e(hash)))
+		},
+		"require-guard credential hash": func(e func([]byte) []byte) []byte {
+			return nativeScript(
+				slices.Concat([]byte{0x82, 0x06, 0x82, 0x01}, e(hash)),
+			)
+		},
+		"reference script bytes": func(e func([]byte) []byte) []byte {
+			return withScriptRef(
+				slices.Concat([]byte{0x82, 0x03}, e([]byte{1, 2, 3, 4})),
+			)
+		},
+	}
+	verify := common.VerifyConfig{
+		SkipBodyHashValidation: true,
+		SkipHeaderValidation:   true,
+	}
+	for name, build := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			valid := dijkstraBlockWithTx(t, build(byteString))
+			_, err := ledger.NewBlockFromCbor(
+				ledger.BlockTypeDijkstra, valid, verify,
+			)
+			require.NoError(t, err)
+			require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, valid))
+
+			raw := dijkstraBlockWithTx(t, build(chunkedBytes))
+			_, err = ledger.NewBlockFromCbor(ledger.BlockTypeDijkstra, raw, verify)
+			require.ErrorContains(t, err, "definite-length")
+			require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
+			require.True(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, raw))
+		})
+	}
+}
+
 // A body that breaks a CDDL bound was read in full, so its rejection is a
 // validation verdict and the block must not take the raw fallback.
 func TestBlockLayoutRepresentableBoundViolation(t *testing.T) {
@@ -317,4 +495,42 @@ func TestBlockLayoutRepresentableControls(t *testing.T) {
 	fixture, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
 	require.NoError(t, err)
 	require.False(t, blockLayoutRepresentable(ledger.BlockTypeDijkstra, fixture))
+}
+
+// A Conway block the decoder read in full but refused for an encoding the
+// ledger does not accept, here tag 55799 on a transaction body, keeps its
+// rejection: it must not reach the raw fallback, where a tampered body would
+// skip the body-hash check.
+func TestBlockLayoutRepresentableKeepsEncodingRejection(t *testing.T) {
+	t.Parallel()
+	blockCbor, err := hex.DecodeString(strings.TrimSpace(testdata.ConwayBlockHex))
+	require.NoError(t, err)
+	var components []cbor.RawMessage
+	_, err = cbor.Decode(blockCbor, &components)
+	require.NoError(t, err)
+	if len(components) < 2 {
+		t.Fatalf("block has %d components", len(components))
+	}
+	var bodies []cbor.RawMessage
+	_, err = cbor.Decode(components[1], &bodies)
+	require.NoError(t, err)
+	if len(bodies) == 0 {
+		t.Fatal("block has no transaction bodies")
+	}
+	bodies[0] = append([]byte{0xd9, 0xd9, 0xf7}, bodies[0]...)
+	components[1], err = cbor.Encode(bodies)
+	require.NoError(t, err)
+	tagged, err := cbor.Encode(components)
+	require.NoError(t, err)
+
+	_, err = ledger.NewBlockFromCbor(
+		ledger.BlockTypeConway,
+		tagged,
+		common.VerifyConfig{
+			SkipBodyHashValidation: true,
+			SkipHeaderValidation:   true,
+		},
+	)
+	require.ErrorIs(t, err, common.ErrDecodeNotAccepted)
+	require.True(t, blockLayoutRepresentable(ledger.BlockTypeConway, tagged))
 }

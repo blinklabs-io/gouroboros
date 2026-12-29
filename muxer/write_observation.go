@@ -155,6 +155,9 @@ func (r *WriteRecorder) Snapshot() []WriteRecord {
 // message with Abandon; canceling an enqueue context after enqueue does not
 // retract bytes that may already be owned by the muxer.
 type WriteTrace struct {
+	// mu guards record, writing and abandonRequested once ready is set;
+	// Begin initializes record before that without it. recorder is set
+	// before ready and not changed afterwards.
 	mu               sync.Mutex
 	ready            atomic.Bool
 	lost             atomic.Bool

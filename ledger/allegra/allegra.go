@@ -216,11 +216,11 @@ func (b *AllegraBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *AllegraBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf("AllegraBlock.Utxorpc: transaction: %w", err)
 		}
@@ -239,6 +239,13 @@ func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
 		Header: header,
 	}
 	return block, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *AllegraBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *AllegraBlock) BlockBodyHash() common.Blake2b256 {
@@ -330,8 +337,17 @@ func (b AllegraTransactionBody) MarshalCBOR() ([]byte, error) {
 		return b.Cbor(), nil
 	}
 	b.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tAllegraTransactionBody AllegraTransactionBody
+	encoded, err := cbor.Encode((*tAllegraTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AllegraTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -432,6 +448,15 @@ func (b *AllegraTransactionBody) AuxDataHash() *common.Blake2b256 {
 	return b.TxAuxDataHash
 }
 
+func (b *AllegraTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *AllegraTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
 }
@@ -669,6 +694,19 @@ func (t AllegraTransaction) Witnesses() common.TransactionWitnessSet {
 	return t.WitnessSet
 }
 
+func (t AllegraTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	tx, err := common.TransactionToUtxorpcV1Alpha(&t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Allegra transaction: %w", err)
+	}
+	return tx, nil
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t AllegraTransaction) Utxorpc() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(&t)
 	if err != nil {

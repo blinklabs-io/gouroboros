@@ -80,6 +80,7 @@ type evalContextCacheEntry struct {
 // its machine pool entry is removed once that caller releases it (see
 // machinePools).
 var evalContextCache = struct {
+	// Mutex guards entries and recency.
 	sync.Mutex
 	entries map[evalContextKey]*list.Element // value: *evalContextCacheEntry
 	recency list.List                        // front: most recently used
@@ -202,6 +203,7 @@ type machineCheckoutKey struct {
 // values copied out of the EvalContext. The entry, with its idle Machines, is
 // removed once the EvalContext is collected (see machinePools).
 type machinePoolEntry struct {
+	// mu guards idle.
 	mu          sync.Mutex
 	idle        []*cek.Machine[syn.DeBruijn]
 	constructed atomic.Int64

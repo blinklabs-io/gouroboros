@@ -33,13 +33,15 @@ type Client struct {
 	onceStart       sync.Once
 	onceStop        sync.Once
 	stopErr         error
-	// busyMutex holds one submission from its send until its answer, so
-	// the answer that arrives is the answer to the holder's message.
+	// busyMutex guards no field. It holds one submission from its send until
+	// its answer, so the answer that arrives is the answer to the holder's
+	// message.
 	busyMutex        sync.Mutex
 	submitResultChan chan error
-	// stopMutex orders a submission's queueing against Stop's MsgDone: a
-	// submission queued after MsgDone would never be sent, since StDone
-	// sends nothing, so it waits forever for an answer.
+	// stopMutex guards stopping and the write of stopErr, and orders a
+	// submission's queueing against Stop's MsgDone: a submission queued
+	// after MsgDone would never be sent, since StDone sends nothing, so it
+	// would wait forever for an answer.
 	stopMutex sync.Mutex
 	stopping  bool
 }

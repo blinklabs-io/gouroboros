@@ -333,11 +333,7 @@ func TestNativeScriptDecodeRejectsExtraFields(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestNativeScriptValidationRejectsIndefiniteKeyHash checks that an
-// indefinite-length key hash is outside the native-script domain of every era
-// before Dijkstra. The reference ledger accepts it from protocol version 12;
-// the era validation, not the era-agnostic decoder, enforces the split.
-func TestNativeScriptValidationRejectsIndefiniteKeyHash(t *testing.T) {
+func TestNativeScriptDecodeRejectsIndefiniteKeyHash(t *testing.T) {
 	indefiniteHash := append(
 		[]byte{0x5f, 0x58, 0x1c},
 		make([]byte, common.Blake2b224Size)...)
@@ -349,11 +345,7 @@ func TestNativeScriptValidationRejectsIndefiniteKeyHash(t *testing.T) {
 	require.NoError(t, err)
 	var script common.NativeScript
 	_, err = cbor.Decode(raw, &script)
-	require.NoError(t, err)
-	scripts := []common.NativeScript{script}
-	require.Error(t, common.ValidatePreAllegraNativeScripts(scripts))
-	require.Error(t, common.ValidateNativeScriptConstructors(scripts, 5))
-	require.NoError(t, common.ValidateNativeScriptConstructors(scripts, 6))
+	require.Error(t, err)
 }
 
 func TestNativeScriptRequireGuardEvaluation(t *testing.T) {
@@ -679,5 +671,72 @@ func TestNativeScriptNofKThresholdIsInt64(t *testing.T) {
 			"n=%d",
 			tc.n,
 		)
+	}
+}
+
+// The reference ledger reads script bytes, and the hashes of a native script,
+// with decodeBytes, which accepts only a definite-length byte string. A script
+// reference therefore refuses a chunked one inside its tag 24 payload.
+func TestScriptRefRejectsChunkedScriptBytes(t *testing.T) {
+	t.Parallel()
+	body := []byte{0x01, 0x02, 0x03, 0x04}
+	hash := bytes.Repeat([]byte{0xab}, common.Blake2b224Size)
+	definite := func(b []byte) []byte {
+		head := []byte{0x58, byte(len(b))}
+		if len(b) < 24 {
+			head = []byte{0x40 + byte(len(b))}
+		}
+		return append(head, b...)
+	}
+	chunked := func(b []byte) []byte {
+		half := len(b) / 2
+		out := []byte{0x5f}
+		out = append(out, definite(b[:half])...)
+		out = append(out, definite(b[half:])...)
+		return append(out, 0xff)
+	}
+	// payload wraps [scriptType, script] in the tag 24 byte string.
+	payload := func(scriptType byte, script []byte) []byte {
+		inner := append([]byte{0x82, scriptType}, script...)
+		return append(
+			[]byte{0xd8, 0x18, 0x58, byte(len(inner))},
+			inner...,
+		)
+	}
+	pubkey := func(h []byte) []byte {
+		return append([]byte{0x82, 0x00}, h...)
+	}
+	cases := map[string]func(encode func([]byte) []byte) []byte{
+		"native script key hash": func(e func([]byte) []byte) []byte {
+			return payload(0, pubkey(e(hash)))
+		},
+		"native script key hash nested in all": func(
+			e func([]byte) []byte,
+		) []byte {
+			return payload(0, append([]byte{0x82, 0x01, 0x81}, pubkey(e(hash))...))
+		},
+		"plutus v1 script": func(e func([]byte) []byte) []byte {
+			return payload(1, e(body))
+		},
+		"plutus v2 script": func(e func([]byte) []byte) []byte {
+			return payload(2, e(body))
+		},
+		"plutus v3 script": func(e func([]byte) []byte) []byte {
+			return payload(3, e(body))
+		},
+		"plutus v4 script": func(e func([]byte) []byte) []byte {
+			return payload(4, e(body))
+		},
+	}
+	for name, build := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ok common.ScriptRef
+			require.NoError(t, ok.UnmarshalCBOR(build(definite)))
+
+			var bad common.ScriptRef
+			err := bad.UnmarshalCBOR(build(chunked))
+			require.ErrorContains(t, err, "definite-length")
+		})
 	}
 }

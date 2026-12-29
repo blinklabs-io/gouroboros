@@ -202,6 +202,7 @@ func TestReadLoopLimitsRepliesToOutstandingPipelinedRequests(t *testing.T) {
 			p.pendingBytesMu.Lock()
 			p.pendingPipelinedRequests--
 			p.pendingPipelinedReplies--
+			p.signalAdmissionChangedLocked()
 			p.pendingBytesMu.Unlock()
 		case <-time.After(time.Second):
 			t.Fatal("readLoop did not enqueue an accounted pipelined reply")
@@ -233,7 +234,6 @@ func TestReadLoopConsumesPeerAgencyBeforeNextCoalescedReply(t *testing.T) {
 	require.NotNil(t, segment)
 	segments <- segment
 	var decodeCalls int
-	handled := make(chan Message, 1)
 	allowNextRequest := make(chan struct{})
 	defer close(allowNextRequest)
 	var p *Protocol
@@ -246,8 +246,7 @@ func TestReadLoopConsumesPeerAgencyBeforeNextCoalescedReply(t *testing.T) {
 				decodeCalls++
 				return &MessageBase{MessageType: uint8(messageType)}, nil
 			},
-			MessageHandlerFunc: func(msg Message) error {
-				handled <- msg
+			MessageHandlerFunc: func(Message) error {
 				<-allowNextRequest
 				return p.transitionState(&MessageBase{MessageType: requestType})
 			},
@@ -289,20 +288,19 @@ func TestReadLoopConsumesPeerAgencyBeforeNextCoalescedReply(t *testing.T) {
 	go p.readLoop()
 	t.Cleanup(func() { _ = p.Stop(context.Background()) })
 
-	select {
-	case msg := <-handled:
-		require.Equal(t, replyType, msg.Type())
-	case <-time.After(time.Second):
-		t.Fatal("recvLoop did not handle the first peer reply")
-	}
+	// Rejecting the second reply stops the protocol, which can keep recvLoop
+	// from reaching the handler for the first one, so only the rejection is
+	// waited for. The timeout is a failure bound, not an expected duration.
 	select {
 	case err := <-errorChan:
 		require.ErrorContains(t, err, "without peer agency")
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal(
 			"readLoop queued a second reply under the consumed agency grant",
 		)
 	}
+	// The first reply was applied, and returned agency to this side.
+	require.Equal(t, idle, p.getCurrentState())
 	require.Equal(t, 1, decodeCalls)
 }
 

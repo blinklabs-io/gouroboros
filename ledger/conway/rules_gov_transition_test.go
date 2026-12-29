@@ -1403,10 +1403,14 @@ func mkProposalsTx(
 ) *conway.ConwayTransaction {
 	t.Helper()
 	tx := &conway.ConwayTransaction{}
-	for _, action := range actions {
+	for idx, action := range actions {
+		// The deposit is the proposal's index so that proposals in one
+		// transaction are distinct; a body cannot carry duplicate
+		// proposal procedures.
 		tx.Body.TxProposalProcedures = append(
 			tx.Body.TxProposalProcedures,
 			conway.ConwayProposalProcedure{
+				PPDeposit:       uint64(idx),
 				PPRewardAccount: testAccountAddress(t),
 				PPGovAction:     conway.ConwayGovAction{Action: action},
 			},

@@ -261,6 +261,7 @@ func TestPerasVotesHandshakeNegotiation(t *testing.T) {
 		clientOn    bool
 		serverOn    bool
 		wantEnabled bool
+		legacy      bool
 	}{
 		{
 			name: "both peers opt in", clientOn: true, serverOn: true,
@@ -269,6 +270,7 @@ func TestPerasVotesHandshakeNegotiation(t *testing.T) {
 		{name: "client only", clientOn: true},
 		{name: "server only", serverOn: true},
 		{name: "neither"},
+		{name: "legacy five fields", clientOn: true, serverOn: true, legacy: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			clientPipe, serverPipe := net.Pipe()
@@ -308,6 +310,15 @@ func TestPerasVotesHandshakeNegotiation(t *testing.T) {
 					ouroboros.WithPerasVotesConfig(perasvotes.Config{}),
 				)
 			}
+			if test.legacy {
+				versions := protocol.ProtocolVersionMap{16: protocol.VersionDataNtN16andUp{
+					CborNetworkMagic:                       42,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+				}}
+				clientOptions = append(clientOptions, ouroboros.WithProtocolVersionMap(versions))
+				serverOptions = append(serverOptions, ouroboros.WithProtocolVersionMap(versions))
+			}
+
 			go func() {
 				conn, err := ouroboros.NewConnection(clientOptions...)
 				results <- result{conn: conn, err: err}
@@ -333,7 +344,11 @@ func TestPerasVotesHandshakeNegotiation(t *testing.T) {
 			})
 			for _, conn := range connections {
 				version, _ := conn.ProtocolVersion()
-				require.Equal(t, uint16(17), version)
+				wantVersion := uint16(17)
+				if test.legacy {
+					wantVersion = 16
+				}
+				require.Equal(t, wantVersion, version)
 				if test.wantEnabled {
 					require.NotNil(t, conn.PerasVotes())
 				} else {
@@ -727,6 +742,16 @@ func TestConnectionQueryMode(t *testing.T) {
 		false,
 		false,
 	)
+	proposalVersionMap := protocol.GetProtocolVersionMap(
+		protocol.ProtocolModeNodeToClient, ouroboros_mock.MockNetworkMagic,
+		protocol.DiffusionModeInitiatorOnly, false, true,
+	)
+	for version, data := range proposalVersionMap {
+		if !data.Query() {
+			delete(proposalVersionMap, version)
+		}
+	}
+
 	mockConn := ouroboros_mock.NewConnection(
 		ouroboros_mock.ProtocolRoleClient,
 		[]ouroboros_mock.ConversationEntry{
@@ -744,6 +769,7 @@ func TestConnectionQueryMode(t *testing.T) {
 		ouroboros.WithConnection(mockConn),
 		ouroboros.WithNetworkMagic(ouroboros_mock.MockNetworkMagic),
 		ouroboros.WithQueryMode(true),
+		ouroboros.WithProtocolVersionMap(proposalVersionMap),
 	)
 	require.NoError(
 		t,
@@ -889,7 +915,7 @@ func TestErrorOnUngracefulClose(t *testing.T) {
 	var releaseCallback sync.Once
 	release := func() { releaseCallback.Do(func() { close(callbackDone) }) }
 	defer release()
-	chainSyncCfg := chainsync.NewConfig(
+	chainSyncCfg := mustChainSyncConfig(
 		chainsync.WithFindIntersectFunc(
 			func(ctx chainsync.CallbackContext, _ []pcommon.Point) (pcommon.Point, chainsync.Tip, error) {
 				callbackEntered <- ctx.ConnectionDoneChan
@@ -976,4 +1002,248 @@ func TestErrorOnUngracefulClose(t *testing.T) {
 
 	release()
 	require.NoError(t, oConn.Close(context.Background()))
+}
+
+func TestConnectionProtocolVersionMap(t *testing.T) {
+	t.Parallel()
+	const magic = 42
+	defaults := protocol.GetProtocolVersionMap(protocol.ProtocolModeNodeToNode,
+		magic, protocol.DiffusionModeInitiatorOnly, false, false)
+	legacyData := &protocol.VersionDataNtN16andUp{
+		CborNetworkMagic:                       magic,
+		CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+	}
+	legacy := protocol.ProtocolVersionMap{16: legacyData}
+	option := ouroboros.WithProtocolVersionMap(legacy)
+	delete(legacy, 16)
+	legacyData.CborNetworkMagic = 99
+	for _, tc := range []struct {
+		name     string
+		versions protocol.ProtocolVersionMap
+		options  []ouroboros.ConnectionOptionFunc
+	}{
+		{name: "default-four-fields", versions: defaults},
+		{name: "legacy-five-fields", versions: protocol.ProtocolVersionMap{16: protocol.VersionDataNtN16andUp{
+			CborNetworkMagic:                       magic,
+			CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+		}}, options: []ouroboros.ConnectionOptionFunc{option}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, server := range []bool{false, true} {
+				for range 2 {
+					role := ouroboros_mock.ProtocolRoleClient
+					if server {
+						role = ouroboros_mock.ProtocolRoleServer
+					}
+					conversation := []ouroboros_mock.ConversationEntry{
+						ouroboros_mock.ConversationEntryInput{
+							ProtocolId:      handshake.ProtocolId,
+							MsgFromCborFunc: handshake.NewMsgFromCbor,
+							Message: handshake.NewMsgProposeVersions(
+								tc.versions,
+							),
+						},
+						ouroboros_mock.ConversationEntryOutput{
+							ProtocolId: handshake.ProtocolId,
+							IsResponse: true,
+							Messages: []protocol.Message{
+								handshake.NewMsgAcceptVersion(
+									16,
+									tc.versions[16],
+								),
+							},
+						},
+					}
+					if server {
+						conversation = []ouroboros_mock.ConversationEntry{
+							ouroboros_mock.ConversationEntryOutput{
+								ProtocolId: handshake.ProtocolId,
+								Messages: []protocol.Message{
+									handshake.NewMsgProposeVersions(
+										protocol.ProtocolVersionMap{
+											16: tc.versions[16],
+										},
+									),
+								},
+							},
+							ouroboros_mock.ConversationEntryInput{
+								ProtocolId:      handshake.ProtocolId,
+								IsResponse:      true,
+								MsgFromCborFunc: handshake.NewMsgFromCbor,
+								Message: handshake.NewMsgAcceptVersion(
+									16,
+									tc.versions[16],
+								),
+							},
+						}
+					}
+					mockConn := ouroboros_mock.NewConnection(role, conversation)
+
+					options := []ouroboros.ConnectionOptionFunc{
+						ouroboros.WithConnection(mockConn),
+						ouroboros.WithNetworkMagic(magic),
+						ouroboros.WithNodeToNode(true),
+						ouroboros.WithDelayProtocolStart(true),
+						ouroboros.WithServer(server),
+					}
+					options = append(options, tc.options...)
+					conn, err := ouroboros.NewConnection(options...)
+					require.NoError(t, err)
+					version, data := conn.ProtocolVersion()
+					require.EqualValues(t, 16, version)
+					require.Equal(t, tc.versions[16], data)
+					require.NoError(t, conn.Close(t.Context()))
+				}
+			}
+		})
+	}
+}
+
+func TestConnectionProtocolVersionMapRejectsConflicts(t *testing.T) {
+	t.Parallel()
+	valid := protocol.VersionDataNtN16andUp{
+		CborNetworkMagic:                       42,
+		CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+	}
+	for _, tc := range []struct {
+		name     string
+		versions protocol.ProtocolVersionMap
+		options  []ouroboros.ConnectionOptionFunc
+	}{
+		{name: "empty", versions: protocol.ProtocolVersionMap{}},
+		{name: "nil", versions: nil},
+		{name: "nil-entry", versions: protocol.ProtocolVersionMap{16: nil}},
+		{name: "unknown-version", versions: protocol.ProtocolVersionMap{99: valid}},
+		{name: "wrong-mode", versions: protocol.ProtocolVersionMap{32783: protocol.VersionDataNtC15andUp{CborNetworkMagic: 42}}},
+		{name: "wrong-magic", versions: protocol.ProtocolVersionMap{16: protocol.VersionDataNtN16andUp{CborNetworkMagic: 99}}},
+		{name: "wrong-diffusion", versions: protocol.ProtocolVersionMap{16: valid}, options: []ouroboros.ConnectionOptionFunc{ouroboros.WithFullDuplex(true)}},
+		{name: "wrong-query", versions: protocol.ProtocolVersionMap{16: valid}, options: []ouroboros.ConnectionOptionFunc{ouroboros.WithQueryMode(true)}},
+		{name: "wrong-peer-sharing", versions: protocol.ProtocolVersionMap{16: valid}, options: []ouroboros.ConnectionOptionFunc{ouroboros.WithPeerSharing(true)}},
+		{name: "peras-without-config", versions: protocol.ProtocolVersionMap{16: protocol.VersionDataNtN16andUp{CborNetworkMagic: 42, CborInitiatorAndResponderDiffusionMode: true, CborPerasSupport: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := []ouroboros.ConnectionOptionFunc{
+				ouroboros.WithNetworkMagic(42),
+				ouroboros.WithNodeToNode(true),
+				ouroboros.WithProtocolVersionMap(tc.versions),
+			}
+			opts = append(opts, tc.options...)
+			conn, err := ouroboros.NewConnection(opts...)
+			require.Error(t, err)
+			require.Nil(t, conn)
+		})
+	}
+}
+
+func TestConnectionProtocolVersionMapLocalModes(t *testing.T) {
+	t.Parallel()
+	for _, dmq := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dmq=%t", dmq), func(t *testing.T) {
+			versions := protocol.GetProtocolVersionMap(
+				protocol.ProtocolModeNodeToClient, 42,
+				protocol.DiffusionModeInitiatorOnly, false, false,
+			)
+			if dmq {
+				versions = protocol.GetProtocolVersionMapDMQNtC(42, false)
+			}
+			conn, err := ouroboros.NewConnection(
+				ouroboros.WithNetworkMagic(42), ouroboros.WithDMQ(dmq),
+				ouroboros.WithProtocolVersionMap(versions),
+			)
+			require.NoError(t, err)
+			require.NoError(t, conn.Close(t.Context()))
+		})
+	}
+}
+
+func TestConnectionProtocolVersionMapPeerSharing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		version uint16
+		fields  int
+		max     uint
+	}{
+		{"v11", 11, 4, protocol.PeerSharingModeV11PeerSharingPublic},
+		{"v12", 12, 4, protocol.PeerSharingModeV11PeerSharingPublic},
+		{"v13", 13, 4, protocol.PeerSharingModePeerSharingPublic},
+		{"v16-four", 16, 4, protocol.PeerSharingModePeerSharingPublic},
+		{"v16-five", 16, 5, protocol.PeerSharingModePeerSharingPublic},
+		{"v17", 17, 5, protocol.PeerSharingModePeerSharingPublic},
+	} {
+		for mode := uint(0); mode <= 3; mode++ {
+			t.Run(fmt.Sprintf("%s/mode=%d", tc.name, mode), func(t *testing.T) {
+				four := protocol.VersionDataNtN11to12{
+					CborNetworkMagic:                       42,
+					CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly,
+					CborPeerSharing:                        mode,
+				}
+				var value protocol.VersionData = four
+				if tc.version >= 13 {
+					value = protocol.VersionDataNtN13andUp{VersionDataNtN11to12: four}
+				}
+				if tc.fields == 5 {
+					value = protocol.VersionDataNtN16andUp{
+						CborNetworkMagic: 42, CborInitiatorAndResponderDiffusionMode: four.DiffusionMode(), CborPeerSharing: mode,
+					}
+				}
+				connection, err := ouroboros.NewConnection(
+					ouroboros.WithNodeToNode(true), ouroboros.WithNetworkMagic(42),
+					ouroboros.WithPeerSharing(mode != 0),
+					ouroboros.WithProtocolVersionMap(protocol.ProtocolVersionMap{tc.version: value}),
+				)
+				if mode > tc.max {
+					require.Error(t, err)
+					require.Nil(t, connection)
+					return
+				}
+				require.NoError(t, err)
+				require.NoError(t, connection.Close(t.Context()))
+			})
+		}
+	}
+}
+
+func TestConnectionQueryModeRejectsAcceptance(t *testing.T) {
+	t.Parallel()
+	for _, version := range []uint16{9 + protocol.ProtocolVersionNtCOffset, 15 + protocol.ProtocolVersionNtCOffset} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			versions := protocol.GetProtocolVersionMap(protocol.ProtocolModeNodeToClient, 42,
+				protocol.DiffusionModeInitiatorOnly, false, true)
+			raw := ouroboros_mock.NewConnection(ouroboros_mock.ProtocolRoleClient,
+				[]ouroboros_mock.ConversationEntry{
+					ouroboros_mock.ConversationEntryHandshakeRequestGeneric,
+					ouroboros_mock.ConversationEntryOutput{
+						ProtocolId: handshake.ProtocolId, IsResponse: true,
+						Messages: []protocol.Message{handshake.NewMsgAcceptVersion(version, versions[version])},
+					},
+				})
+			connection, err := ouroboros.NewConnection(ouroboros.WithConnection(raw),
+				ouroboros.WithNetworkMagic(42), ouroboros.WithQueryMode(true))
+			require.ErrorContains(t, err, "without a query reply")
+			require.Nil(t, connection)
+		})
+	}
+}
+
+func TestConnectionProtocolVersionMapCapabilityFloors(t *testing.T) {
+	t.Parallel()
+	for _, mixed := range []bool{false, true} {
+		versions := protocol.ProtocolVersionMap{9 + protocol.ProtocolVersionNtCOffset: protocol.VersionDataNtC9to14(42)}
+		if mixed {
+			versions[15+protocol.ProtocolVersionNtCOffset] = protocol.VersionDataNtC15andUp{CborNetworkMagic: 42, CborQuery: true}
+		}
+		connection, err := ouroboros.NewConnection(ouroboros.WithNetworkMagic(42),
+			ouroboros.WithQueryMode(true), ouroboros.WithProtocolVersionMap(versions))
+		require.ErrorContains(t, err, "does not support handshake queries")
+		require.Nil(t, connection)
+	}
+	versions := protocol.ProtocolVersionMap{16: protocol.VersionDataNtN16andUp{
+		CborNetworkMagic: 42, CborInitiatorAndResponderDiffusionMode: protocol.DiffusionModeInitiatorOnly, CborPerasSupport: true,
+	}}
+	connection, err := ouroboros.NewConnection(ouroboros.WithNetworkMagic(42),
+		ouroboros.WithNodeToNode(true), ouroboros.WithPerasVotesConfig(perasvotes.Config{}),
+		ouroboros.WithProtocolVersionMap(versions))
+	require.ErrorContains(t, err, "cannot advertise Peras support")
+	require.Nil(t, connection)
 }

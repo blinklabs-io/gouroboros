@@ -15,12 +15,15 @@
 package dijkstra
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
 const (
@@ -56,6 +59,16 @@ var (
 // errIndefiniteFound stops the scan pass at the first indefinite-length item.
 var errIndefiniteFound = errors.New("indefinite-length item found")
 
+// errIndefiniteByteString is returned for an indefinite-length byte string
+// outside Plutus data and metadata. It is an encoding the ledger does not
+// accept, which the decoder read in full, so a caller that classifies decode
+// failures keeps it a rejection.
+var errIndefiniteByteString = fmt.Errorf(
+	"%w: indefinite-length byte string is not allowed: "+
+		"expected a definite-length byte string",
+	common.ErrDecodeNotAccepted,
+)
+
 // DefiniteLengthContainers returns raw with every indefinite-length array and
 // map rewritten to its definite-length encoding, for decoding a standalone
 // value, such as a certificate or a governance action id, under Dijkstra
@@ -63,8 +76,9 @@ var errIndefiniteFound = errors.New("indefinite-length item found")
 // protocol version 12, while the shared decoders of the earlier eras accept
 // only the definite form. Byte and text strings are passed through as
 // written; whether an indefinite string is accepted is up to the decoder that
-// reads the result. raw is returned as is when it holds no indefinite
-// container.
+// reads the result, and the reference ledger accepts an indefinite byte
+// string only in Plutus data and metadata. raw is returned as is when it
+// holds no indefinite container.
 //
 // The result is for decoding only. A value whose hash covers its encoding
 // must keep the original bytes; the Dijkstra block, header, transaction and
@@ -78,8 +92,7 @@ func DefiniteLengthContainers(raw []byte) ([]byte, error) {
 // these containers in either form from protocol version 12, while this
 // package's shared decoders accept only the definite form, so a Dijkstra
 // decoder normalizes its input once and decodes the result. Byte and text
-// strings are passed through as written, and the destination decoder decides
-// whether an indefinite one is accepted. raw is returned as is when it holds
+// strings are passed through as written. raw is returned as is when it holds
 // no indefinite-length container.
 //
 // The result is for decoding only: a value that is hashed or re-encoded from
@@ -112,12 +125,55 @@ func definiteLengthForm(raw []byte, opaque ...[]int) ([]byte, error) {
 	if end != len(raw) {
 		return nil, errors.New("trailing data after CBOR item")
 	}
-	return out, nil
+	return rewrite.applyHeads(out), nil
+}
+
+// wireDefiniteForm is definiteLengthForm for the input of a Dijkstra decoder.
+// The reference ledger's decodeBytes accepts only definite-length byte
+// strings, including from protocol version 12, so it first refuses an
+// indefinite-length byte string outside the opaque paths. Plutus data and
+// metadata are read by decoders that accept one, and the decoder that retains
+// an opaque item applies its own rule to it.
+func wireDefiniteForm(raw []byte, opaque ...[]int) ([]byte, error) {
+	if err := rejectIndefiniteByteStrings(raw, opaque); err != nil {
+		return nil, err
+	}
+	return definiteLengthForm(raw, opaque...)
+}
+
+// rejectIndefiniteByteStrings returns errIndefiniteByteString when raw holds
+// an indefinite-length byte string outside the opaque paths. Input that is
+// malformed before such a byte string is accepted so the caller's decoder
+// reports it.
+func rejectIndefiniteByteStrings(raw []byte, opaque [][]int) error {
+	if !hasIndefiniteByteString(raw) {
+		return nil
+	}
+	scan := &definiteWalker{opaque: opaque, rejectBytes: true}
+	if _, err := scan.walk(raw, 0, nil, 0); errors.Is(
+		err,
+		errIndefiniteByteString,
+	) {
+		return err
+	}
+	return nil
 }
 
 type definiteWalker struct {
 	opaque [][]int
-	path   []int
+	// rejectBytes makes the walk fail on an indefinite-length byte string and
+	// pass over indefinite containers.
+	rejectBytes bool
+	path        []int
+	// heads holds the multi-byte definite heads still to be written in place
+	// of the placeholder bytes, in the order their containers ended.
+	heads []pendingHead
+}
+
+// pendingHead is a definite head longer than the one placeholder byte at pos.
+type pendingHead struct {
+	pos  int
+	head []byte
 }
 
 // walk reads the item at raw[off:] and, when out is not nil, appends its
@@ -152,6 +208,9 @@ func (n *definiteWalker) walk(
 		}
 		return n.walk(raw, off+headLen, out, depth+1)
 	case 2, 3:
+		if indefinite && major == 2 && n.rejectBytes {
+			return 0, errIndefiniteByteString
+		}
 		return n.walkString(raw, off, arg, headLen, indefinite, out)
 	default:
 		return n.walkContainer(
@@ -227,7 +286,7 @@ func (n *definiteWalker) walkContainer(
 		} else {
 			*out = append(*out, raw[off:pos]...)
 		}
-	} else if indefinite {
+	} else if indefinite && !n.rejectBytes {
 		return 0, errIndefiniteFound
 	}
 	count := uint64(0)
@@ -255,7 +314,7 @@ func (n *definiteWalker) walkContainer(
 		count++
 	}
 	if out != nil && headPos >= 0 {
-		*out = patchCBORHead(*out, headPos, major, count)
+		n.patchHead(*out, headPos, major, count)
 	}
 	return pos, nil
 }
@@ -388,20 +447,44 @@ func appendCBORHead(dst []byte, major byte, arg uint64) []byte {
 	}
 }
 
-// patchCBORHead replaces the single placeholder byte at headPos with the
-// definite head for count items (pairs for a map), shifting the items already
-// written when the head needs more than one byte.
-func patchCBORHead(dst []byte, headPos int, major byte, count uint64) []byte {
+// patchHead replaces the placeholder byte at headPos with the definite head
+// for count items (pairs for a map). A head longer than one byte is recorded
+// for applyHeads, because shifting the items already written would copy every
+// descendant again for each enclosing container.
+func (n *definiteWalker) patchHead(
+	dst []byte,
+	headPos int,
+	major byte,
+	count uint64,
+) {
 	head := appendCBORHead(nil, major, count)
-	if len(head) == 1 {
-		dst[headPos] = head[0]
-		return dst
+	dst[headPos] = head[0]
+	if len(head) > 1 {
+		n.heads = append(n.heads, pendingHead{pos: headPos, head: head})
 	}
-	extra := len(head) - 1
-	dst = append(dst, make([]byte, extra)...)
-	copy(dst[headPos+len(head):], dst[headPos+1:len(dst)-extra])
-	copy(dst[headPos:], head)
-	return dst
+}
+
+// applyHeads writes the recorded multi-byte heads into out, copying each
+// byte once.
+func (n *definiteWalker) applyHeads(out []byte) []byte {
+	if len(n.heads) == 0 {
+		return out
+	}
+	slices.SortFunc(n.heads, func(a, b pendingHead) int {
+		return cmp.Compare(a.pos, b.pos)
+	})
+	extra := 0
+	for _, h := range n.heads {
+		extra += len(h.head) - 1
+	}
+	ret := make([]byte, 0, len(out)+extra)
+	prev := 0
+	for _, h := range n.heads {
+		ret = append(ret, out[prev:h.pos]...)
+		ret = append(ret, h.head...)
+		prev = h.pos + 1
+	}
+	return append(ret, out[prev:]...)
 }
 
 // skipCBORItem returns the offset just past the item at raw[off:] without
@@ -485,6 +568,19 @@ func skipCBORItem(raw []byte, off int) (int, error) {
 // string contents, finds one without tracking nesting. It returns false for
 // input it cannot read to the end, which the decoder then reports.
 func hasIndefiniteContainer(raw []byte) bool {
+	return hasIndefiniteHead(raw, 1<<4|1<<5)
+}
+
+// hasIndefiniteByteString reports whether raw holds an indefinite-length
+// byte string anywhere, ignoring the opaque paths, under the same terms as
+// hasIndefiniteContainer.
+func hasIndefiniteByteString(raw []byte) bool {
+	return hasIndefiniteHead(raw, 1<<2)
+}
+
+// hasIndefiniteHead reports whether raw holds an indefinite-length item
+// whose major type has its bit set in majors.
+func hasIndefiniteHead(raw []byte, majors uint8) bool {
 	for pos := 0; pos < len(raw); {
 		head := raw[pos]
 		pos++
@@ -505,7 +601,7 @@ func hasIndefiniteContainer(raw []byte) bool {
 			}
 			pos += size
 		case info == 31:
-			if major == 4 || major == 5 {
+			if majors&(1<<major) != 0 {
 				return true
 			}
 			continue

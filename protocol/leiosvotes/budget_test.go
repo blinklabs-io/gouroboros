@@ -160,7 +160,7 @@ func TestNewMsgFromCborVoteSharesEncoding(t *testing.T) {
 // or the client's queued requests per message, and the pending receive
 // budget, while the shared StateMap used by servers stays unbounded.
 func TestClientStateMapBoundsVotes(t *testing.T) {
-	cfg := NewConfig()
+	cfg := mustNewConfig()
 	busy := clientStateMap(&cfg)[StateBusy]
 	assert.Equal(t, cfg.Timeout, busy.Timeout)
 	assert.Equal(t, clientBusyMessageBytes, busy.PendingMessageByteLimit)
@@ -196,11 +196,11 @@ func startBudgetTestClient(
 	m := muxer.New(connA)
 	t.Cleanup(func() { _ = m.Stop(context.Background()) })
 	errorChan := make(chan error, 10)
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithRequestNextCount(count),
 		WithVoteFunc(voteFunc),
 	)
-	client := NewClient(
+	client := mustNewClient(
 		protocol.ProtocolOptions{
 			ConnectionId: testConnectionId(),
 			Muxer:        m,

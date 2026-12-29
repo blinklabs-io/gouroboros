@@ -29,6 +29,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/connection"
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/internal/panics"
 	"github.com/blinklabs-io/gouroboros/muxer"
 )
@@ -74,15 +75,23 @@ const maxReadBufferSize = 16 * 1024 * 1024 // 16MB
 // DefaultRecvQueueSize is the default capacity for the recv queue channel
 const DefaultRecvQueueSize = 55
 
+// SendQueueSize is how many messages a protocol holds queued for sending.
+// SendMessage blocks once it is full, so a client that queues a burst of
+// requests from the goroutine that consumes the replies must keep the burst no
+// larger than this.
+const SendQueueSize = 80
+
 // Protocol implements the base functionality of an Ouroboros mini-protocol
 type Protocol struct {
 	config   ProtocolConfig
 	doneChan chan struct{}
 	stopChan chan struct{}
-	// loopsMu guards the count of running loops: the four engine loops, the
-	// goroutine that closes doneChan, and every RunLoop goroutine.
-	// loopsDoneChan closes once shutdown has begun and the count is zero;
-	// Stop and StopForRestart wait on it. No loop starts after that.
+	// loopsMu guards loopsRunning, loopsEnding, loopsClosed and the close of
+	// loopsDoneChan. The count covers the four engine loops, the goroutine
+	// that closes doneChan, and every RunLoop goroutine. loopsDoneChan closes
+	// once shutdown has begun and the count is zero; Stop and StopForRestart
+	// wait on it. No loop starts after that. The channel itself is set only
+	// by New, so it is read without the lock.
 	loopsMu       sync.Mutex
 	loopsRunning  int
 	loopsEnding   bool
@@ -90,10 +99,13 @@ type Protocol struct {
 	loopsDoneChan chan struct{}
 	// callbackCtx is the context returned by CallbackContext. It is built
 	// once so that a callback on a hot path does not allocate one.
-	callbackCtx          context.Context
-	muxerSendChan        chan *muxer.Segment
-	muxerRecvChan        chan *muxer.Segment
-	muxerDoneChan        chan bool
+	callbackCtx   context.Context
+	muxerSendChan chan *muxer.Segment
+	muxerRecvChan chan *muxer.Segment
+	muxerDoneChan chan bool
+	// muxerSenderDone is closed once the muxer's sender for this protocol has
+	// returned, after which nothing handed to muxerSendChan is written.
+	muxerSenderDone      <-chan struct{}
 	sendQueueChan        chan outboundMessage
 	recvDoneChan         chan struct{}
 	recvQueueChan        chan inboundMessage
@@ -103,28 +115,48 @@ type Protocol struct {
 	sendReadyChan        chan bool
 	stateTransitionChan  chan<- protocolStateTransition
 	onceRegister         sync.Once
-	// registered, muxerRole, ingressAllowance and ingressBackpressure are
-	// guarded by ingressMu. See SetIngressAllowance.
-	ingressMu                sync.Mutex
-	registered               bool
-	muxerRole                muxer.ProtocolRole
-	ingressAllowance         int
-	ingressBackpressure      bool
-	onceStart                sync.Once
-	onceStop                 sync.Once
-	doneOnce                 sync.Once
-	lifecycleMu              sync.Mutex
-	started                  bool
-	stopped                  bool
-	pendingBytesMu           sync.Mutex
+	// ingressMu guards registered, muxerRole, ingressAllowance and
+	// ingressBackpressure, and orders the pushes of the resulting limits to
+	// the muxer. See SetIngressAllowance.
+	ingressMu           sync.Mutex
+	registered          bool
+	muxerRole           muxer.ProtocolRole
+	ingressAllowance    int
+	ingressBackpressure bool
+	onceStart           sync.Once
+	onceStop            sync.Once
+	doneOnce            sync.Once
+	// lifecycleMu guards started and stopped, and serializes muxer
+	// registration and Start against stop. The muxer channels are set under
+	// it; the protocol loops, which start afterwards, read them without it.
+	lifecycleMu sync.Mutex
+	started     bool
+	stopped     bool
+	// pendingBytesMu guards pendingSendBytes, unwrittenSendBytes,
+	// pendingRecvBytes, pendingPipelinedRequests and
+	// pendingPipelinedReplies. When both are needed, currentStateMu is taken
+	// first.
+	pendingBytesMu sync.Mutex
+	// sendDrainedChan, guarded by pendingBytesMu, is closed once no queued or
+	// unwritten send bytes remain; it is nil while nobody waits for that.
+	// recvConsumedChan, set by New, receives a token when received bytes are
+	// consumed.
+	sendDrainedChan          chan struct{}
+	recvConsumedChan         chan struct{}
 	pendingSendBytes         int
 	unwrittenSendBytes       int // taken off the queue, not yet written
 	pendingRecvBytes         int
 	pendingPipelinedRequests int
 	pendingPipelinedReplies  int
-	currentStateMu           sync.RWMutex
-	currentState             State
-	currentStateGeneration   uint64
+	// admissionChangedChan, guarded by pendingBytesMu, is closed when the
+	// state or a pipelined count changes. It is nil until readLoop asks for it.
+	admissionChangedChan chan struct{}
+	// currentStateMu guards currentState, currentStateGeneration,
+	// stateChangedChan, peerAgencyReserved and pipelinedTypeGenerations. It
+	// also makes a state change and its sendReadyChan token one step.
+	currentStateMu         sync.RWMutex
+	currentState           State
+	currentStateGeneration uint64
 	// stateChangedChan is closed and replaced, under currentStateMu, each
 	// time the state is set, waking every WaitForStateExit caller at once.
 	stateChangedChan   chan struct{}
@@ -341,10 +373,11 @@ func New(config ProtocolConfig) *Protocol {
 		stopChan:         make(chan struct{}),
 		recvDoneChan:     make(chan struct{}),
 		sendDoneChan:     make(chan struct{}),
+		recvConsumedChan: make(chan struct{}, 1),
 		// The send queue exists from the start, so a message sent before
 		// Start is queued for sendLoop instead of blocking on a nil
 		// channel, and the field is never written after New.
-		sendQueueChan: make(chan outboundMessage, 80),
+		sendQueueChan: make(chan outboundMessage, SendQueueSize),
 		loopsDoneChan: make(chan struct{}),
 	}
 	p.callbackCtx = context.WithValue(
@@ -373,7 +406,7 @@ func (p *Protocol) ensureRegistered() {
 		// connection-wide reassembly allowance before any segment can
 		// arrive for it.
 		p.config.Muxer.RaiseReadBufferBudget(p.config.maxReadBufferSize())
-		p.muxerSendChan, p.muxerRecvChan, p.muxerDoneChan = p.config.Muxer.RegisterProtocol(
+		p.muxerSendChan, p.muxerRecvChan, p.muxerDoneChan, p.muxerSenderDone = p.config.Muxer.RegisterProtocolWithSenderDone(
 			p.config.ProtocolId,
 			muxerProtocolRole,
 		)
@@ -430,6 +463,7 @@ func (p *Protocol) SetIngressBackpressure(enabled bool) {
 // backpressure setting to the muxer. The caller must hold ingressMu, which
 // orders concurrent updates.
 func (p *Protocol) applyIngressLimitLocked() {
+	lockcheck.Held(&p.ingressMu)
 	if !p.registered || p.config.Muxer == nil {
 		return
 	}
@@ -693,7 +727,10 @@ func (p *Protocol) endLoops() {
 	p.closeLoopsLocked()
 }
 
+// closeLoopsLocked closes loopsDoneChan once shutdown has begun and no loop
+// is running. The caller must hold loopsMu.
 func (p *Protocol) closeLoopsLocked() {
+	lockcheck.Held(&p.loopsMu)
 	if p.loopsClosed || !p.loopsEnding || p.loopsRunning > 0 {
 		return
 	}
@@ -828,31 +865,52 @@ func (p *Protocol) IsInTerminalOrIdleState() bool {
 // been written to the connection, and reports true, or until the protocol
 // begins shutting down or the timeout expires, and reports false.
 func (p *Protocol) WaitSendQueueDrained(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		// Treat shutdown as "not drained"
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	// Treat shutdown as "not drained"
+	select {
+	case <-p.stopChan:
+		return false
+	case <-p.doneChan:
+		return false
+	default:
+	}
+	p.pendingBytesMu.Lock()
+	if p.pendingSendBytes+p.unwrittenSendBytes == 0 {
+		p.pendingBytesMu.Unlock()
+		return true
+	}
+	if p.sendDrainedChan == nil {
+		p.sendDrainedChan = make(chan struct{})
+	}
+	drained := p.sendDrainedChan
+	p.pendingBytesMu.Unlock()
+	select {
+	case <-drained:
+		// The muxer can finish a write it owns after shutdown begins.
 		select {
 		case <-p.stopChan:
 			return false
 		case <-p.doneChan:
 			return false
 		default:
-		}
-
-		p.pendingBytesMu.Lock()
-		pending := p.pendingSendBytes + p.unwrittenSendBytes
-		p.pendingBytesMu.Unlock()
-		queueLen := 0
-		if p.sendQueueChan != nil {
-			queueLen = len(p.sendQueueChan)
-		}
-		if pending == 0 && queueLen == 0 {
 			return true
 		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(2 * time.Millisecond)
+	case <-p.stopChan:
+	case <-p.doneChan:
+	case <-timer.C:
+	}
+	return false
+}
+
+// signalSendDrainedLocked wakes WaitSendQueueDrained callers once no send
+// bytes remain. The caller must hold pendingBytesMu.
+func (p *Protocol) signalSendDrainedLocked() {
+	lockcheck.Held(&p.pendingBytesMu)
+	if p.sendDrainedChan != nil &&
+		p.pendingSendBytes+p.unwrittenSendBytes == 0 {
+		close(p.sendDrainedChan)
+		p.sendDrainedChan = nil
 	}
 }
 
@@ -1172,6 +1230,7 @@ func (p *Protocol) enqueueMessage(
 	// The message was accounted for above but never reached the queue.
 	p.pendingBytesMu.Lock()
 	p.pendingSendBytes -= msgLen
+	p.signalSendDrainedLocked()
 	p.pendingBytesMu.Unlock()
 	if enqueueErr != nil {
 		return enqueueErr
@@ -1759,6 +1818,9 @@ waitSendReadyChan:
 
 		// Send messages in multiple segments (if needed)
 		segmentOffset := 0
+		// handedOver is set once the message's first fragment is with the
+		// muxer.
+		handedOver := false
 		for {
 			// Determine segment payload length
 			segmentPayloadLength := min(
@@ -1782,6 +1844,9 @@ waitSendReadyChan:
 				)
 				return
 			}
+			if segmentOffset > 0 {
+				segment.SetContinuation()
+			}
 			segmentEnd := segmentOffset + segmentPayloadLength
 			for _, observation := range observed {
 				if observation.start < segmentEnd && observation.end > segmentOffset {
@@ -1800,15 +1865,34 @@ waitSendReadyChan:
 			segment.SetWrittenFunc(func() {
 				p.pendingBytesMu.Lock()
 				p.unwrittenSendBytes -= segmentPayloadLength
+				p.signalSendDrainedLocked()
 				p.pendingBytesMu.Unlock()
 			})
-			select {
-			case <-p.stopChan:
-				return
-			case <-p.recvDoneChan:
-				return
-			case p.muxerSendChan <- segment:
+			if segmentPayloadLength < payloadBuf.Len() {
+				segment.SetMoreFollows()
 			}
+			if handedOver {
+				// The earlier fragments are with the muxer, which keeps
+				// taking this message's fragments after the protocol
+				// stops, so the peer never sees a truncated message. The
+				// rest is abandoned only once the sender has returned: at
+				// the end of the connection, or because the stop reached
+				// it before it took the first fragment.
+				select {
+				case <-p.muxerSenderDone:
+					return
+				case p.muxerSendChan <- segment:
+				}
+			} else {
+				select {
+				case <-p.stopChan:
+					return
+				case <-p.recvDoneChan:
+					return
+				case p.muxerSendChan <- segment:
+				}
+			}
+			handedOver = true
 			// Remove current segment's data from buffer
 			if payloadBuf.Len() > segmentPayloadLength {
 				payloadBuf = bytes.NewBuffer(
@@ -1860,7 +1944,48 @@ func (p *Protocol) errReadBufferBudget(size int) error {
 func (p *Protocol) addPendingPipelinedRequest() {
 	p.pendingBytesMu.Lock()
 	p.pendingPipelinedRequests++
+	p.signalAdmissionChangedLocked()
 	p.pendingBytesMu.Unlock()
+}
+
+// signalAdmissionChangedLocked wakes an inbound snapshot wait. The caller
+// must hold pendingBytesMu.
+func (p *Protocol) signalAdmissionChangedLocked() {
+	lockcheck.Held(&p.pendingBytesMu)
+	if p.admissionChangedChan != nil {
+		close(p.admissionChangedChan)
+		p.admissionChangedChan = nil
+	}
+}
+
+func (p *Protocol) admissionChanged() <-chan struct{} {
+	p.pendingBytesMu.Lock()
+	defer p.pendingBytesMu.Unlock()
+	if p.admissionChangedChan == nil {
+		p.admissionChangedChan = make(chan struct{})
+	}
+	return p.admissionChangedChan
+}
+
+// newInboundSnapshotWait returns a wait that blocks until the admission
+// inputs change, and reports false if the protocol is stopping. Create it
+// before the first check of those inputs, so that a change made between a
+// check and the wait is not missed.
+func (p *Protocol) newInboundSnapshotWait() func() bool {
+	changed := p.admissionChanged()
+	return func() bool {
+		select {
+		case <-p.stopChan:
+			return false
+		case <-p.sendDoneChan:
+			return false
+		case <-p.muxerDoneChan:
+			return false
+		case <-changed:
+			changed = p.admissionChanged()
+			return true
+		}
+	}
 }
 
 type inboundAdmission struct {
@@ -1991,6 +2116,7 @@ func (p *Protocol) releasePipelinedReplyAdmission() {
 	p.pendingBytesMu.Lock()
 	if p.pendingPipelinedReplies > 0 {
 		p.pendingPipelinedReplies--
+		p.signalAdmissionChangedLocked()
 	}
 	p.pendingBytesMu.Unlock()
 }
@@ -2001,6 +2127,9 @@ func (p *Protocol) waitForInboundAdmission(
 	generation uint64,
 	hadUnreservedPipelinedRequest bool,
 ) (State, inboundAdmission, inboundAdmissionResult, bool) {
+	// This wait polls rather than waking on the transition. Waking at once
+	// lets replies reach their handlers faster than chain-sync's separate
+	// request loop refills its pipeline window, which then drains mid-sync.
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()
 	return p.waitForInboundAdmissionWithWait(
@@ -2226,7 +2355,7 @@ func (p *Protocol) readLoop() {
 				return false
 			case <-p.muxerDoneChan:
 				return false
-			case <-time.After(time.Millisecond):
+			case <-p.recvConsumedChan:
 			}
 		}
 	}
@@ -2307,6 +2436,9 @@ func (p *Protocol) readLoop() {
 					),
 				)
 			}
+			// Nothing reads the muxer receiver once this loop returns, so
+			// stop the protocol to unregister it.
+			p.stop(false)
 			return
 		}
 		var scanResult messageScanResult
@@ -2327,24 +2459,13 @@ func (p *Protocol) readLoop() {
 				return
 			}
 			if scanResult.started && !messageStateSet {
-				poll := time.NewTicker(time.Millisecond)
 				var snapshotted bool
 				messageState,
 					messageGeneration,
 					messageHadUnreservedPipelinedRequest,
-					snapshotted = p.waitForInboundSnapshot(func() bool {
-					select {
-					case <-p.stopChan:
-						return false
-					case <-p.sendDoneChan:
-						return false
-					case <-p.muxerDoneChan:
-						return false
-					case <-poll.C:
-						return true
-					}
-				})
-				poll.Stop()
+					snapshotted = p.waitForInboundSnapshot(
+					p.newInboundSnapshotWait(),
+				)
 				if !snapshotted {
 					return
 				}
@@ -2418,6 +2539,8 @@ func (p *Protocol) readLoop() {
 					),
 				)
 			}
+			// As above, unregister the receiver this loop stops reading.
+			p.stop(false)
 			return
 		}
 		msgData := readBuffer.Bytes()[:scanResult.messageLength]
@@ -2598,6 +2721,12 @@ func (p *Protocol) recvLoop() {
 				p.pendingRecvBytes = 0
 			}
 			p.pendingBytesMu.Unlock()
+			// readLoop is the only waiter, and it rechecks the budget after
+			// each token, so one buffered token is enough.
+			select {
+			case p.recvConsumedChan <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -2690,6 +2819,9 @@ func (p *Protocol) stateLoop(ch <-chan protocolStateTransition) {
 		case agencyNeither:
 			skipTimeout = true
 		}
+		p.pendingBytesMu.Lock()
+		p.signalAdmissionChangedLocked()
+		p.pendingBytesMu.Unlock()
 		p.currentStateMu.Unlock()
 		select {
 		case p.recvStateChangedChan <- struct{}{}:

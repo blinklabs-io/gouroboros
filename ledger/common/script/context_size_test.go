@@ -167,7 +167,7 @@ func TestPlutusV3LargeLedgerContextEvaluates(t *testing.T) {
 		10,
 	)
 	require.NoError(t, err)
-	contextData := info.ToPlutusData()
+	contextData := mustToPlutusData(t, info)
 	require.Greater(
 		t,
 		largeContextNodeCount(contextData),

@@ -26,7 +26,8 @@ import (
 
 // Server implements the LocalStateQuery server
 type Server struct {
-	proto                         *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	proto *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	// protocolMu guards proto and stopped.
 	protocolMu                    sync.RWMutex
 	protoOptions                  protocol.ProtocolOptions
 	config                        *Config

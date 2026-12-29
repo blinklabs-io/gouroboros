@@ -19,6 +19,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/protocol"
 	"github.com/blinklabs-io/gouroboros/protocol/blockfetch"
 	"github.com/blinklabs-io/gouroboros/protocol/chainsync"
 	"github.com/blinklabs-io/gouroboros/protocol/keepalive"
@@ -57,6 +59,33 @@ func WithNetwork(network Network) ConnectionOptionFunc {
 func WithNetworkMagic(networkMagic uint32) ConnectionOptionFunc {
 	return func(c *Connection) {
 		c.networkMagic = networkMagic
+	}
+}
+
+// WithProtocolVersionMap selects the versions and wire encodings advertised by
+// this connection. The entries must match its network magic, protocol mode,
+// diffusion, peer-sharing and query settings. Unsupported versions and invalid
+// data are rejected by NewConnection before handshaking. Without this option,
+// the default version map is unchanged. Entries are copied when this option is
+// created, so later caller changes cannot alter a connection's proposal.
+// Query mode requires every selected entry to support queries. Historical wire
+// encodings do not enable capabilities below their supported version.
+func WithProtocolVersionMap(
+	versions protocol.ProtocolVersionMap,
+) ConnectionOptionFunc {
+	raw := make(map[uint16][]byte, len(versions))
+	var snapshotErr error
+	for version, data := range versions {
+		encoded, err := cbor.Encode(data)
+		if err != nil {
+			snapshotErr = err
+			break
+		}
+		raw[version] = encoded
+	}
+	return func(c *Connection) {
+		c.customVersionMap = raw
+		c.customVersionMapErr = snapshotErr
 	}
 }
 

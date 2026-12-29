@@ -35,6 +35,7 @@ const verifiedKeyCacheMax = 8192
 // function of the bytes it is keyed on, so an entry is never stale. Failures
 // are not cached.
 var verifiedKeys = struct {
+	// RWMutex guards keys, both the map and its replacement.
 	sync.RWMutex
 	keys map[verifiedKeyID]*bls12381.G2Affine
 }{keys: make(map[verifiedKeyID]*bls12381.G2Affine)}

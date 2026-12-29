@@ -46,7 +46,7 @@ func TestGovernancePlutusDataUsesLedgerCredentialOrder(t *testing.T) {
 		&scriptCredential: 10,
 	}
 	action := &UpdateCommitteeGovAction{Credentials: removed, CredEpochs: added}
-	encodedAction := action.ToPlutusData().(*data.Constr)
+	encodedAction := mustToPlutusData(t, action).(*data.Constr)
 	removedData := encodedAction.Fields()[1].(*data.List)
 	require.True(
 		t,
@@ -68,9 +68,9 @@ func TestGovernancePlutusDataUsesLedgerCredentialOrder(t *testing.T) {
 			&keyCredential:    20,
 		},
 	}
-	firstEncoding, err := data.Encode(action.ToPlutusData())
+	firstEncoding, err := data.Encode(mustToPlutusData(t, action))
 	require.NoError(t, err)
-	secondEncoding, err := data.Encode(other.ToPlutusData())
+	secondEncoding, err := data.Encode(mustToPlutusData(t, other))
 	require.NoError(t, err)
 	require.Equal(t, firstEncoding, secondEncoding)
 }
@@ -90,7 +90,7 @@ func TestTreasuryWithdrawalPlutusDataUsesLedgerAddressOrder(t *testing.T) {
 	action := &TreasuryWithdrawalGovAction{
 		Withdrawals: map[*Address]uint64{key: 2, script: 1},
 	}
-	encoded := action.ToPlutusData().(*data.Constr).Fields()[0].(*data.Map)
+	encoded := mustToPlutusData(t, action).(*data.Constr).Fields()[0].(*data.Map)
 	require.Len(t, encoded.Pairs(), 2)
 	scriptData := script.ToPlutusData()
 	if scriptData == nil {
@@ -106,9 +106,9 @@ func TestTreasuryWithdrawalPlutusDataUsesLedgerAddressOrder(t *testing.T) {
 	other := &TreasuryWithdrawalGovAction{
 		Withdrawals: map[*Address]uint64{script: 1, key: 2},
 	}
-	firstEncoding, err := data.Encode(action.ToPlutusData())
+	firstEncoding, err := data.Encode(mustToPlutusData(t, action))
 	require.NoError(t, err)
-	secondEncoding, err := data.Encode(other.ToPlutusData())
+	secondEncoding, err := data.Encode(mustToPlutusData(t, other))
 	require.NoError(t, err)
 	require.Equal(t, firstEncoding, secondEncoding)
 }
@@ -1140,7 +1140,7 @@ func TestHardForkInitiationGovActionToPlutusData(t *testing.T) {
 		},
 	}
 
-	pd := action.ToPlutusData()
+	pd := mustToPlutusData(t, action)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(1), constr.Tag)
@@ -1158,7 +1158,7 @@ func TestTreasuryWithdrawalGovActionToPlutusData(t *testing.T) {
 		PolicyHash:  []byte{1, 2, 3},
 	}
 
-	pd := action.ToPlutusData()
+	pd := mustToPlutusData(t, action)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(2), constr.Tag)
@@ -1187,8 +1187,8 @@ func TestTreasuryWithdrawalGovActionToPlutusDataCanonicalizesAddressOrder(
 	second := &TreasuryWithdrawalGovAction{
 		Withdrawals: map[*Address]uint64{&script: 2, &otherNetwork: 3, &key: 1},
 	}
-	firstData := first.ToPlutusData()
-	secondData := second.ToPlutusData()
+	firstData := mustToPlutusData(t, first)
+	secondData := mustToPlutusData(t, second)
 	require.Equal(t, firstData, secondData)
 	firstCbor, err := data.Encode(firstData)
 	require.NoError(t, err)
@@ -1212,7 +1212,7 @@ func TestNoConfidenceGovActionToPlutusData(t *testing.T) {
 		ActionId: &GovActionId{},
 	}
 
-	pd := action.ToPlutusData()
+	pd := mustToPlutusData(t, action)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(3), constr.Tag)
@@ -1238,7 +1238,7 @@ func TestUpdateCommitteeGovActionToPlutusData(t *testing.T) {
 			Quorum:      cbor.Rat{}, // Zero value
 		}
 
-		pd := action.ToPlutusData()
+		pd := mustToPlutusData(t, action)
 		assert.NotNil(t, pd)
 
 		constr, ok := pd.(*data.Constr)
@@ -1303,8 +1303,8 @@ func TestUpdateCommitteeGovActionToPlutusDataCanonicalizesCollections(
 		},
 		Quorum: cbor.Rat{Rat: big.NewRat(1, 2)},
 	}
-	firstData := first.ToPlutusData()
-	secondData := second.ToPlutusData()
+	firstData := mustToPlutusData(t, first)
+	secondData := mustToPlutusData(t, second)
 	require.Equal(t, firstData, secondData)
 	wantCredentialOrder := []data.PlutusData{
 		scriptLow.ToPlutusData(),
@@ -1393,7 +1393,7 @@ func TestNewConstitutionGovActionToPlutusData(t *testing.T) {
 		},
 	}
 
-	pd := action.ToPlutusData()
+	pd := mustToPlutusData(t, action)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(5), constr.Tag)
@@ -1403,7 +1403,7 @@ func TestNewConstitutionGovActionToPlutusData(t *testing.T) {
 func TestInfoGovActionToPlutusData(t *testing.T) {
 	action := &InfoGovAction{}
 
-	pd := action.ToPlutusData()
+	pd := mustToPlutusData(t, action)
 	constr, ok := pd.(*data.Constr)
 	assert.True(t, ok)
 	assert.Equal(t, big.NewInt(6), constr.Tag)

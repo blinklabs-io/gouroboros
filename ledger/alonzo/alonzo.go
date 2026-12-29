@@ -290,11 +290,11 @@ func (b *AlonzoBlock) Transactions() []common.Transaction {
 	return ret
 }
 
-func (b *AlonzoBlock) Utxorpc() (*utxorpc.Block, error) {
+func (b *AlonzoBlock) UtxorpcV1Alpha() (*utxorpc.Block, error) {
 	tmpTxs := b.Transactions()
 	txs := make([]*utxorpc.Tx, 0, len(tmpTxs))
 	for _, t := range tmpTxs {
-		tx, err := t.Utxorpc()
+		tx, err := common.ConvertTransactionToUtxorpcV1Alpha(t)
 		if err != nil {
 			return nil, fmt.Errorf("AlonzoBlock.Utxorpc: transaction: %w", err)
 		}
@@ -313,6 +313,13 @@ func (b *AlonzoBlock) Utxorpc() (*utxorpc.Block, error) {
 		Header: header,
 	}
 	return block, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (b *AlonzoBlock) Utxorpc() (*utxorpc.Block, error) {
+	return b.UtxorpcV1Alpha()
 }
 
 func (b *AlonzoBlock) BlockBodyHash() common.Blake2b256 {
@@ -425,8 +432,17 @@ func (b AlonzoTransactionBody) MarshalCBOR() ([]byte, error) {
 		return b.Cbor(), nil
 	}
 	b.TxCertificates = common.PreConwayCertificates(b.TxCertificates)
-	return common.EncodeTransactionBodyWithValidityIntervalUpperBound(
+	type tAlonzoTransactionBody AlonzoTransactionBody
+	encoded, err := cbor.Encode((*tAlonzoTransactionBody)(&b))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"AlonzoTransactionBody.MarshalCBOR: cbor encode: %w",
+			err,
+		)
+	}
+	return common.EncodeTransactionBodyFromFieldMap(
 		&b,
+		encoded,
 		0,
 		1,
 		2,
@@ -590,6 +606,15 @@ func (b *AlonzoTransactionBody) ScriptDataHash() *common.Blake2b256 {
 	return b.TxScriptDataHash
 }
 
+func (b *AlonzoTransactionBody) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	return common.TransactionBodyToUtxorpcV1Alpha(b)
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (b *AlonzoTransactionBody) Utxorpc() (*utxorpc.Tx, error) {
 	return common.TransactionBodyToUtxorpc(b)
 }
@@ -655,6 +680,9 @@ func (o *AlonzoTransactionOutput) UnmarshalCBOR(cborData []byte) error {
 			"AlonzoTransactionOutput.UnmarshalCBOR: common new address from bytes lenient: %w",
 			err,
 		)
+	}
+	if err := common.CheckOutputAddress(address); err != nil {
+		return fmt.Errorf("AlonzoTransactionOutput.UnmarshalCBOR: %w", err)
 	}
 	o.OutputAddress = address
 	o.OutputAmount = amount
@@ -775,7 +803,7 @@ func (o AlonzoTransactionOutput) Datum() *common.Datum {
 	return nil
 }
 
-func (o AlonzoTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
+func (o AlonzoTransactionOutput) UtxorpcV1Alpha() (*utxorpc.TxOutput, error) {
 	var assets []*utxorpc.Multiasset
 	if o.Assets() != nil {
 		tmpAssets := o.Assets()
@@ -813,6 +841,13 @@ func (o AlonzoTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
 		Assets:  assets,
 		Datum:   datum,
 	}, nil
+}
+
+// Utxorpc is an alias for UtxorpcV1Alpha.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
+func (o AlonzoTransactionOutput) Utxorpc() (*utxorpc.TxOutput, error) {
+	return o.UtxorpcV1Alpha()
 }
 
 func (o AlonzoTransactionOutput) String() string {
@@ -1360,6 +1395,19 @@ func (t AlonzoTransaction) Cbor() []byte {
 	return cborData
 }
 
+func (t AlonzoTransaction) UtxorpcV1Alpha() (*utxorpc.Tx, error) {
+	tx, err := common.TransactionToUtxorpcV1Alpha(t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert Alonzo transaction: %w", err)
+	}
+	return tx, nil
+}
+
+// Utxorpc is the legacy conversion. It returns what UtxorpcV1Alpha returns,
+// except that nested inputs, outputs and certificates convert through their
+// own Utxorpc methods.
+//
+// Deprecated: use UtxorpcV1 (or UtxorpcV1Alpha for the previous behavior).
 func (t AlonzoTransaction) Utxorpc() (*utxorpc.Tx, error) {
 	tx, err := common.TransactionToUtxorpc(t)
 	if err != nil {

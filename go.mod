@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/blinklabs-io/ouroboros-mock v0.22.1
-	github.com/blinklabs-io/plutigo v0.13.3
+	github.com/blinklabs-io/plutigo v0.13.6
 	github.com/btcsuite/btcd/btcutil v1.2.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/consensys/gnark-crypto v0.22.0
@@ -14,7 +14,7 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/pornin/go-fn-dsa v0.3.0
 	github.com/stretchr/testify v1.12.1
-	github.com/utxorpc/go-codegen v0.19.2
+	github.com/utxorpc/go-codegen v0.20.0-dev.1
 	go.uber.org/goleak v1.3.0
 	golang.org/x/crypto v0.62.0
 	google.golang.org/protobuf v1.36.12

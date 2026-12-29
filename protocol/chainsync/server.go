@@ -28,7 +28,8 @@ import (
 
 // Server implements the ChainSync server
 type Server struct {
-	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
+	proto *protocol.Protocol // current instance; replaced on restart
+	// protocolMu guards proto and stopped.
 	protocolMu      sync.RWMutex
 	config          *Config
 	callbackContext CallbackContext

@@ -37,6 +37,7 @@ type leaderEligibilityCacheEntry struct {
 }
 
 type leaderEligibilityCache struct {
+	// mu guards entries, order and each cached entry's state.
 	mu      sync.Mutex
 	entries map[leaderEligibilityCacheKey]*list.Element
 	order   *list.List

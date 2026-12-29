@@ -128,6 +128,7 @@ type Config struct {
 	replayState      *submissionReplayState
 }
 
+// replayStateInitMu guards the lazy initialization of Config.replayState.
 var replayStateInitMu sync.Mutex
 
 func replayStateForConfig(cfg *Config) *submissionReplayState {

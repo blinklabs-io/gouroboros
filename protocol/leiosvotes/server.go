@@ -26,15 +26,24 @@ type Server struct {
 	proto           *protocol.Protocol // current instance; replaced on restart, guarded by protocolMu
 	callbackContext CallbackContext
 	config          *Config
-	protocolMu      sync.RWMutex
-	protoOptions    protocol.ProtocolOptions
+	// protocolMu guards proto and stopped.
+	protocolMu   sync.RWMutex
+	protoOptions protocol.ProtocolOptions
 	// stopped is set by Stop under protocolMu. initProtocol checks it under
 	// the same lock, so a restart racing with Stop installs no new instance.
 	stopped bool
 }
 
-func NewServer(protoOptions protocol.ProtocolOptions, cfg *Config) *Server {
-	cfg = normalizeConfig(cfg)
+// NewServer returns a LeiosVotes server. It returns an error if cfg is
+// invalid.
+func NewServer(
+	protoOptions protocol.ProtocolOptions,
+	cfg *Config,
+) (*Server, error) {
+	cfg, err := normalizeConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		config:       cfg,
 		protoOptions: protoOptions,
@@ -45,7 +54,7 @@ func NewServer(protoOptions protocol.ProtocolOptions, cfg *Config) *Server {
 		ConnectionDoneChan: protoOptions.ConnectionDoneChan,
 	}
 	s.initProtocol()
-	return s
+	return s, nil
 }
 
 func (s *Server) initProtocol() bool {

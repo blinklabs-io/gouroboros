@@ -256,7 +256,7 @@ func newWindowHarnessOf(
 	)
 	h.server = server
 
-	cfg := NewConfig(
+	cfg := mustNewConfig(
 		WithPipelineLimit(limit),
 		WithRollForwardRawFunc(func(
 			_ CallbackContext,

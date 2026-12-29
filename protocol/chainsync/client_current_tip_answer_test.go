@@ -54,7 +54,7 @@ func TestGetCurrentTipWithRequestOutstandingSendsNothing(t *testing.T) {
 	var tipQueries atomic.Int32
 	requested := make(chan struct{}, 1)
 	releaseRoll := make(chan struct{})
-	serverCfg := NewConfig(
+	serverCfg := mustNewConfig(
 		WithFindIntersectFunc(func(
 			_ CallbackContext, points []pcommon.Point,
 		) (pcommon.Point, Tip, error) {
@@ -83,7 +83,7 @@ func TestGetCurrentTipWithRequestOutstandingSendsNothing(t *testing.T) {
 	}, &serverCfg)
 
 	clientErrors := make(chan error, 4)
-	clientCfg := NewConfig(
+	clientCfg := mustNewConfig(
 		WithPipelineLimit(1),
 		// Stopping the sync on its roll lets Jump run afterwards.
 		WithRollBackwardFunc(func(CallbackContext, pcommon.Point, Tip) error {

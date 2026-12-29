@@ -31,7 +31,8 @@ var errLedgerStateUnavailable = errors.New("ledger state unavailable")
 //
 // Available holds every script the transaction makes reachable: witness-set
 // scripts plus scripts carried as a reference script on any resolved input,
-// consumed or reference. Needed holds the subset that some script purpose of
+// consumed or reference, and from Dijkstra on any output the transaction
+// creates. Needed holds the subset that some script purpose of
 // this transaction actually requires.
 //
 // The distinction matters for the Plutus language restrictions. A script that
@@ -292,8 +293,16 @@ func ResolveTxInputs(
 	return inputs, refInputs, nil
 }
 
-// availableScripts collects witness-set scripts and reference scripts from the
-// given resolved inputs, keyed by hash.
+// transactionWithScriptSupplyingOutputs is implemented by Dijkstra
+// transaction views. CIP-0172 makes the reference scripts of the outputs a
+// transaction creates available to it; earlier eras do not implement this.
+type transactionWithScriptSupplyingOutputs interface {
+	ScriptSupplyingOutputs() []lcommon.TransactionOutput
+}
+
+// availableScripts collects witness-set scripts, reference scripts from the
+// given resolved inputs and, for a Dijkstra transaction, reference scripts
+// from the outputs it creates, keyed by hash.
 func availableScripts(
 	tx lcommon.Transaction,
 	resolved []lcommon.Utxo,
@@ -329,6 +338,13 @@ func availableScripts(
 		}
 		if s := utxo.Output.ScriptRef(); s != nil {
 			out[s.Hash()] = s
+		}
+	}
+	if supplying, ok := tx.(transactionWithScriptSupplyingOutputs); ok {
+		for _, output := range supplying.ScriptSupplyingOutputs() {
+			if s := output.ScriptRef(); s != nil {
+				out[s.Hash()] = s
+			}
 		}
 	}
 	return out

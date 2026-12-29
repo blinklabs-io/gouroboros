@@ -529,7 +529,7 @@ func TestScriptContextV1(t *testing.T) {
 						txInfo := txInfoV1
 						txInfo.ProtocolMajor = variant.protocolMajor
 						sc := script.NewScriptContextV1V2(txInfo, purpose)
-						scCbor, err := data.Encode(sc.ToPlutusData())
+						scCbor, err := data.Encode(mustToPlutusData(t, sc))
 						if err != nil {
 							t.Fatalf("unexpected error: %s", err)
 						}
@@ -647,7 +647,7 @@ func TestScriptContextV2(t *testing.T) {
 						txInfo := txInfoV2
 						txInfo.ProtocolMajor = variant.protocolMajor
 						sc := script.NewScriptContextV1V2(txInfo, purpose)
-						scCbor, err := data.Encode(sc.ToPlutusData())
+						scCbor, err := data.Encode(mustToPlutusData(t, sc))
 						if err != nil {
 							t.Fatalf("unexpected error: %s", err)
 						}
@@ -799,7 +799,7 @@ func TestScriptContextV3(t *testing.T) {
 				}
 				// Build script context
 				sc := script.NewScriptContextV3(txInfo, redeemer, purpose)
-				scCbor, err := data.Encode(sc.ToPlutusData())
+				scCbor, err := data.Encode(mustToPlutusData(t, sc))
 				if err != nil {
 					t.Fatalf("unexpected error: %s", err)
 				}

@@ -209,7 +209,7 @@ func TestTxInfoV3ReferenceCases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fields := info.ToPlutusData().(*data.Constr).Fields()
+			fields := mustToPlutusData(t, info).(*data.Constr).Fields()
 			for _, check := range []struct {
 				name  string
 				field int
@@ -230,7 +230,7 @@ func TestTxInfoV3ReferenceCases(t *testing.T) {
 				t.Fatalf("%d redeemers, want %d", len(info.Redeemers), len(scriptInfos))
 			}
 			for i, pair := range info.Redeemers {
-				got := pair.Key.ToScriptInfo().ToPlutusData()
+				got := mustToPlutusData(t, pair.Key.ToScriptInfo())
 				if path, exp, act, ok := firstDataDifference("ScriptInfo", scriptInfos[i], got); !ok {
 					t.Errorf("redeemer %d %s differs:\nexpected %s\nactual   %s", i, path, exp, act)
 				}

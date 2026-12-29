@@ -46,6 +46,66 @@ func BenchmarkDijkstraLeiosTransactionDecode(b *testing.B) {
 	}
 }
 
+func BenchmarkDijkstraMusashiBlockTransactionDecode(b *testing.B) {
+	txCbor := loadMusashiBlockTransactionCbor(b)
+	b.SetBytes(int64(len(txCbor)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, err := NewDijkstraBlockTransactionFromCbor(txCbor)
+		require.NoError(b, err)
+	}
+}
+
+func BenchmarkDijkstraMusashiBlockBodyDecode(b *testing.B) {
+	txCbor := loadMusashiBlockTransactionCbor(b)
+	blockBody := make([]byte, 0, len(txCbor)+4)
+	blockBody = append(blockBody, 0x83, 0x81)
+	blockBody = append(blockBody, txCbor...)
+	blockBody = append(blockBody, 0xf6, 0xf6)
+	b.SetBytes(int64(len(blockBody)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		var body DijkstraBlockBody
+		require.NoError(b, body.UnmarshalCBOR(blockBody))
+	}
+}
+
+// loadMusashiBlockTransactionCbor returns the Musashi devnet transaction with
+// its native script hashes, which the devnet wrote as indefinite-length byte
+// strings, written as definite-length byte strings, the only form the decoders
+// accept.
+func loadMusashiBlockTransactionCbor(t testing.TB) []byte {
+	t.Helper()
+	hexData, err := os.ReadFile(
+		"testdata/musashi_eb_e88834bf_tx914.hex",
+	)
+	require.NoError(t, err)
+	txCbor, err := hex.DecodeString(strings.TrimSpace(string(hexData)))
+	require.NoError(t, err)
+	definite, _, _ := coalesceIndefiniteByteStrings(t, txCbor, 0)
+	return definite
+}
+
+func TestDijkstraMusashiBlockTransactionDecodeMatchesBlockBody(t *testing.T) {
+	txCbor := loadMusashiBlockTransactionCbor(t)
+	direct, err := NewDijkstraBlockTransactionFromCbor(txCbor)
+	require.NoError(t, err)
+	bodyCbor := make([]byte, 0, len(txCbor)+4)
+	bodyCbor = append(bodyCbor, 0x83, 0x81)
+	bodyCbor = append(bodyCbor, txCbor...)
+	bodyCbor = append(bodyCbor, 0xf6, 0xf6)
+	var body DijkstraBlockBody
+	require.NoError(t, body.UnmarshalCBOR(bodyCbor))
+	require.Len(t, body.Transactions, 1)
+	require.Equal(t, body.Transactions[0].Cbor(), direct.Cbor())
+	require.Equal(t, body.Transactions[0].Body.Cbor(), direct.Body.Cbor())
+	require.Equal(t, body.Transactions[0].WitnessSet.Cbor(), direct.WitnessSet.Cbor())
+	require.Equal(t, body.Transactions[0].Id(), direct.Id())
+	require.Equal(t, body.Transactions[0].TxIsValid, direct.TxIsValid)
+}
+
 // The decoders scan their input for indefinite-length containers before
 // decoding, so these inputs have none and measure the cost of that scan.
 func BenchmarkDijkstraBlockDecodeDefinite(b *testing.B) {

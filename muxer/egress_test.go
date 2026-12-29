@@ -59,7 +59,7 @@ func queueWaiter(t *testing.T, e *egress, s *Segment) <-chan error {
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
-		_, err := e.acquire(s, done)
+		_, err := e.acquire(s, done, nil)
 		res <- err
 	}()
 	// A waiter still queued when the test ends is released here, so it
@@ -96,7 +96,7 @@ func requireNotGranted(t *testing.T, res <-chan error) {
 func TestEgressPraosGoesBeforeLeios(t *testing.T) {
 	t.Parallel()
 	var e egress
-	_, err := e.acquire(newTestSegment(testPraosId), nil)
+	_, err := e.acquire(newTestSegment(testPraosId), nil, nil)
 	require.NoError(t, err)
 	leios := queueWaiter(t, &e, newTestSegment(testLeiosId))
 	praos := queueWaiter(t, &e, newTestSegment(testPraosId))
@@ -111,7 +111,7 @@ func TestEgressPraosGoesBeforeLeios(t *testing.T) {
 func TestEgressLeiosIsNotStarved(t *testing.T) {
 	t.Parallel()
 	var e egress
-	_, err := e.acquire(newTestSegment(testPraosId), nil)
+	_, err := e.acquire(newTestSegment(testPraosId), nil, nil)
 	require.NoError(t, err)
 	leios := queueWaiter(t, &e, newTestSegment(testLeiosId))
 
@@ -134,7 +134,7 @@ func TestEgressLeiosIsNotStarved(t *testing.T) {
 func TestEgressLeiosSenderIsNotStarvedByOtherLeios(t *testing.T) {
 	t.Parallel()
 	var e egress
-	_, err := e.acquire(newTestSegment(protocolIdLeiosVotes), nil)
+	_, err := e.acquire(newTestSegment(protocolIdLeiosVotes), nil, nil)
 	require.NoError(t, err)
 	votes := queueWaiter(t, &e, newTestSegment(protocolIdLeiosVotes))
 	queueWaiter(t, &e, newTestSegment(protocolIdLeiosNotify))
@@ -156,12 +156,12 @@ func TestEgressLeiosSenderIsNotStarvedByOtherLeios(t *testing.T) {
 func TestEgressStopReleasesWaiter(t *testing.T) {
 	t.Parallel()
 	var e egress
-	_, err := e.acquire(newTestSegment(testPraosId), nil)
+	_, err := e.acquire(newTestSegment(testPraosId), nil, nil)
 	require.NoError(t, err)
 	done := make(chan bool)
 	res := make(chan error, 1)
 	go func() {
-		_, err := e.acquire(newTestSegment(testPraosId), done)
+		_, err := e.acquire(newTestSegment(testPraosId), done, nil)
 		res <- err
 	}()
 	require.Eventually(t, func() bool { return e.waiting() == 1 },
@@ -176,7 +176,7 @@ func TestEgressDoesNotAcquireAfterStop(t *testing.T) {
 	var e egress
 	done := make(chan bool)
 	close(done)
-	_, err := e.acquire(newTestSegment(testPraosId), done)
+	_, err := e.acquire(newTestSegment(testPraosId), done, nil)
 	require.Error(t, err)
 	require.False(t, e.busy)
 }

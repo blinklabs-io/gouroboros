@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 	"github.com/blinklabs-io/gouroboros/protocol"
 	pcommon "github.com/blinklabs-io/gouroboros/protocol/common"
 	"github.com/blinklabs-io/gouroboros/protocol/internal/stopping"
@@ -43,10 +44,13 @@ type Client struct {
 }
 
 type messageReplayState struct {
+	// mu guards acceptedIDs, and is held over a whole reply's admission so
+	// that clients sharing a Config cannot both accept one message.
 	mu          sync.Mutex
 	acceptedIDs map[string]uint32
 }
 
+// replayStateInitMu guards the lazy initialization of Config.replayState.
 var replayStateInitMu sync.Mutex
 
 func newMessageReplayState() *messageReplayState {
@@ -352,7 +356,10 @@ func (c *Client) validateAndReserve(
 	return messages, nil
 }
 
+// pruneExpiredLocked forgets the IDs of messages expired at now. The caller
+// must hold r.mu.
 func (r *messageReplayState) pruneExpiredLocked(now time.Time) {
+	lockcheck.Held(&r.mu)
 	nowUnix := now.Unix()
 	for id, expiresAt := range r.acceptedIDs {
 		if nowUnix > int64(expiresAt) {
@@ -365,11 +372,12 @@ func (r *messageReplayState) pruneExpiredLocked(now time.Time) {
 // dropped before its message expires, because the server replays its queue on
 // every connection and a forgotten ID would deliver the message again. When
 // the unexpired entries plus the fresh messages exceed maxEntries the batch is
-// refused whole.
+// refused whole. The caller must hold r.mu.
 func (r *messageReplayState) admitLocked(
 	messages []pcommon.DmqMessage,
 	maxEntries int,
 ) ([]pcommon.DmqMessage, bool) {
+	lockcheck.Held(&r.mu)
 	seen := make(map[string]struct{}, len(messages))
 	ret := make([]pcommon.DmqMessage, 0, min(len(messages), maxEntries))
 	for i := range messages {

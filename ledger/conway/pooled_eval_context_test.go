@@ -71,7 +71,7 @@ func oneshotMintEvaluation(
 			},
 			script.ScriptPurposeMinting{PolicyId: policies[0]},
 		)
-		return v3Scripts[0], ctx.ToPlutusData()
+		return v3Scripts[0], mustToPlutusData(t, ctx)
 	}
 	t.Fatal("no mint redeemer found")
 	return nil, nil

@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/blinklabs-io/gouroboros/internal/lockcheck"
 )
 
 // Magic number chosen to represent unknown protocols
@@ -100,6 +102,10 @@ var ErrIngressOverflow = errors.New(
 // than treating it as a protocol violation.
 var errSegmentChannelClosed = errors.New("segment channel closed")
 
+// errSenderStopped marks a segment abandoned because its protocol role was
+// unregistered or suspended while it waited for its turn to write.
+var errSenderStopped = errors.New("protocol sender stopped")
+
 // errMuxerStopping marks ingress abandoned because the muxer is stopping
 // while the read loop waited for room under backpressure.
 var errMuxerStopping = errors.New("muxer stopping")
@@ -150,13 +156,21 @@ type Muxer struct {
 	// parkMutex orders closing parkedChan against closing doneChan and
 	// against Start and StartOnce, so parkedChan is never closed once the
 	// muxer has begun to stop or a start has been issued.
-	parkMutex              sync.Mutex
-	doneChan               chan bool
-	waitGroup              sync.WaitGroup
-	waitGroupMutex         sync.Mutex
-	protocolSenders        map[uint16]map[ProtocolRole]*segmentSender
-	protocolReceivers      map[uint16]map[ProtocolRole]*segmentChannel
-	protocolTombstones     map[uint16]map[ProtocolRole]struct{}
+	parkMutex sync.Mutex
+	doneChan  chan bool
+	waitGroup sync.WaitGroup
+	// waitGroupMutex serializes RegisterProtocol, which adds to waitGroup,
+	// with fenceRegistrations, which precedes waitGroup.Wait.
+	waitGroupMutex  sync.Mutex
+	protocolSenders map[uint16]map[ProtocolRole]*segmentSender
+	// protocolSenderTails holds the latest sender of each role until its
+	// goroutine ends, whether or not the role is still registered, so the
+	// next registration can wait for it.
+	protocolSenderTails map[uint16]map[ProtocolRole]*segmentSender
+	protocolReceivers   map[uint16]map[ProtocolRole]*segmentChannel
+	protocolTombstones  map[uint16]map[ProtocolRole]struct{}
+	// protocolReceiversMutex guards protocolSenders, protocolSenderTails,
+	// protocolReceivers and protocolTombstones.
 	protocolReceiversMutex sync.Mutex
 	diffusionMode          atomic.Int64
 	onceStop               sync.Once
@@ -173,8 +187,7 @@ type Muxer struct {
 	// trusted local/NtC connection). See defaultSegmentReadTimeout's doc
 	// comment for the full rationale.
 	segmentReadTimeout time.Duration
-	// readBufferMu guards the connection-wide message reassembly
-	// allowance below.
+	// readBufferMu guards readBufferBudget and readBufferUsed.
 	readBufferMu sync.Mutex
 	// readBufferBudget is the total bytes every mini-protocol on this
 	// connection may hold in an incomplete-message reassembly buffer at
@@ -473,6 +486,7 @@ func (m *Muxer) ReadBufferInUse() int {
 // protocol role of one connection. It never calls back into a segmentChannel,
 // so a channel may use it while holding its own lock.
 type ingressAccount struct {
+	// mu guards every field below.
 	mu     sync.Mutex
 	budget int
 	room   chan struct{}
@@ -484,12 +498,16 @@ type ingressAccount struct {
 }
 
 // limitLocked returns the budget with every extension added, saturating
-// rather than overflowing. The caller must hold mu.
+// rather than overflowing. The caller must hold a.mu.
 func (a *ingressAccount) limitLocked() int {
+	lockcheck.Held(&a.mu)
 	return a.limit
 }
 
+// updateLimitLocked recomputes limit from budget and extended. The caller
+// must hold a.mu.
 func (a *ingressAccount) updateLimitLocked() {
+	lockcheck.Held(&a.mu)
 	maxExtension := big.NewInt(int64(math.MaxInt - a.budget))
 	if a.extended.Cmp(maxExtension) > 0 {
 		a.limit = math.MaxInt
@@ -512,7 +530,10 @@ func (a *ingressAccount) extend(delta int) {
 // maxBudgetExtension is the most one protocol role extends the budget by.
 const maxBudgetExtension = math.MaxInt / 64
 
+// wakeLocked wakes every reservation waiting for room. The caller must hold
+// a.mu.
 func (a *ingressAccount) wakeLocked() {
+	lockcheck.Held(&a.mu)
 	if a.room != nil {
 		close(a.room)
 		a.room = nil
@@ -608,8 +629,10 @@ type segmentChannel struct {
 	muxerDone <-chan bool
 	// account is the connection-wide ingress budget this queue draws on.
 	account *ingressAccount
-	// mu guards every field below it except the channels, which are
-	// written only at construction and in stop.
+	// mu guards limit, extension, backpressure, room, queue, pendingBytes,
+	// pendingCost, depthReports, closed, suspended, carry and carryPending,
+	// and is cond's lock. forward, the only sender on ch, also holds it to
+	// close and clear ch.
 	mu    sync.Mutex
 	limit int
 	// extension is this role's share of the connection budget's extension.
@@ -631,16 +654,16 @@ type segmentChannel struct {
 	// instance. carry holds bytes the previous instance had already read but
 	// not processed, which precede everything still queued. carryPending is
 	// set while that instance may still be reading, until it hands its carry
-	// over. All three are guarded by mu.
+	// over.
 	suspended    bool
 	carry        []byte
 	carryPending bool
 	// reportMu serializes reporting depthReports, which happens outside mu.
 	reportMu sync.Mutex
-	// callbackMu serializes callback admission with shutdown. Once stopping
-	// is set, no new callback begins. A stop called from a callback signals
-	// the forwarder and returns; the forwarder closes ch after all callbacks
-	// have returned.
+	// callbackMu guards callbacks, callbacksDone and stopping, serializing
+	// callback admission with shutdown. Once stopping is set, no new callback
+	// begins. A stop called from a callback signals the forwarder and returns;
+	// the forwarder closes ch after all callbacks have returned.
 	callbackMu    sync.Mutex
 	callbacks     int
 	callbacksDone chan struct{}
@@ -700,8 +723,9 @@ func (sc *segmentChannel) setBackpressure(enabled bool) {
 }
 
 // wakeEnqueueLocked wakes an enqueue waiting for room. The caller must hold
-// mu.
+// sc.mu.
 func (sc *segmentChannel) wakeEnqueueLocked() {
+	lockcheck.Held(&sc.mu)
 	if sc.room != nil {
 		close(sc.room)
 		sc.room = nil
@@ -709,8 +733,9 @@ func (sc *segmentChannel) wakeEnqueueLocked() {
 }
 
 // recordDepthLocked records the queue depth for reportDepths. The caller
-// must hold mu, which keeps the records in the order the queue changed.
+// must hold sc.mu, which keeps the records in the order the queue changed.
 func (sc *segmentChannel) recordDepthLocked() {
+	lockcheck.Held(&sc.mu)
 	if sc.metrics() != nil {
 		sc.depthReports = append(sc.depthReports, sc.pendingBytes)
 	}
@@ -945,10 +970,15 @@ func (sc *segmentChannel) forward() {
 }
 
 type segmentSender struct {
-	ch       chan *Segment
-	done     chan struct{}
+	ch   chan *Segment
+	done chan struct{}
+	// finished is closed when the sender's goroutine has returned, after
+	// writing the rest of a message it had started.
+	finished chan struct{}
 	onceStop sync.Once
-	mu       sync.Mutex
+	// mu orders stop's closing of done against the sender goroutine's check of
+	// done for a segment it has just received. It guards no fields.
+	mu sync.Mutex
 }
 
 func (s *segmentSender) stop() {
@@ -956,19 +986,6 @@ func (s *segmentSender) stop() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		close(s.done)
-		for {
-			select {
-			case msg, ok := <-s.ch:
-				if !ok {
-					return
-				}
-				if msg != nil {
-					msg.reportDelivery(errors.New("protocol unregistered"))
-				}
-			default:
-				return
-			}
-		}
 	})
 }
 
@@ -1099,13 +1116,16 @@ func NewWithSegmentReadTimeout(
 	segmentReadTimeout time.Duration,
 ) *Muxer {
 	m := &Muxer{
-		conn:               conn,
-		startChan:          make(chan struct{}, 1),
-		startedChan:        make(chan struct{}),
-		parkedChan:         make(chan struct{}),
-		doneChan:           make(chan bool),
-		errorChan:          make(chan error, 10),
-		protocolSenders:    make(map[uint16]map[ProtocolRole]*segmentSender),
+		conn:            conn,
+		startChan:       make(chan struct{}, 1),
+		startedChan:     make(chan struct{}),
+		parkedChan:      make(chan struct{}),
+		doneChan:        make(chan bool),
+		errorChan:       make(chan error, 10),
+		protocolSenders: make(map[uint16]map[ProtocolRole]*segmentSender),
+		protocolSenderTails: make(
+			map[uint16]map[ProtocolRole]*segmentSender,
+		),
 		protocolReceivers:  make(map[uint16]map[ProtocolRole]*segmentChannel),
 		protocolTombstones: make(map[uint16]map[ProtocolRole]struct{}),
 		segmentReadTimeout: segmentReadTimeout,
@@ -1265,24 +1285,44 @@ func (m *Muxer) sendError(err error) {
 
 // RegisterProtocol registers the provided protocol ID with the muxer. It returns a channel for sending,
 // a channel for receiving, and a channel to know when the muxer is shutting down. If the muxer is shutting
-// down, this function will return nil values.
+// down, this function will return nil values. When the role was registered before, its new sender
+// writes nothing until the previous sender has finished writing a message it had started.
 func (m *Muxer) RegisterProtocol(
 	protocolId uint16,
 	protocolRole ProtocolRole,
 ) (chan *Segment, chan *Segment, chan bool) {
+	sendChan, recvChan, doneChan, _ := m.RegisterProtocolWithSenderDone(
+		protocolId,
+		protocolRole,
+	)
+	return sendChan, recvChan, doneChan
+}
+
+// RegisterProtocolWithSenderDone is RegisterProtocol that also returns a
+// channel closed once the role's sender has returned. A protocol that hands
+// the muxer a message in fragments watches it, because segments handed to a
+// sender that has returned are never written.
+func (m *Muxer) RegisterProtocolWithSenderDone(
+	protocolId uint16,
+	protocolRole ProtocolRole,
+) (chan *Segment, chan *Segment, chan bool, <-chan struct{}) {
 	m.waitGroupMutex.Lock()
 	defer m.waitGroupMutex.Unlock()
 	// Check for shutdown
 	select {
 	case <-m.doneChan:
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	default:
 	}
 	if m.registerHook != nil {
 		m.registerHook()
 	}
 	senderChan := make(chan *Segment, 10)
-	sender := &segmentSender{ch: senderChan, done: make(chan struct{})}
+	sender := &segmentSender{
+		ch:       senderChan,
+		done:     make(chan struct{}),
+		finished: make(chan struct{}),
+	}
 	m.protocolReceiversMutex.Lock()
 	// Shutdown is checked again under the lock readLoop's exit sweep takes.
 	// doneChan is always closed before that sweep runs, so a receiver
@@ -1294,7 +1334,7 @@ func (m *Muxer) RegisterProtocol(
 	select {
 	case <-m.doneChan:
 		m.protocolReceiversMutex.Unlock()
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	default:
 	}
 	// A suspended role keeps its receiver, so ingress that arrived while
@@ -1325,6 +1365,16 @@ func (m *Muxer) RegisterProtocol(
 		m.protocolReceivers[protocolId] = make(map[ProtocolRole]*segmentChannel)
 	}
 	m.protocolSenders[protocolId][protocolRole] = sender
+	// A sender of the same role that stopped may still be writing the rest of
+	// a started message; this one starts after it, or the two would
+	// interleave on the wire.
+	if _, ok := m.protocolSenderTails[protocolId]; !ok {
+		m.protocolSenderTails[protocolId] = make(
+			map[ProtocolRole]*segmentSender,
+		)
+	}
+	predecessor := m.protocolSenderTails[protocolId][protocolRole]
+	m.protocolSenderTails[protocolId][protocolRole] = sender
 	m.protocolReceivers[protocolId][protocolRole] = receiverChan
 	if _, ok := m.protocolTombstones[protocolId]; !ok {
 		m.protocolTombstones[protocolId] = make(map[ProtocolRole]struct{})
@@ -1339,6 +1389,72 @@ func (m *Muxer) RegisterProtocol(
 	}
 	// Start Goroutine to handle outbound messages
 	m.waitGroup.Go(func() {
+		defer m.senderFinished(protocolId, protocolRole, sender)
+		if predecessor != nil {
+			select {
+			case <-predecessor.finished:
+			case <-m.doneChan:
+				return
+			}
+		}
+		// Whatever is still queued when the goroutine ends is abandoned.
+		defer func() {
+			for {
+				select {
+				case msg, ok := <-senderChan:
+					if !ok {
+						return
+					}
+					msg.reportDelivery(errors.New("protocol unregistered"))
+				default:
+					return
+				}
+			}
+		}()
+		// written is true while the previous segment was written, so a
+		// continuation that follows it finishes a message the peer has begun.
+		written := false
+		// owed is true while the protocol has committed to handing over more
+		// fragments of the message whose last fragment was taken. They are
+		// taken even after the role stops, written or abandoned like the
+		// fragments before them.
+		owed := false
+		// handle returns false when the muxer must stop sending.
+		handle := func(msg *Segment) bool {
+			owed = msg.moreFollows
+			sender.mu.Lock()
+			stopped := sender.done
+			isStopped := false
+			select {
+			case <-stopped:
+				isStopped = true
+			default:
+			}
+			sender.mu.Unlock()
+			// A continuation is written even if the role stops: its
+			// earlier fragments may already be with the peer.
+			finishing := msg.continuation && written
+			if finishing {
+				stopped = nil
+			} else if isStopped {
+				written = false
+				msg.reportDelivery(errors.New("protocol unregistered"))
+				return true
+			}
+			err := m.send(msg, stopped)
+			if errors.Is(err, errSenderStopped) {
+				written = false
+				msg.reportDelivery(errors.New("protocol unregistered"))
+				return true
+			}
+			msg.reportDelivery(err)
+			if err != nil {
+				m.sendError(err)
+				return false
+			}
+			written = true
+			return true
+		}
 		for {
 			select {
 			case _, ok := <-m.doneChan:
@@ -1347,30 +1463,57 @@ func (m *Muxer) RegisterProtocol(
 					return
 				}
 			case <-sender.done:
-				return
+				// Segments already queued are abandoned, except the
+				// continuations of a message that has been started.
+				for {
+					if owed {
+						select {
+						case msg, ok := <-senderChan:
+							if !ok || !handle(msg) {
+								return
+							}
+						case <-m.doneChan:
+							return
+						}
+						continue
+					}
+					select {
+					case msg, ok := <-senderChan:
+						if !ok || !handle(msg) {
+							return
+						}
+					default:
+						return
+					}
+				}
 			case msg, ok := <-senderChan:
-				if !ok {
-					return
-				}
-				sender.mu.Lock()
-				select {
-				case <-sender.done:
-					sender.mu.Unlock()
-					msg.reportDelivery(errors.New("protocol unregistered"))
-					continue
-				default:
-				}
-				sender.mu.Unlock()
-				err := m.Send(msg)
-				msg.reportDelivery(err)
-				if err != nil {
-					m.sendError(err)
+				if !ok || !handle(msg) {
 					return
 				}
 			}
 		}
 	})
-	return senderChan, receiver, m.doneChan
+	return senderChan, receiver, m.doneChan, sender.finished
+}
+
+// senderFinished marks a sender's goroutine as returned and forgets the
+// sender unless a later registration has replaced it as the role's tail.
+func (m *Muxer) senderFinished(
+	protocolId uint16,
+	protocolRole ProtocolRole,
+	sender *segmentSender,
+) {
+	close(sender.finished)
+	m.protocolReceiversMutex.Lock()
+	defer m.protocolReceiversMutex.Unlock()
+	roles := m.protocolSenderTails[protocolId]
+	if roles[protocolRole] != sender {
+		return
+	}
+	delete(roles, protocolRole)
+	if len(roles) == 0 {
+		delete(m.protocolSenderTails, protocolId)
+	}
 }
 
 func (m *Muxer) UnregisterProtocol(
@@ -1516,7 +1659,14 @@ func (m *Muxer) fenceRegistrations() {
 // waiting Praos segments go before Leios ones, each class in arrival order, and a waiting Leios segment
 // goes next after a bounded run of Praos segments. Leios segments are never dropped for waiting: segments
 // carry no message boundary, so a dropped one would desynchronize the peer's stream.
-func (m *Muxer) Send(msg *Segment) (retErr error) {
+func (m *Muxer) Send(msg *Segment) error {
+	return m.send(msg, nil)
+}
+
+// send is Send for a protocol role's sender. A segment still waiting for its
+// turn when stopped is closed is not written, and send returns an error
+// wrapping errSenderStopped. A segment that has the turn is written in full.
+func (m *Muxer) send(msg *Segment, stopped <-chan struct{}) (retErr error) {
 	for span := msg.writeSpans; span != nil; span = span.next {
 		span.trace.claim()
 	}
@@ -1529,7 +1679,7 @@ func (m *Muxer) Send(msg *Segment) (retErr error) {
 	}
 	// Only one protocol can write at a time; egress picks whose turn is next.
 	waitStart := time.Now()
-	blocked, err := m.egress.acquire(msg, m.doneChan)
+	blocked, err := m.egress.acquire(msg, m.doneChan, stopped)
 	em, _ := m.getMetrics().(EgressMetrics)
 	if err != nil {
 		msg.failWrite(WriteFailureAbandoned)

@@ -159,24 +159,26 @@ type Config struct {
 	// client ends the session with Done.
 	OnDone func(connection.ConnectionId)
 	// MaxTxSize is the largest transaction body, in bytes, the server accepts
-	// in a ReplyTxs, normally the ledger's maximum transaction size. The server
-	// checks the body length against it before decoding the body and refuses a
-	// longer body as a protocol violation, so it should not be below the size
-	// of a transaction a peer may still legitimately relay, such as across a
-	// change of the ledger limit. Advertised sizes in ReplyTxIds are checked
-	// against MaxTxSizeBytes instead, because a peer advertises the wrapped
-	// wire size, a few bytes more than the body. Zero or a negative value
-	// selects MaxTxSizeBytes, and a value above MaxTxSizeBytes is clamped to
+	// in a ReplyTxs. The server checks the body length against it before
+	// decoding the body and refuses a longer body as a protocol violation. A
+	// body is longer than the size the ledger limits, so a value derived from
+	// the ledger's maximum transaction size should add
+	// TxSizeDiscrepancyBytes, and should not be below the size of a
+	// transaction a peer may still legitimately relay, such as across a change
+	// of the ledger limit. Advertised sizes in ReplyTxIds are checked against
+	// MaxTxWireSizeBytes instead, because a peer advertises the wrapped wire
+	// size, a few bytes more than the body. Zero or a negative value selects
+	// MaxTxWireSizeBytes, and a value above MaxTxWireSizeBytes is clamped to
 	// it. The client validates its own RequestTxsFunc output against
-	// MaxTxSizeBytes only.
+	// MaxTxWireSizeBytes only.
 	MaxTxSize int
 }
 
 // effectiveMaxTxSize returns the per-transaction size limit the server
-// enforces for the configuration, never above MaxTxSizeBytes.
+// enforces for the configuration, never above MaxTxWireSizeBytes.
 func (c *Config) effectiveMaxTxSize() int {
-	if c == nil || c.MaxTxSize <= 0 || c.MaxTxSize > MaxTxSizeBytes {
-		return MaxTxSizeBytes
+	if c == nil || c.MaxTxSize <= 0 || c.MaxTxSize > MaxTxWireSizeBytes {
+		return MaxTxWireSizeBytes
 	}
 	return c.MaxTxSize
 }
@@ -207,13 +209,24 @@ const (
 // node-to-node, so a zero limit leaves an untrusted peer unbounded on both
 // paths.
 const (
-	// MaxTxSizeBytes is the largest MsgReplyTxs transaction body a peer may
-	// send, matching max_TX_SIZE in the reference implementation
+	// MaxTxSizeBytes matches max_TX_SIZE in the reference implementation
 	// (ouroboros-network, Ouroboros.Network.TxSubmission.Inbound.V2.Policy).
-	// It is deliberately larger than any Cardano protocol maxTxSize to date,
-	// because a peer's reply is bounded by the wire limit rather than by the
-	// era's protocol parameters.
+	// It sizes MaxPendingMessageBytes. A single transaction is bounded by
+	// MaxTxWireSizeBytes.
 	MaxTxSizeBytes = 65540
+	// TxSizeDiscrepancyBytes is how far a transaction's size on the wire may
+	// differ from another measure of it, matching
+	// const_MAX_TX_SIZE_DISCREPANCY in the reference implementation. A reply
+	// body may differ from its advertised size by this much.
+	TxSizeDiscrepancyBytes = 32
+	// MaxTxWireSizeBytes is the largest advertised size and the largest
+	// MsgReplyTxs transaction body a peer may send. A transaction at the
+	// ledger's maxTxSize is encoded and advertised above MaxTxSizeBytes; the
+	// reference's default inbound checks neither size, and budgets each reply
+	// transaction at max_TX_SIZE plus the discrepancy. It is deliberately
+	// larger than any Cardano protocol maxTxSize to date, because a peer is
+	// bounded by the wire limit rather than by the era's protocol parameters.
+	MaxTxWireSizeBytes = MaxTxSizeBytes + TxSizeDiscrepancyBytes
 	// TxIdReplyEntryBytes is the wire cost of one (txId, size) pair in a
 	// MsgReplyTxIds: 4 bytes of CBOR structure, a 34-byte transaction ID and
 	// a 6-byte size, per the reference implementation's derivation of the
@@ -237,7 +250,7 @@ const (
 	// MaxDecodedTxBytes bounds the total serialized transaction bytes passed
 	// to the ledger decoder for one reply. It is separate from the retained
 	// message-byte limit, which includes CBOR framing and protects ingress.
-	MaxDecodedTxBytes = MaxUnackedTxIds * MaxTxSizeBytes
+	MaxDecodedTxBytes = MaxUnackedTxIds * MaxTxWireSizeBytes
 	// MaxPendingMessageBytes is a full unacknowledged window of maximum-size
 	// transactions plus the tx-id reply that announced them, with the
 	// reference implementation's 10% safety margin. It is the protocol's mux

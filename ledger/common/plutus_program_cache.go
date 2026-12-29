@@ -70,6 +70,8 @@ type programCacheEntry struct {
 // syn.DeBruijnDecoder, whose next Decode zeroes the previous program's nodes.
 // Decode failures are cached under the same key as successes.
 type programCache struct {
+	// mu guards bytes, entries and recency. A stored entry and its list
+	// element's Value never change, so both are read without it.
 	mu       sync.Mutex
 	maxBytes int64
 	bytes    int64

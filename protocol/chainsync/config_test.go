@@ -16,12 +16,38 @@ package chainsync_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/blinklabs-io/gouroboros/protocol/chainsync"
 	"github.com/stretchr/testify/require"
 )
 
 func TestWithByronSlotsPerEpoch(t *testing.T) {
-	config := chainsync.NewConfig(chainsync.WithByronSlotsPerEpoch(600))
+	config := mustNewConfig(chainsync.WithByronSlotsPerEpoch(600))
 	require.Equal(t, uint64(600), config.ByronSlotsPerEpoch)
+}
+
+func TestNewConfigReturnsErrorOnInvalidOptions(t *testing.T) {
+	tests := map[string]chainsync.ChainSyncOptionFunc{
+		"negative pipeline limit": chainsync.WithPipelineLimit(-1),
+		"pipeline limit too large": chainsync.WithPipelineLimit(
+			chainsync.MaxPipelineLimit + 1,
+		),
+		"negative recv queue size": chainsync.WithRecvQueueSize(-1),
+		"recv queue size too large": chainsync.WithRecvQueueSize(
+			chainsync.MaxRecvQueueSize + 1,
+		),
+		"negative pipeline buffer size": chainsync.WithPipelineBufferSize(-1),
+		"negative pipeline drain timeout": chainsync.WithPipelineDrainTimeout(
+			-time.Second,
+		),
+	}
+	for name, opt := range tests {
+		t.Run(name, func(t *testing.T) {
+			require.NotPanics(t, func() {
+				_, err := chainsync.NewConfig(opt)
+				require.Error(t, err)
+			})
+		})
+	}
 }

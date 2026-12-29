@@ -148,6 +148,25 @@ func decodeBlockArrayBytes(
 	return decodeBlockArray(data, stream)
 }
 
+// SegwitBlockAuxiliaryViews returns views of the auxiliary-data map and
+// invalid-transaction array in a five-component block. The caller must keep
+// data immutable while using either view.
+func SegwitBlockAuxiliaryViews(data []byte) ([]byte, []byte, error) {
+	components, _, err := decodeBlockArrayBytes(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(components) != 5 {
+		return nil, nil, fmt.Errorf(
+			"expected five block components, got %d", len(components),
+		)
+	}
+	metadata := components[3]
+	invalid := components[4]
+	return metadata[:len(metadata):len(metadata)],
+		invalid[:len(invalid):len(invalid)], nil
+}
+
 // NewStreamingBlockDecoder creates a decoder for the given block CBOR.
 func NewStreamingBlockDecoder(data []byte) (*StreamingBlockDecoder, error) {
 	stream, err := cbor.NewImmutableCursor(data)

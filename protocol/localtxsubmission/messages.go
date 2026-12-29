@@ -19,6 +19,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/protocol"
+	"github.com/blinklabs-io/gouroboros/protocol/internal/cborwalk"
 )
 
 // Message types
@@ -67,6 +68,25 @@ type MsgSubmitTxTransaction struct {
 	cbor.StructAsArray
 	EraId uint16
 	Raw   cbor.Tag
+}
+
+// UnmarshalCBOR decodes the era and wrapped transaction. The wrapper must be a
+// tag around a byte string, which is checked before the tag content is decoded.
+func (t *MsgSubmitTxTransaction) UnmarshalCBOR(data []byte) error {
+	wrapped, err := cborwalk.ArrayElement(data, 1)
+	if err != nil {
+		return fmt.Errorf("transaction wrapper: %w", err)
+	}
+	if err := cborwalk.RequireTaggedByteString(wrapped); err != nil {
+		return fmt.Errorf("transaction wrapper: %w", err)
+	}
+	type tTransaction MsgSubmitTxTransaction
+	var tmp tTransaction
+	if _, err := cbor.Decode(data, &tmp); err != nil {
+		return err
+	}
+	*t = MsgSubmitTxTransaction(tmp)
+	return nil
 }
 
 func NewMsgSubmitTx(eraId uint16, tx []byte) *MsgSubmitTx {
