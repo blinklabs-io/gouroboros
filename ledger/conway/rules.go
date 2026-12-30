@@ -4678,6 +4678,7 @@ func UtxoValidateCCVotingRestrictions(
 			// Guard against nil action ID (malformed transaction)
 			if actionId == nil {
 				return CCVotingRestrictionError{
+					Voter:       *voter,
 					VoterId:     voter.Hash,
 					ActionId:    common.GovActionId{}, // zero value for nil action ID
 					Restriction: "nil action ID in voting procedures",
@@ -4703,6 +4704,7 @@ func UtxoValidateCCVotingRestrictions(
 					restriction = "CC cannot vote on UpdateCommittee"
 				}
 				return CCVotingRestrictionError{
+					Voter:       *voter,
 					VoterId:     voter.Hash,
 					ActionId:    *actionId,
 					Restriction: restriction,

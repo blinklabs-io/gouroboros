@@ -560,6 +560,9 @@ func (e CommitteeMemberAlreadyExpiredError) Error() string {
 // CCVotingRestrictionError indicates a Constitutional Committee member violated
 // voting restrictions. In PV11+, this is a ledger predicate failure.
 type CCVotingRestrictionError struct {
+	// Voter is the committee voter with its credential type, which the
+	// ledger's DisallowedVoters failure reports. VoterId is its hash.
+	Voter       common.Voter
 	VoterId     common.Blake2b224
 	ActionId    common.GovActionId
 	Restriction string
