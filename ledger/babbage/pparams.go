@@ -55,18 +55,78 @@ type BabbageProtocolParameters struct {
 	MaxCollateralInputs  uint
 }
 
+// Item counts of the encoded BabbageProtocolParameters array. The reference
+// layout nests the protocol version as [major, minor]. The legacy layout, which
+// earlier releases wrote, has the two numbers as separate items.
+const (
+	babbagePParamsItems       = 22
+	babbagePParamsItemsLegacy = 23
+)
+
 // babbageCostModelsIndex is the position of CostModels in the encoded
 // BabbageProtocolParameters array.
-const babbageCostModelsIndex = 16
+const babbageCostModelsIndex = 15
 
-// MarshalCBOR encodes the parameters as an array, writing CostModels with the
-// cardano-ledger list and map length rules (see common.EncodeCostModels).
+// babbagePParamsCbor is the reference layout of BabbageProtocolParameters,
+// in the order of eraPParams in
+// eras/babbage/impl/src/Cardano/Ledger/Babbage/PParams.hs.
+type babbagePParamsCbor struct {
+	cbor.StructAsArray
+	MinFeeA              uint
+	MinFeeB              uint
+	MaxBlockBodySize     uint
+	MaxTxSize            uint
+	MaxBlockHeaderSize   uint
+	KeyDeposit           uint
+	PoolDeposit          uint
+	MaxEpoch             uint
+	NOpt                 uint
+	A0                   *cbor.Rat
+	Rho                  *cbor.Rat
+	Tau                  *cbor.Rat
+	ProtocolVersion      common.ProtocolParametersProtocolVersion
+	MinPoolCost          uint64
+	AdaPerUtxoByte       uint64
+	CostModels           map[uint][]int64
+	ExecutionCosts       common.ExUnitPrice
+	MaxTxExUnits         common.ExUnits
+	MaxBlockExUnits      common.ExUnits
+	MaxValueSize         uint
+	CollateralPercentage uint
+	MaxCollateralInputs  uint
+}
+
+// MarshalCBOR encodes the parameters in the reference layout, writing
+// CostModels with the cardano-ledger list and map length rules (see
+// common.EncodeCostModels).
 func (p BabbageProtocolParameters) MarshalCBOR() ([]byte, error) {
-	type tBabbageProtocolParameters BabbageProtocolParameters
-	encoded, err := cbor.Encode(tBabbageProtocolParameters(p))
+	encoded, err := cbor.Encode(babbagePParamsCbor{
+		MinFeeA:              p.MinFeeA,
+		MinFeeB:              p.MinFeeB,
+		MaxBlockBodySize:     p.MaxBlockBodySize,
+		MaxTxSize:            p.MaxTxSize,
+		MaxBlockHeaderSize:   p.MaxBlockHeaderSize,
+		KeyDeposit:           p.KeyDeposit,
+		PoolDeposit:          p.PoolDeposit,
+		MaxEpoch:             p.MaxEpoch,
+		NOpt:                 p.NOpt,
+		A0:                   p.A0,
+		Rho:                  p.Rho,
+		Tau:                  p.Tau,
+		ProtocolVersion:      p.ProtocolParametersProtocolVersion(),
+		MinPoolCost:          p.MinPoolCost,
+		AdaPerUtxoByte:       p.AdaPerUtxoByte,
+		CostModels:           p.CostModels,
+		ExecutionCosts:       p.ExecutionCosts,
+		MaxTxExUnits:         p.MaxTxExUnits,
+		MaxBlockExUnits:      p.MaxBlockExUnits,
+		MaxValueSize:         p.MaxValueSize,
+		CollateralPercentage: p.CollateralPercentage,
+		MaxCollateralInputs:  p.MaxCollateralInputs,
+	})
 	if err != nil {
 		return nil, fmt.Errorf(
-			"BabbageProtocolParameters.MarshalCBOR: encode tBabbageProtocolParameters: %w",
+			"BabbageProtocolParameters.MarshalCBOR: encode babbagePParamsCbor: %w",
 			err,
 		)
 	}
@@ -75,6 +135,73 @@ func (p BabbageProtocolParameters) MarshalCBOR() ([]byte, error) {
 		babbageCostModelsIndex,
 		p.CostModels,
 	)
+}
+
+// UnmarshalCBOR decodes the parameters from the reference layout, or from the
+// legacy one so that parameters stored by earlier releases stay readable. The
+// item count tells the two apart.
+func (p *BabbageProtocolParameters) UnmarshalCBOR(cborData []byte) error {
+	count, err := cbor.ListLength(cborData)
+	if err != nil {
+		return fmt.Errorf(
+			"BabbageProtocolParameters.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
+	}
+	switch count {
+	case babbagePParamsItems:
+		var tmp babbagePParamsCbor
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"BabbageProtocolParameters.UnmarshalCBOR: decode babbagePParamsCbor: %w",
+				err,
+			)
+		}
+		*p = BabbageProtocolParameters{
+			MinFeeA:              tmp.MinFeeA,
+			MinFeeB:              tmp.MinFeeB,
+			MaxBlockBodySize:     tmp.MaxBlockBodySize,
+			MaxTxSize:            tmp.MaxTxSize,
+			MaxBlockHeaderSize:   tmp.MaxBlockHeaderSize,
+			KeyDeposit:           tmp.KeyDeposit,
+			PoolDeposit:          tmp.PoolDeposit,
+			MaxEpoch:             tmp.MaxEpoch,
+			NOpt:                 tmp.NOpt,
+			A0:                   tmp.A0,
+			Rho:                  tmp.Rho,
+			Tau:                  tmp.Tau,
+			ProtocolMajor:        tmp.ProtocolVersion.Major,
+			ProtocolMinor:        tmp.ProtocolVersion.Minor,
+			MinPoolCost:          tmp.MinPoolCost,
+			AdaPerUtxoByte:       tmp.AdaPerUtxoByte,
+			CostModels:           tmp.CostModels,
+			ExecutionCosts:       tmp.ExecutionCosts,
+			MaxTxExUnits:         tmp.MaxTxExUnits,
+			MaxBlockExUnits:      tmp.MaxBlockExUnits,
+			MaxValueSize:         tmp.MaxValueSize,
+			CollateralPercentage: tmp.CollateralPercentage,
+			MaxCollateralInputs:  tmp.MaxCollateralInputs,
+		}
+	case babbagePParamsItemsLegacy:
+		// The exported fields are in the legacy order.
+		type tBabbageProtocolParameters BabbageProtocolParameters
+		var tmp tBabbageProtocolParameters
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"BabbageProtocolParameters.UnmarshalCBOR: decode tBabbageProtocolParameters: %w",
+				err,
+			)
+		}
+		*p = BabbageProtocolParameters(tmp)
+	default:
+		return fmt.Errorf(
+			"BabbageProtocolParameters.UnmarshalCBOR: expected %d or %d items, got %d",
+			babbagePParamsItems,
+			babbagePParamsItemsLegacy,
+			count,
+		)
+	}
+	return nil
 }
 
 // KeyDepositAmount returns the key deposit as a *big.Int

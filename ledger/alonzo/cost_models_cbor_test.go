@@ -66,10 +66,10 @@ func TestAlonzoProtocolParametersCostModelsUseLedgerListLengths(t *testing.T) {
 	fields := []cbor.RawMessage{}
 	_, err = cbor.Decode(encoded, &fields)
 	require.NoError(t, err)
-	require.Equal(t, expectedCostModelsCbor(t), []byte(fields[19]))
+	require.Equal(t, expectedCostModelsCbor(t), []byte(fields[17]))
 
 	var decoded map[uint][]int64
-	_, err = cbor.Decode(fields[19], &decoded)
+	_, err = cbor.Decode(fields[17], &decoded)
 	require.NoError(t, err)
 	require.Equal(t, params.CostModels, decoded)
 }
