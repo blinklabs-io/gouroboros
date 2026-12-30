@@ -48,6 +48,130 @@ type MaryProtocolParameters struct {
 	MinPoolCost        uint64
 }
 
+// Item counts of the encoded MaryProtocolParameters array. The reference
+// layout nests the protocol version as [major, minor]. The legacy layout, which
+// earlier releases wrote, has the two numbers as separate items.
+const (
+	maryPParamsItems       = 17
+	maryPParamsItemsLegacy = 18
+)
+
+// maryPParamsCbor is the reference layout of MaryProtocolParameters,
+// in the order of eraPParams in
+// eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs.
+type maryPParamsCbor struct {
+	cbor.StructAsArray
+	MinFeeA            uint
+	MinFeeB            uint
+	MaxBlockBodySize   uint
+	MaxTxSize          uint
+	MaxBlockHeaderSize uint
+	KeyDeposit         uint
+	PoolDeposit        uint
+	MaxEpoch           uint
+	NOpt               uint
+	A0                 *cbor.Rat
+	Rho                *cbor.Rat
+	Tau                *cbor.Rat
+	Decentralization   *cbor.Rat
+	ExtraEntropy       common.Nonce
+	ProtocolVersion    common.ProtocolParametersProtocolVersion
+	MinUtxoValue       uint
+	MinPoolCost        uint64
+}
+
+// MarshalCBOR encodes the parameters in the reference layout.
+func (p MaryProtocolParameters) MarshalCBOR() ([]byte, error) {
+	encoded, err := cbor.Encode(maryPParamsCbor{
+		MinFeeA:            p.MinFeeA,
+		MinFeeB:            p.MinFeeB,
+		MaxBlockBodySize:   p.MaxBlockBodySize,
+		MaxTxSize:          p.MaxTxSize,
+		MaxBlockHeaderSize: p.MaxBlockHeaderSize,
+		KeyDeposit:         p.KeyDeposit,
+		PoolDeposit:        p.PoolDeposit,
+		MaxEpoch:           p.MaxEpoch,
+		NOpt:               p.NOpt,
+		A0:                 p.A0,
+		Rho:                p.Rho,
+		Tau:                p.Tau,
+		Decentralization:   p.Decentralization,
+		ExtraEntropy:       p.ExtraEntropy,
+		ProtocolVersion:    p.ProtocolParametersProtocolVersion(),
+		MinUtxoValue:       p.MinUtxoValue,
+		MinPoolCost:        p.MinPoolCost,
+	})
+	if err != nil {
+		return nil, fmt.Errorf(
+			"MaryProtocolParameters.MarshalCBOR: encode maryPParamsCbor: %w",
+			err,
+		)
+	}
+	return encoded, nil
+}
+
+// UnmarshalCBOR decodes the parameters from the reference layout, or from the
+// legacy one so that parameters stored by earlier releases stay readable. The
+// item count tells the two apart.
+func (p *MaryProtocolParameters) UnmarshalCBOR(cborData []byte) error {
+	count, err := cbor.ListLength(cborData)
+	if err != nil {
+		return fmt.Errorf(
+			"MaryProtocolParameters.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
+	}
+	switch count {
+	case maryPParamsItems:
+		var tmp maryPParamsCbor
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"MaryProtocolParameters.UnmarshalCBOR: decode maryPParamsCbor: %w",
+				err,
+			)
+		}
+		*p = MaryProtocolParameters{
+			MinFeeA:            tmp.MinFeeA,
+			MinFeeB:            tmp.MinFeeB,
+			MaxBlockBodySize:   tmp.MaxBlockBodySize,
+			MaxTxSize:          tmp.MaxTxSize,
+			MaxBlockHeaderSize: tmp.MaxBlockHeaderSize,
+			KeyDeposit:         tmp.KeyDeposit,
+			PoolDeposit:        tmp.PoolDeposit,
+			MaxEpoch:           tmp.MaxEpoch,
+			NOpt:               tmp.NOpt,
+			A0:                 tmp.A0,
+			Rho:                tmp.Rho,
+			Tau:                tmp.Tau,
+			Decentralization:   tmp.Decentralization,
+			ExtraEntropy:       tmp.ExtraEntropy,
+			ProtocolMajor:      tmp.ProtocolVersion.Major,
+			ProtocolMinor:      tmp.ProtocolVersion.Minor,
+			MinUtxoValue:       tmp.MinUtxoValue,
+			MinPoolCost:        tmp.MinPoolCost,
+		}
+	case maryPParamsItemsLegacy:
+		// The exported fields are in the legacy order.
+		type tMaryProtocolParameters MaryProtocolParameters
+		var tmp tMaryProtocolParameters
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"MaryProtocolParameters.UnmarshalCBOR: decode tMaryProtocolParameters: %w",
+				err,
+			)
+		}
+		*p = MaryProtocolParameters(tmp)
+	default:
+		return fmt.Errorf(
+			"MaryProtocolParameters.UnmarshalCBOR: expected %d or %d items, got %d",
+			maryPParamsItems,
+			maryPParamsItemsLegacy,
+			count,
+		)
+	}
+	return nil
+}
+
 // KeyDepositAmount returns the key deposit as a *big.Int
 func (p *MaryProtocolParameters) KeyDepositAmount() *big.Int {
 	return new(big.Int).SetUint64(uint64(p.KeyDeposit))

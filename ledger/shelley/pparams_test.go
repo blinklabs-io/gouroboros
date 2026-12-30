@@ -408,10 +408,10 @@ func TestShelleyTransaction_Utxorpc(t *testing.T) {
 // poolTransition reads it for StakePoolCostTooLowPOOL.
 func TestShelleyProtocolParamsMinPoolCost(t *testing.T) {
 	// wireArity decodes the flat CBOR array that ShelleyGenesisProtocolParams
-	// encodes, which is the same 18-entry shape a node reports for the era.
-	// ShelleyProtocolParameters must accept it: the CBOR decoder rejects an
-	// array whose length does not match the struct's field count, so a
-	// missing minPoolCost entry makes the era's parameters undecodable.
+	// encodes, which is the 18-entry shape earlier releases also wrote for
+	// ShelleyProtocolParameters. The type must still accept it: the decoder
+	// rejects any other entry count, so a missing minPoolCost entry makes the
+	// era's parameters undecodable.
 	t.Run("wireArity", func(t *testing.T) {
 		genesisParams := shelley.ShelleyGenesisProtocolParams{
 			MinFeeA:            44,

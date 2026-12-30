@@ -66,10 +66,10 @@ func TestBabbageProtocolParametersCostModelsUseLedgerListLengths(t *testing.T) {
 	fields := []cbor.RawMessage{}
 	_, err = cbor.Decode(encoded, &fields)
 	require.NoError(t, err)
-	require.Equal(t, expectedCostModelsCbor(t), []byte(fields[16]))
+	require.Equal(t, expectedCostModelsCbor(t), []byte(fields[15]))
 
 	var decoded map[uint][]int64
-	_, err = cbor.Decode(fields[16], &decoded)
+	_, err = cbor.Decode(fields[15], &decoded)
 	require.NoError(t, err)
 	require.Equal(t, params.CostModels, decoded)
 }

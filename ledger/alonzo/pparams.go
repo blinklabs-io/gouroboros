@@ -56,7 +56,8 @@ func PlutusCostModelParameterCount(language uint) (int, bool) {
 // Babbage converts it to a genuine per-byte price by dividing by 8 at the era
 // boundary, so the value held here is 8x the Babbage-era price for the same
 // UTxO cost. MinUtxoValue is the flat Shelley parameter, which Alonzo replaced
-// and no Alonzo rule reads.
+// and no Alonzo rule reads. The encoding has no such item, so MinUtxoValue does
+// not survive an encode and decode.
 //
 // Reference: appCoinsPerUTxOWord in
 // eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs.
@@ -92,18 +93,83 @@ type AlonzoProtocolParameters struct {
 	MaxCollateralInputs  uint
 }
 
+// Item counts of the encoded AlonzoProtocolParameters array. The reference
+// layout nests the protocol version as [major, minor]. The legacy layout, which
+// earlier releases wrote, has the two numbers as separate items, followed by
+// minUTxOValue.
+const (
+	alonzoPParamsItems       = 24
+	alonzoPParamsItemsLegacy = 26
+)
+
 // alonzoCostModelsIndex is the position of CostModels in the encoded
 // AlonzoProtocolParameters array.
-const alonzoCostModelsIndex = 19
+const alonzoCostModelsIndex = 17
 
-// MarshalCBOR encodes the parameters as an array, writing CostModels with the
-// cardano-ledger list and map length rules (see common.EncodeCostModels).
+// alonzoPParamsCbor is the reference layout of AlonzoProtocolParameters,
+// in the order of eraPParams in
+// eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs.
+type alonzoPParamsCbor struct {
+	cbor.StructAsArray
+	MinFeeA              uint
+	MinFeeB              uint
+	MaxBlockBodySize     uint
+	MaxTxSize            uint
+	MaxBlockHeaderSize   uint
+	KeyDeposit           uint
+	PoolDeposit          uint
+	MaxEpoch             uint
+	NOpt                 uint
+	A0                   *cbor.Rat
+	Rho                  *cbor.Rat
+	Tau                  *cbor.Rat
+	Decentralization     *cbor.Rat
+	ExtraEntropy         common.Nonce
+	ProtocolVersion      common.ProtocolParametersProtocolVersion
+	MinPoolCost          uint64
+	AdaPerUtxoByte       uint64
+	CostModels           map[uint][]int64
+	ExecutionCosts       common.ExUnitPrice
+	MaxTxExUnits         common.ExUnits
+	MaxBlockExUnits      common.ExUnits
+	MaxValueSize         uint
+	CollateralPercentage uint
+	MaxCollateralInputs  uint
+}
+
+// MarshalCBOR encodes the parameters in the reference layout, writing
+// CostModels with the cardano-ledger list and map length rules (see
+// common.EncodeCostModels). MinUtxoValue is not part of the encoding.
 func (p AlonzoProtocolParameters) MarshalCBOR() ([]byte, error) {
-	type tAlonzoProtocolParameters AlonzoProtocolParameters
-	encoded, err := cbor.Encode(tAlonzoProtocolParameters(p))
+	encoded, err := cbor.Encode(alonzoPParamsCbor{
+		MinFeeA:              p.MinFeeA,
+		MinFeeB:              p.MinFeeB,
+		MaxBlockBodySize:     p.MaxBlockBodySize,
+		MaxTxSize:            p.MaxTxSize,
+		MaxBlockHeaderSize:   p.MaxBlockHeaderSize,
+		KeyDeposit:           p.KeyDeposit,
+		PoolDeposit:          p.PoolDeposit,
+		MaxEpoch:             p.MaxEpoch,
+		NOpt:                 p.NOpt,
+		A0:                   p.A0,
+		Rho:                  p.Rho,
+		Tau:                  p.Tau,
+		Decentralization:     p.Decentralization,
+		ExtraEntropy:         p.ExtraEntropy,
+		ProtocolVersion:      p.ProtocolParametersProtocolVersion(),
+		MinPoolCost:          p.MinPoolCost,
+		AdaPerUtxoByte:       p.AdaPerUtxoByte,
+		CostModels:           p.CostModels,
+		ExecutionCosts:       p.ExecutionCosts,
+		MaxTxExUnits:         p.MaxTxExUnits,
+		MaxBlockExUnits:      p.MaxBlockExUnits,
+		MaxValueSize:         p.MaxValueSize,
+		CollateralPercentage: p.CollateralPercentage,
+		MaxCollateralInputs:  p.MaxCollateralInputs,
+	})
 	if err != nil {
 		return nil, fmt.Errorf(
-			"AlonzoProtocolParameters.MarshalCBOR: encode tAlonzoProtocolParameters: %w",
+			"AlonzoProtocolParameters.MarshalCBOR: encode alonzoPParamsCbor: %w",
 			err,
 		)
 	}
@@ -112,6 +178,75 @@ func (p AlonzoProtocolParameters) MarshalCBOR() ([]byte, error) {
 		alonzoCostModelsIndex,
 		p.CostModels,
 	)
+}
+
+// UnmarshalCBOR decodes the parameters from the reference layout, or from the
+// legacy one so that parameters stored by earlier releases stay readable. The
+// item count tells the two apart.
+func (p *AlonzoProtocolParameters) UnmarshalCBOR(cborData []byte) error {
+	count, err := cbor.ListLength(cborData)
+	if err != nil {
+		return fmt.Errorf(
+			"AlonzoProtocolParameters.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
+	}
+	switch count {
+	case alonzoPParamsItems:
+		var tmp alonzoPParamsCbor
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"AlonzoProtocolParameters.UnmarshalCBOR: decode alonzoPParamsCbor: %w",
+				err,
+			)
+		}
+		*p = AlonzoProtocolParameters{
+			MinFeeA:              tmp.MinFeeA,
+			MinFeeB:              tmp.MinFeeB,
+			MaxBlockBodySize:     tmp.MaxBlockBodySize,
+			MaxTxSize:            tmp.MaxTxSize,
+			MaxBlockHeaderSize:   tmp.MaxBlockHeaderSize,
+			KeyDeposit:           tmp.KeyDeposit,
+			PoolDeposit:          tmp.PoolDeposit,
+			MaxEpoch:             tmp.MaxEpoch,
+			NOpt:                 tmp.NOpt,
+			A0:                   tmp.A0,
+			Rho:                  tmp.Rho,
+			Tau:                  tmp.Tau,
+			Decentralization:     tmp.Decentralization,
+			ExtraEntropy:         tmp.ExtraEntropy,
+			ProtocolMajor:        tmp.ProtocolVersion.Major,
+			ProtocolMinor:        tmp.ProtocolVersion.Minor,
+			MinPoolCost:          tmp.MinPoolCost,
+			AdaPerUtxoByte:       tmp.AdaPerUtxoByte,
+			CostModels:           tmp.CostModels,
+			ExecutionCosts:       tmp.ExecutionCosts,
+			MaxTxExUnits:         tmp.MaxTxExUnits,
+			MaxBlockExUnits:      tmp.MaxBlockExUnits,
+			MaxValueSize:         tmp.MaxValueSize,
+			CollateralPercentage: tmp.CollateralPercentage,
+			MaxCollateralInputs:  tmp.MaxCollateralInputs,
+		}
+	case alonzoPParamsItemsLegacy:
+		// The exported fields are in the legacy order.
+		type tAlonzoProtocolParameters AlonzoProtocolParameters
+		var tmp tAlonzoProtocolParameters
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"AlonzoProtocolParameters.UnmarshalCBOR: decode tAlonzoProtocolParameters: %w",
+				err,
+			)
+		}
+		*p = AlonzoProtocolParameters(tmp)
+	default:
+		return fmt.Errorf(
+			"AlonzoProtocolParameters.UnmarshalCBOR: expected %d or %d items, got %d",
+			alonzoPParamsItems,
+			alonzoPParamsItemsLegacy,
+			count,
+		)
+	}
+	return nil
 }
 
 // KeyDepositAmount returns the key deposit as a *big.Int
