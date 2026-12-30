@@ -323,6 +323,18 @@ func TestDetermineTransactionTypeDijkstraWithoutDijkstraOnlyBodyFields(
 	require.NoError(t, err)
 	require.Equal(t, uint(ledger.TxTypeConway), txType)
 
+	// A wider definite array header is the same 4-element transaction, so
+	// the Conway transaction keeps its type rather than reaching the
+	// Dijkstra fallback.
+	for _, header := range [][]byte{{0x98, 0x04}, {0x99, 0x00, 0x04}} {
+		widened := append(append([]byte(nil), header...), conwayCbor[1:]...)
+		_, err = ledger.NewConwayTransactionFromCbor(widened)
+		require.NoError(t, err)
+		txType, err = ledger.DetermineTransactionType(widened)
+		require.NoError(t, err)
+		require.Equal(t, uint(ledger.TxTypeConway), txType, "header %x", header)
+	}
+
 	for _, garbage := range [][]byte{
 		append(append([]byte(nil), txCbor...), 0x00),
 		{0x84, 0x01, 0x02, 0x03, 0x04},

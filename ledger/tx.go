@@ -155,9 +155,11 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	}
 	// Fast path: check first byte to distinguish Byron from post-Shelley eras
 	firstByte := data[0]
-	if firstByte == 0x9f {
-		// An indefinite-length outer array is a valid encoding of the same
-		// 3- or 4-element transaction, so classify it by component count.
+	if firstByte>>5 == 4 && firstByte != 0x82 && firstByte != 0x83 &&
+		firstByte != 0x84 {
+		// An indefinite-length outer array, or a definite one with a wider
+		// length header, is a valid encoding of the same 3- or 4-element
+		// transaction, so classify it by component count.
 		decodeComponents()
 		if componentsErr == nil {
 			// decodeTxComponents only accepts 3 or 4 components.
