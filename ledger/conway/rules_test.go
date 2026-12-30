@@ -3541,6 +3541,7 @@ func TestUtxoValidateCCVotingRestrictions(t *testing.T) {
 		var ccErr conway.CCVotingRestrictionError
 		assert.True(t, errors.As(err, &ccErr))
 		assert.Contains(t, ccErr.Restriction, "NoConfidence")
+		assert.Equal(t, *voter, ccErr.Voter)
 	})
 
 	t.Run("CC cannot vote on UpdateCommittee", func(t *testing.T) {
