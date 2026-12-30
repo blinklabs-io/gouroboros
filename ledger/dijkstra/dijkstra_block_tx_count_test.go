@@ -17,6 +17,7 @@ package dijkstra
 import (
 	"bytes"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -66,6 +67,89 @@ func BenchmarkDecodeDijkstraBlockTransactions1000(b *testing.B) {
 		if len(txs) != 1000 {
 			b.Fatalf("decoded %d transactions", len(txs))
 		}
+	}
+}
+
+func BenchmarkDecodeDijkstraBlockTransactionsSmall(b *testing.B) {
+	for _, count := range []int{0, 1, 10} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			wire := blockTransactionsWire(count, false)
+			b.ReportAllocs()
+			for b.Loop() {
+				txs, err := decodeDijkstraBlockTransactions(wire)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(txs) != count {
+					b.Fatalf("decoded %d transactions", len(txs))
+				}
+			}
+		})
+	}
+}
+
+// distinctBlockTransactionsWire encodes count definite-array transactions
+// whose fees are baseFee, baseFee+1, and so on.
+func distinctBlockTransactionsWire(
+	t *testing.T,
+	count int,
+	baseFee uint64,
+) []byte {
+	t.Helper()
+	wire := []byte{
+		0x9a, byte(count >> 24), byte(count >> 16),
+		byte(count >> 8), byte(count),
+	}
+	for i := range count {
+		fee, err := cbor.Encode(baseFee + uint64(i))
+		require.NoError(t, err)
+		wire = append(wire, 0x84, 0xa3, 0x00, 0x80, 0x01, 0x80, 0x02)
+		wire = append(wire, fee...)
+		wire = append(wire, 0xa0, 0xf6, 0xf5)
+	}
+	return wire
+}
+
+// Chunked decoding must reassemble transactions in wire order.
+func TestDecodeDijkstraBlockTransactionsChunkOrder(t *testing.T) {
+	t.Parallel()
+	// 17 and 33 end in a partial chunk, 100 spans several full chunks.
+	for _, count := range []int{17, 33, 100} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			t.Parallel()
+			const baseFee = 1000
+			txs, err := decodeDijkstraBlockTransactions(
+				distinctBlockTransactionsWire(t, count, baseFee),
+			)
+			require.NoError(t, err)
+			require.Len(t, txs, count)
+			for i, tx := range txs {
+				require.Equal(
+					t,
+					uint64(baseFee+i),
+					tx.Fee().Uint64(),
+					"transaction %d", i,
+				)
+			}
+		})
+	}
+}
+
+// Not t.Parallel: AllocsPerRun measures process-wide allocation counts.
+func TestDecodeDijkstraBlockTransactionsAllocationCount(t *testing.T) {
+	wire := blockTransactionsWire(1000, false)
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := decodeDijkstraBlockTransactions(wire); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// 32-bit builds allocate more objects per transaction.
+	limit := 14500.0
+	if strconv.IntSize == 32 {
+		limit = 17500
+	}
+	if allocs >= limit {
+		t.Fatalf("transaction decode allocated %.0f objects", allocs)
 	}
 }
 
@@ -149,7 +233,9 @@ func TestDijkstraDecodeBoundViolationsAreMarked(t *testing.T) {
 	t.Run("signer bitfield", func(t *testing.T) {
 		t.Parallel()
 		signers := bytes.Repeat([]byte{0}, common.MaxLeiosSignerBitfieldSize+1)
-		cert, err := cbor.Encode([]any{signers, make([]byte, common.LeiosBlsSignatureSize)})
+		cert, err := cbor.Encode(
+			[]any{signers, make([]byte, common.LeiosBlsSignatureSize)},
+		)
 		require.NoError(t, err)
 		var c DijkstraLeiosCertificate
 		err = c.UnmarshalCBOR(cert)

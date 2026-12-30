@@ -362,9 +362,12 @@ func decodeDijkstraBlockTransactions(
 	if err != nil {
 		return nil, fmt.Errorf("decode Dijkstra transactions: %w", err)
 	}
-	// Grow pointers until every entry decodes, then size the value slice from
-	// decoded entries rather than trusting the declared array count.
+	// Small arrays avoid chunk slack. Indefinite arrays have no declared
+	// count to show that chunk storage will pay off.
+	chunked := !indefinite && count > 16
 	decoded := make([]*DijkstraTransaction, 0)
+	var chunks [][]DijkstraTransaction
+	decodedCount := 0
 	for idx := 0; indefinite || idx < count; idx++ {
 		if indefinite {
 			pos := dec.Position()
@@ -388,27 +391,58 @@ func decodeDijkstraBlockTransactions(
 				err,
 			)
 		}
-		tx, err := newDijkstraBlockTransactionFromCbor(
-			entries[start : start+length],
-		)
-		if err != nil {
+		if !chunked {
+			tx, err := newDijkstraBlockTransactionFromCbor(
+				entries[start : start+length],
+			)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"decode Dijkstra transaction %d: %w",
+					idx,
+					err,
+				)
+			}
+			if tx == nil {
+				return nil, fmt.Errorf(
+					"decode Dijkstra transaction %d: constructor returned nil",
+					idx,
+				)
+			}
+			decoded = append(decoded, tx)
+			continue
+		}
+		if len(chunks) == 0 ||
+			len(chunks[len(chunks)-1]) == cap(chunks[len(chunks)-1]) {
+			chunkSize := 1
+			if len(chunks) > 0 {
+				chunkSize = min(2*cap(chunks[len(chunks)-1]), 32)
+			}
+			// Never reserve past the declared count; growth still follows
+			// decoded entries, not the declared count.
+			chunkSize = min(chunkSize, count-decodedCount)
+			chunks = append(chunks, make([]DijkstraTransaction, 0, chunkSize))
+		}
+		chunk := &chunks[len(chunks)-1]
+		*chunk = append(*chunk, DijkstraTransaction{})
+		if err := decodeDijkstraBlockTransactionInto(
+			entries[start:start+length], &(*chunk)[len(*chunk)-1],
+		); err != nil {
 			return nil, fmt.Errorf(
 				"decode Dijkstra transaction %d: %w",
 				idx,
 				err,
 			)
 		}
-		if tx == nil {
-			return nil, fmt.Errorf(
-				"decode Dijkstra transaction %d: constructor returned nil",
-				idx,
-			)
-		}
-		decoded = append(decoded, tx)
+		decodedCount++
 	}
-	txs := make([]DijkstraTransaction, len(decoded))
-	for idx, tx := range decoded {
+	txs := make([]DijkstraTransaction, len(decoded)+decodedCount)
+	idx := 0
+	for _, tx := range decoded {
 		txs[idx] = *tx
+		idx++
+	}
+	for _, chunk := range chunks {
+		idx += copy(txs[idx:], chunk)
 	}
 	return txs, nil
 }
@@ -3392,31 +3426,45 @@ func newDijkstraBlockTransactionFromCbor(
 	data []byte,
 ) (*DijkstraTransaction, error) {
 	var ret DijkstraTransaction
+	if err := decodeDijkstraBlockTransactionInto(data, &ret); err != nil {
+		return nil, err
+	}
+	return &ret, nil
+}
+
+func decodeDijkstraBlockTransactionInto(
+	data []byte,
+	ret *DijkstraTransaction,
+) error {
 	// Nested fields retain CBOR views, so decode them from this transaction's
 	// owned encoding rather than from the caller's entire block buffer.
 	ret.SetCbor(data)
-	txArray, itemCount, err := decodeDijkstraBlockArrayViews(ret.Cbor(), 4, true)
+	txArray, itemCount, err := decodeDijkstraBlockArrayViews(
+		ret.Cbor(),
+		4,
+		true,
+	)
 	if err != nil {
-		return nil, fmt.Errorf(
+		return fmt.Errorf(
 			"newDijkstraBlockTransactionFromCbor: decode CBOR array: %w",
 			err,
 		)
 	}
 	if itemCount != 4 {
-		return nil, fmt.Errorf(
+		return fmt.Errorf(
 			"invalid Dijkstra block transaction: expected 4 components, got %d",
 			itemCount,
 		)
 	}
 	txIsValid, err := cbor.DecodeBool(txArray[3])
 	if err != nil {
-		return nil, fmt.Errorf("failed to decode TxIsValid: %w", err)
+		return fmt.Errorf("failed to decode TxIsValid: %w", err)
 	}
 	if _, err := cbor.Decode(txArray[0], &ret.Body); err != nil {
-		return nil, fmt.Errorf("failed to decode transaction body: %w", err)
+		return fmt.Errorf("failed to decode transaction body: %w", err)
 	}
 	if _, err := cbor.Decode(txArray[1], &ret.WitnessSet); err != nil {
-		return nil, fmt.Errorf(
+		return fmt.Errorf(
 			"failed to decode transaction witness set: %w",
 			err,
 		)
@@ -3424,13 +3472,13 @@ func newDijkstraBlockTransactionFromCbor(
 	if err := decodeAuxiliaryDataInto(
 		txArray[2], &ret.TxMetadata, &ret.auxData,
 	); err != nil {
-		return nil, fmt.Errorf(
+		return fmt.Errorf(
 			"newDijkstraBlockTransactionFromCbor: decode auxiliary data into: %w",
 			err,
 		)
 	}
 	ret.TxIsValid = txIsValid
-	return &ret, nil
+	return nil
 }
 
 func newDijkstraTransactionFromCborComponents(
