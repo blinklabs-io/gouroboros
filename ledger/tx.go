@@ -142,9 +142,9 @@ func DetermineTransactionType(data []byte) (uint, error) {
 		componentsErr = err
 		dijkstraDecoded = true
 	}
-	tryDijkstra := func() bool {
+	tryDijkstra := func(requireCandidate bool) bool {
 		decodeComponents()
-		if !dijkstraCandidate {
+		if componentsErr != nil || (requireCandidate && !dijkstraCandidate) {
 			return false
 		}
 		_, err := dijkstraera.NewDijkstraTransactionFromCborComponents(
@@ -155,9 +155,11 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	}
 	// Fast path: check first byte to distinguish Byron from post-Shelley eras
 	firstByte := data[0]
-	if firstByte == 0x9f {
-		// An indefinite-length outer array is a valid encoding of the same
-		// 3- or 4-element transaction, so classify it by component count.
+	if firstByte>>5 == 4 && firstByte != 0x82 && firstByte != 0x83 &&
+		firstByte != 0x84 {
+		// An indefinite-length outer array, or a definite one with a wider
+		// length header, is a valid encoding of the same 3- or 4-element
+		// transaction, so classify it by component count.
 		decodeComponents()
 		if componentsErr == nil {
 			// decodeTxComponents only accepts 3 or 4 components.
@@ -176,7 +178,7 @@ func DetermineTransactionType(data []byte) (uint, error) {
 	case 0x83:
 		// Shelley through Conway may use three elements when IsValid is
 		// omitted.
-		if tryDijkstra() {
+		if tryDijkstra(true) {
 			return TxTypeDijkstra, nil
 		}
 		if _, err := NewShelleyTransactionFromCbor(data); err == nil {
@@ -206,7 +208,7 @@ func DetermineTransactionType(data []byte) (uint, error) {
 			return TxTypeConway, nil
 		}
 	case 0x84: // Alonzo+ transactions are 4-element arrays
-		if tryDijkstra() {
+		if tryDijkstra(true) {
 			return TxTypeDijkstra, nil
 		}
 		// Try most recent eras first for better performance
@@ -221,10 +223,12 @@ func DetermineTransactionType(data []byte) (uint, error) {
 		}
 	}
 
-	// Fallback: only accept Dijkstra if the explicit Dijkstra-only body key
-	// heuristic matched. This avoids classifying arbitrary malformed CBOR as
-	// Dijkstra just because the permissive decoder accepted its shape.
-	if tryDijkstra() {
+	// Fallback: a transaction that no earlier decoder accepts is Dijkstra when
+	// the Dijkstra decoder accepts it, with or without Dijkstra-only body
+	// fields. A PlutusV4 witness, for example, is unknown to Conway. Running
+	// this only after every earlier decoder failed keeps the earlier-era
+	// precedence above for encodings valid in more than one era.
+	if tryDijkstra(false) {
 		return TxTypeDijkstra, nil
 	}
 
