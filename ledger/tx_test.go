@@ -284,6 +284,54 @@ func TestDetermineTransactionTypeDijkstraOnlyFields(t *testing.T) {
 	require.ErrorContains(t, err, "unknown transaction type")
 }
 
+// TestDetermineTransactionTypeDijkstraWithoutDijkstraOnlyBodyFields covers a
+// Dijkstra transaction whose body carries none of the fields the Dijkstra
+// heuristic keys on. Its PlutusV4 witness (key 8) is unknown to Conway, so no
+// earlier decoder accepts it and the Dijkstra decoder is the only match.
+func TestDetermineTransactionTypeDijkstraWithoutDijkstraOnlyBodyFields(
+	t *testing.T,
+) {
+	txCbor, err := cbor.Encode([]any{
+		map[uint]any{
+			0: []any{},
+			1: []any{},
+			2: uint64(0),
+		},
+		map[uint]any{
+			8: cbor.NewSetType(
+				[]cbor.ByteString{cbor.NewByteString([]byte{0x01})},
+				true,
+			),
+		},
+		true,
+		nil,
+	})
+	require.NoError(t, err)
+
+	_, err = ledger.NewConwayTransactionFromCbor(txCbor)
+	require.Error(t, err)
+	_, err = ledger.NewDijkstraTransactionFromCbor(txCbor)
+	require.NoError(t, err)
+
+	txType, err := ledger.DetermineTransactionType(txCbor)
+	require.NoError(t, err)
+	require.Equal(t, uint(ledger.TxTypeDijkstra), txType)
+
+	conwayCbor, err := hex.DecodeString(conwayTxCborHex)
+	require.NoError(t, err)
+	txType, err = ledger.DetermineTransactionType(conwayCbor)
+	require.NoError(t, err)
+	require.Equal(t, uint(ledger.TxTypeConway), txType)
+
+	for _, garbage := range [][]byte{
+		append(append([]byte(nil), txCbor...), 0x00),
+		{0x84, 0x01, 0x02, 0x03, 0x04},
+	} {
+		_, err = ledger.DetermineTransactionType(garbage)
+		require.ErrorContains(t, err, "unknown transaction type")
+	}
+}
+
 func TestDetermineTransactionTypeDijkstraGuards(t *testing.T) {
 	var guardHash common.Blake2b224
 	for i := range guardHash {
