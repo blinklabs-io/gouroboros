@@ -15,7 +15,6 @@
 package connection
 
 import (
-	"fmt"
 	"net"
 	"runtime"
 	"sync"
@@ -37,11 +36,7 @@ func (c ConnectionId) String() string {
 	if c.RemoteAddr != nil {
 		remote = c.RemoteAddr.String()
 	}
-	return fmt.Sprintf(
-		"%s<->%s",
-		local,
-		remote,
-	)
+	return local + "<->" + remote
 }
 
 // NewConnectionId returns the ConnectionId for a connection between local and

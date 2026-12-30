@@ -63,6 +63,20 @@ func TestConnectionIdString(t *testing.T) {
 	}
 }
 
+// Not t.Parallel: testing.AllocsPerRun measures process-wide allocation.
+func TestConnectionIdStringAllocations(t *testing.T) {
+	id := ConnectionId{
+		LocalAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3000},
+		RemoteAddr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 3001},
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		benchmarkConnectionIdString = id.String()
+	})
+	if allocs > 7 {
+		t.Fatalf("connection ID formatting allocated %.0f objects", allocs)
+	}
+}
+
 func TestNewConnectionIdSharesEqualTCPAddrs(t *testing.T) {
 	t.Parallel()
 	tcp := func(port int) *net.TCPAddr {
