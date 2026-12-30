@@ -47,7 +47,6 @@ func getEncMode() (_cbor.EncMode, error) {
 }
 
 func Encode(data any) ([]byte, error) {
-	buf := bytes.NewBuffer(nil)
 	encMode, err := getEncMode()
 	if err != nil {
 		return nil, err
@@ -55,9 +54,7 @@ func Encode(data any) ([]byte, error) {
 	if encMode == nil {
 		return nil, errors.New("CBOR encoder mode not initialized")
 	}
-	enc := encMode.NewEncoder(buf)
-	err = enc.Encode(data)
-	return buf.Bytes(), err
+	return encMode.Marshal(data)
 }
 
 var encodeGenericTypeCache = newGenericTypeCache()

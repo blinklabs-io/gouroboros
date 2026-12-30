@@ -74,3 +74,21 @@ func BenchmarkDijkstraTransactionHash(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkDijkstraBlockBodyHash(b *testing.B) {
+	raw, err := cbor.Encode(minimalTxParts())
+	require.NoError(b, err)
+	tx, err := NewDijkstraTransactionFromCbor(raw)
+	require.NoError(b, err)
+	body := DijkstraBlockBody{
+		Transactions: make([]DijkstraTransaction, 1000),
+	}
+	for i := range body.Transactions {
+		body.Transactions[i] = *tx
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		dijkstraHashBenchmarkSink = body.Hash()
+	}
+}

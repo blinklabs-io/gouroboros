@@ -208,3 +208,19 @@ func BenchmarkEncode(b *testing.B) {
 		}
 	}
 }
+
+func TestEncodeAllocationBudget(t *testing.T) {
+	obj := []any{1, 2, 3}
+	var encoded []byte
+	allocs := testing.AllocsPerRun(100, func() {
+		var err error
+		encoded, err = cbor.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs > 2 {
+		t.Fatalf("encoding allocated %.0f times", allocs)
+	}
+	assert.Equal(t, "83010203", hex.EncodeToString(encoded))
+}
