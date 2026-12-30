@@ -133,6 +133,17 @@ func dijkstraTxInfoV4(level dijkstraScriptLevel) (data.PlutusData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dijkstraTxInfoV4: dijkstra inputs v4: %w", err)
 	}
+	// The V4 translation applies the V3 overlap check at every protocol
+	// version, so it does not depend on the version in force.
+	if err := script.ValidatePlutusV3ReferenceInputs(
+		level.tx,
+		common.ProtocolVersionDijkstra,
+	); err != nil {
+		return nil, fmt.Errorf(
+			"dijkstraTxInfoV4: validate reference inputs: %w",
+			err,
+		)
+	}
 	outputs := make([]data.PlutusData, 0, len(level.tx.Outputs()))
 	for _, output := range level.tx.Outputs() {
 		translated, err := dijkstraOutputV4(output)

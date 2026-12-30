@@ -47,6 +47,130 @@ type ShelleyProtocolParameters struct {
 	MinPoolCost        uint64
 }
 
+// Item counts of the encoded ShelleyProtocolParameters array. The reference
+// layout nests the protocol version as [major, minor]. The legacy layout, which
+// earlier releases wrote, has the two numbers as separate items.
+const (
+	shelleyPParamsItems       = 17
+	shelleyPParamsItemsLegacy = 18
+)
+
+// shelleyPParamsCbor is the reference layout of ShelleyProtocolParameters,
+// in the order of eraPParams in
+// eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs.
+type shelleyPParamsCbor struct {
+	cbor.StructAsArray
+	MinFeeA            uint
+	MinFeeB            uint
+	MaxBlockBodySize   uint
+	MaxTxSize          uint
+	MaxBlockHeaderSize uint
+	KeyDeposit         uint
+	PoolDeposit        uint
+	MaxEpoch           uint
+	NOpt               uint
+	A0                 *cbor.Rat
+	Rho                *cbor.Rat
+	Tau                *cbor.Rat
+	Decentralization   *cbor.Rat
+	ExtraEntropy       common.Nonce
+	ProtocolVersion    common.ProtocolParametersProtocolVersion
+	MinUtxoValue       uint
+	MinPoolCost        uint64
+}
+
+// MarshalCBOR encodes the parameters in the reference layout.
+func (p ShelleyProtocolParameters) MarshalCBOR() ([]byte, error) {
+	encoded, err := cbor.Encode(shelleyPParamsCbor{
+		MinFeeA:            p.MinFeeA,
+		MinFeeB:            p.MinFeeB,
+		MaxBlockBodySize:   p.MaxBlockBodySize,
+		MaxTxSize:          p.MaxTxSize,
+		MaxBlockHeaderSize: p.MaxBlockHeaderSize,
+		KeyDeposit:         p.KeyDeposit,
+		PoolDeposit:        p.PoolDeposit,
+		MaxEpoch:           p.MaxEpoch,
+		NOpt:               p.NOpt,
+		A0:                 p.A0,
+		Rho:                p.Rho,
+		Tau:                p.Tau,
+		Decentralization:   p.Decentralization,
+		ExtraEntropy:       p.ExtraEntropy,
+		ProtocolVersion:    p.ProtocolParametersProtocolVersion(),
+		MinUtxoValue:       p.MinUtxoValue,
+		MinPoolCost:        p.MinPoolCost,
+	})
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ShelleyProtocolParameters.MarshalCBOR: encode shelleyPParamsCbor: %w",
+			err,
+		)
+	}
+	return encoded, nil
+}
+
+// UnmarshalCBOR decodes the parameters from the reference layout, or from the
+// legacy one so that parameters stored by earlier releases stay readable. The
+// item count tells the two apart.
+func (p *ShelleyProtocolParameters) UnmarshalCBOR(cborData []byte) error {
+	count, err := cbor.ListLength(cborData)
+	if err != nil {
+		return fmt.Errorf(
+			"ShelleyProtocolParameters.UnmarshalCBOR: cbor list length: %w",
+			err,
+		)
+	}
+	switch count {
+	case shelleyPParamsItems:
+		var tmp shelleyPParamsCbor
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"ShelleyProtocolParameters.UnmarshalCBOR: decode shelleyPParamsCbor: %w",
+				err,
+			)
+		}
+		*p = ShelleyProtocolParameters{
+			MinFeeA:            tmp.MinFeeA,
+			MinFeeB:            tmp.MinFeeB,
+			MaxBlockBodySize:   tmp.MaxBlockBodySize,
+			MaxTxSize:          tmp.MaxTxSize,
+			MaxBlockHeaderSize: tmp.MaxBlockHeaderSize,
+			KeyDeposit:         tmp.KeyDeposit,
+			PoolDeposit:        tmp.PoolDeposit,
+			MaxEpoch:           tmp.MaxEpoch,
+			NOpt:               tmp.NOpt,
+			A0:                 tmp.A0,
+			Rho:                tmp.Rho,
+			Tau:                tmp.Tau,
+			Decentralization:   tmp.Decentralization,
+			ExtraEntropy:       tmp.ExtraEntropy,
+			ProtocolMajor:      tmp.ProtocolVersion.Major,
+			ProtocolMinor:      tmp.ProtocolVersion.Minor,
+			MinUtxoValue:       tmp.MinUtxoValue,
+			MinPoolCost:        tmp.MinPoolCost,
+		}
+	case shelleyPParamsItemsLegacy:
+		// The exported fields are in the legacy order.
+		type tShelleyProtocolParameters ShelleyProtocolParameters
+		var tmp tShelleyProtocolParameters
+		if _, err := cbor.Decode(cborData, &tmp); err != nil {
+			return fmt.Errorf(
+				"ShelleyProtocolParameters.UnmarshalCBOR: decode tShelleyProtocolParameters: %w",
+				err,
+			)
+		}
+		*p = ShelleyProtocolParameters(tmp)
+	default:
+		return fmt.Errorf(
+			"ShelleyProtocolParameters.UnmarshalCBOR: expected %d or %d items, got %d",
+			shelleyPParamsItems,
+			shelleyPParamsItemsLegacy,
+			count,
+		)
+	}
+	return nil
+}
+
 // KeyDepositAmount returns the key deposit as a *big.Int
 func (p *ShelleyProtocolParameters) KeyDepositAmount() *big.Int {
 	return new(big.Int).SetUint64(uint64(p.KeyDeposit))
