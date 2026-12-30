@@ -1296,7 +1296,7 @@ func parseNativeScriptChildren(
 	var children []NativeScript
 	// Bound reservations so oversized declared lengths at every nesting level
 	// cannot make a short, deeply nested script retain quadratic storage.
-	if !indefinite && length > 1 && length <= 8 {
+	if !indefinite && length > 1 && length <= 16 {
 		children = make([]NativeScript, 0, length)
 	}
 	for i := 0; indefinite || i < length; i++ {
