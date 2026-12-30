@@ -17,6 +17,7 @@ package dijkstra
 import (
 	"bytes"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -66,6 +67,37 @@ func BenchmarkDecodeDijkstraBlockTransactions1000(b *testing.B) {
 		if len(txs) != 1000 {
 			b.Fatalf("decoded %d transactions", len(txs))
 		}
+	}
+}
+
+func BenchmarkDecodeDijkstraBlockTransactionsSmall(b *testing.B) {
+	for _, count := range []int{0, 1, 10} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			wire := blockTransactionsWire(count, false)
+			b.ReportAllocs()
+			for b.Loop() {
+				txs, err := decodeDijkstraBlockTransactions(wire)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(txs) != count {
+					b.Fatalf("decoded %d transactions", len(txs))
+				}
+			}
+		})
+	}
+}
+
+// Not t.Parallel: AllocsPerRun measures process-wide allocation counts.
+func TestDecodeDijkstraBlockTransactionsAllocationCount(t *testing.T) {
+	wire := blockTransactionsWire(1000, false)
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := decodeDijkstraBlockTransactions(wire); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs >= 14500 {
+		t.Fatalf("transaction decode allocated %.0f objects", allocs)
 	}
 }
 
@@ -149,7 +181,9 @@ func TestDijkstraDecodeBoundViolationsAreMarked(t *testing.T) {
 	t.Run("signer bitfield", func(t *testing.T) {
 		t.Parallel()
 		signers := bytes.Repeat([]byte{0}, common.MaxLeiosSignerBitfieldSize+1)
-		cert, err := cbor.Encode([]any{signers, make([]byte, common.LeiosBlsSignatureSize)})
+		cert, err := cbor.Encode(
+			[]any{signers, make([]byte, common.LeiosBlsSignatureSize)},
+		)
 		require.NoError(t, err)
 		var c DijkstraLeiosCertificate
 		err = c.UnmarshalCBOR(cert)
