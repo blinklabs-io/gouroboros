@@ -88,6 +88,53 @@ func BenchmarkDecodeDijkstraBlockTransactionsSmall(b *testing.B) {
 	}
 }
 
+// distinctBlockTransactionsWire encodes count definite-array transactions
+// whose fees are baseFee, baseFee+1, and so on.
+func distinctBlockTransactionsWire(
+	t *testing.T,
+	count int,
+	baseFee uint64,
+) []byte {
+	t.Helper()
+	wire := []byte{
+		0x9a, byte(count >> 24), byte(count >> 16),
+		byte(count >> 8), byte(count),
+	}
+	for i := range count {
+		fee, err := cbor.Encode(baseFee + uint64(i))
+		require.NoError(t, err)
+		wire = append(wire, 0x84, 0xa3, 0x00, 0x80, 0x01, 0x80, 0x02)
+		wire = append(wire, fee...)
+		wire = append(wire, 0xa0, 0xf6, 0xf5)
+	}
+	return wire
+}
+
+// Chunked decoding must reassemble transactions in wire order.
+func TestDecodeDijkstraBlockTransactionsChunkOrder(t *testing.T) {
+	t.Parallel()
+	// 17 and 33 end in a partial chunk, 100 spans several full chunks.
+	for _, count := range []int{17, 33, 100} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			t.Parallel()
+			const baseFee = 1000
+			txs, err := decodeDijkstraBlockTransactions(
+				distinctBlockTransactionsWire(t, count, baseFee),
+			)
+			require.NoError(t, err)
+			require.Len(t, txs, count)
+			for i, tx := range txs {
+				require.Equal(
+					t,
+					uint64(baseFee+i),
+					tx.Fee().Uint64(),
+					"transaction %d", i,
+				)
+			}
+		})
+	}
+}
+
 // Not t.Parallel: AllocsPerRun measures process-wide allocation counts.
 func TestDecodeDijkstraBlockTransactionsAllocationCount(t *testing.T) {
 	wire := blockTransactionsWire(1000, false)
@@ -96,7 +143,12 @@ func TestDecodeDijkstraBlockTransactionsAllocationCount(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if allocs >= 14500 {
+	// 32-bit builds allocate more objects per transaction.
+	limit := 14500.0
+	if strconv.IntSize == 32 {
+		limit = 17500
+	}
+	if allocs >= limit {
 		t.Fatalf("transaction decode allocated %.0f objects", allocs)
 	}
 }

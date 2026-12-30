@@ -417,6 +417,9 @@ func decodeDijkstraBlockTransactions(
 			if len(chunks) > 0 {
 				chunkSize = min(2*cap(chunks[len(chunks)-1]), 32)
 			}
+			// Never reserve past the declared count; growth still follows
+			// decoded entries, not the declared count.
+			chunkSize = min(chunkSize, count-decodedCount)
 			chunks = append(chunks, make([]DijkstraTransaction, 0, chunkSize))
 		}
 		chunk := &chunks[len(chunks)-1]
