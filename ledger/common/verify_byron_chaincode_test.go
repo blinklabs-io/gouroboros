@@ -25,7 +25,7 @@ func TestComputeByronAddressRootHashesChainCodeOfAnyLength(t *testing.T) {
 	t.Parallel()
 	pubkey := make([]byte, 32)
 	attrs := []byte{0xa0}
-	for _, n := range []int{0, 31, 32, 33} {
+	for _, n := range []int{0, 31, 32, 33, 128} {
 		chainCode := make([]byte, n)
 		for i := range chainCode {
 			chainCode[i] = byte(i + 1)
