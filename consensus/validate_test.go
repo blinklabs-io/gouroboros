@@ -608,6 +608,16 @@ func TestValidateOpCertSignature(t *testing.T) {
 		t.Errorf("expected valid OpCert signature, got error: %v", err)
 	}
 
+	longKesPk := append(append([]byte(nil), kesPk...), 0)
+	input.OpCertHotVkey = longKesPk
+	input.OpCertSignature = ed25519.Sign(
+		coldPrivateKey,
+		common.OpCertSignableBytes(longKesPk, opCertSeqNum, opCertKesPeriod),
+	)
+	require.NoError(t, validator.validateOpCertSignature(input))
+	input.OpCertHotVkey = kesPk
+	input.OpCertSignature = opCertSignature
+
 	// A pool may cold-sign a new hot key without incrementing the counter.
 	_, replacementKesPk, err := kes.KeyGen(
 		kes.CardanoKesDepth,

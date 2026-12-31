@@ -17,6 +17,7 @@ package consensus
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
@@ -735,11 +736,19 @@ func (v *HeaderValidator) validateOpCertSignature(
 
 	// The OpCert signature is over the raw OCertSignable representation
 	// (hot_vkey || sequence_number || kes_period), not a CBOR encoding.
-	opCertBody := common.OpCertSignableBytes(
-		input.OpCertHotVkey,
-		input.OpCertSequenceNumber,
-		input.OpCertKesPeriod,
-	)
+	var signableBuf [48]byte
+	opCertBody := signableBuf[:0]
+	if len(input.OpCertHotVkey) > ed25519.PublicKeySize {
+		opCertBody = common.OpCertSignableBytes(
+			input.OpCertHotVkey,
+			input.OpCertSequenceNumber,
+			input.OpCertKesPeriod,
+		)
+	} else {
+		opCertBody = append(opCertBody, input.OpCertHotVkey...)
+		opCertBody = binary.BigEndian.AppendUint64(opCertBody, input.OpCertSequenceNumber)
+		opCertBody = binary.BigEndian.AppendUint64(opCertBody, input.OpCertKesPeriod)
+	}
 
 	// Verify Ed25519 signature
 	valid := ed25519strict.Verify(
