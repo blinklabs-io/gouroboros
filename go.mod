@@ -1,11 +1,11 @@
 module github.com/blinklabs-io/gouroboros
 
-go 1.27.4
+go 1.27.5
 
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/blinklabs-io/ouroboros-mock v0.22.1
-	github.com/blinklabs-io/plutigo v0.13.6
+	github.com/blinklabs-io/plutigo v0.13.7-0.20261231160621-5a9a468dbe59
 	github.com/btcsuite/btcd/btcutil v1.2.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/consensys/gnark-crypto v0.22.0
