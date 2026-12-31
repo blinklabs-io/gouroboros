@@ -56,6 +56,7 @@ func decodeReconstruction(t *testing.T, err error) plutusFailureWire {
 		PlutusFailureReconstruction() ([]byte, error)
 	}
 	require.ErrorAs(t, err, &reconstructor)
+	require.NotNil(t, reconstructor)
 	encoded, err := reconstructor.PlutusFailureReconstruction()
 	require.NoError(t, err)
 	wire, err := base64.StdEncoding.DecodeString(string(encoded))
