@@ -1268,9 +1268,10 @@ func UtxoValidateMetadata(
 	if !ok {
 		return errors.New("pparams are not expected type")
 	}
-	return common.ValidateAuxiliaryDataScriptsWellFormed(
+	return common.ValidateAuxiliaryDataScriptsWellFormedWithPQ(
 		tx,
 		params.ProtocolMajor,
+		common.PQConfigOf(ls),
 	)
 }
 
@@ -1552,7 +1553,11 @@ func UtxoValidateMalformedReferenceScripts(
 	if !ok {
 		return errors.New("pparams are not expected type")
 	}
-	return common.ValidatePlutusScriptsWellFormed(tx, params.ProtocolMajor)
+	return common.ValidatePlutusScriptsWellFormedWithPQ(
+		tx,
+		params.ProtocolMajor,
+		common.PQConfigOf(ls),
+	)
 }
 
 // UtxoValidatePoolCertificates applies the Shelley POOL rule, which this era

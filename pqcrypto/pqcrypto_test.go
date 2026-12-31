@@ -452,3 +452,21 @@ func TestMLDSA44KESObject(t *testing.T) {
 		})
 	}
 }
+
+func TestPlutusBuiltinsActive(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		cfg    *Config
+		active bool
+	}{
+		{"nil", nil, false},
+		{"switch unset", &Config{Enabled: true}, false},
+		{"switch without post-quantum", &Config{PlutusBuiltins: true}, false},
+		{"both", &Config{Enabled: true, PlutusBuiltins: true}, true},
+	} {
+		if got := tc.cfg.PlutusBuiltinsActive(); got != tc.active {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.active)
+		}
+	}
+}

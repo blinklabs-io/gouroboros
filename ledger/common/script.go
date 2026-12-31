@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/cek"
 	"github.com/blinklabs-io/plutigo/data"
 	"github.com/blinklabs-io/plutigo/lang"
@@ -134,7 +135,11 @@ func decodePreparedPlutusProgram(
 	if evalContext == nil {
 		return nil, errors.New("evaluation context is required")
 	}
-	return defaultProgramCache.decodePrepared(
+	cache := defaultProgramCache
+	if evalContext.CIP0206Prototype {
+		cache = prototypeProgramCache
+	}
+	return cache.decodePrepared(
 		innerScript,
 		ledgerLanguage,
 		evalContext.ProtoMajor,
@@ -157,8 +162,9 @@ func preparePlutusProgramUncached(
 		return nil, errors.New("evaluation context is required")
 	}
 	programContext := syn.ProgramContext{
-		LedgerLanguage: ledgerLanguage,
-		ProtocolMajor:  evalContext.ProtoMajor,
+		LedgerLanguage:   ledgerLanguage,
+		ProtocolMajor:    evalContext.ProtoMajor,
+		CIP0206Prototype: evalContext.CIP0206Prototype,
 	}
 	prepared, err := cek.PrepareProgram(innerScript, programContext)
 	if err != nil {
@@ -850,6 +856,7 @@ func plutusScriptLanguage(
 func validatePlutusScriptWellFormed(
 	script Script,
 	protocolMajor uint,
+	cip0206 bool,
 ) (ScriptHash, error) {
 	ledgerLanguage, rejectTrailing, ok, err := plutusScriptLanguage(script)
 	if err != nil {
@@ -867,6 +874,7 @@ func validatePlutusScriptWellFormed(
 		language:       ledgerLanguage,
 		rejectTrailing: rejectTrailing,
 		protocolMajor:  protocolMajor,
+		cip0206:        cip0206,
 	}
 	if wellFormedScriptKnown(key) {
 		return scriptHash, nil
@@ -879,8 +887,9 @@ func validatePlutusScriptWellFormed(
 		return scriptHash, fmt.Errorf("decode CBOR script wrapper: %w", err)
 	}
 	_, err = syn.DecodeDeBruijnWithContext(innerScript, syn.ProgramContext{
-		LedgerLanguage: ledgerLanguage,
-		ProtocolMajor:  protocolMajor,
+		LedgerLanguage:   ledgerLanguage,
+		ProtocolMajor:    protocolMajor,
+		CIP0206Prototype: cip0206,
 	})
 	if err != nil {
 		return scriptHash, fmt.Errorf("decode Plutus program: %w", err)
@@ -901,6 +910,7 @@ type wellFormedScriptKey struct {
 	language       lang.LanguageVersion
 	rejectTrailing bool
 	protocolMajor  uint
+	cip0206        bool
 }
 
 // wellFormedScripts records scripts that passed the well-formedness check.
@@ -957,6 +967,18 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 	auxiliaryData AuxiliaryData,
 	protocolMajor uint,
 ) error {
+	return validateAuxiliaryDataPlutusScripts(
+		auxiliaryData,
+		protocolMajor,
+		false,
+	)
+}
+
+func validateAuxiliaryDataPlutusScripts(
+	auxiliaryData AuxiliaryData,
+	protocolMajor uint,
+	cip0206 bool,
+) error {
 	if auxiliaryData == nil {
 		return nil
 	}
@@ -964,7 +986,9 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V1 scripts: %w", err)
 	}
-	if err := validateAuxiliaryPlutusScripts(plutusScripts(v1), 1, protocolMajor); err != nil {
+	if err := validateAuxiliaryPlutusScripts(
+		plutusScripts(v1), 1, protocolMajor, cip0206,
+	); err != nil {
 		return fmt.Errorf(
 			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
 			err,
@@ -974,7 +998,9 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V2 scripts: %w", err)
 	}
-	if err := validateAuxiliaryPlutusScripts(plutusScripts(v2), 2, protocolMajor); err != nil {
+	if err := validateAuxiliaryPlutusScripts(
+		plutusScripts(v2), 2, protocolMajor, cip0206,
+	); err != nil {
 		return fmt.Errorf(
 			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
 			err,
@@ -984,7 +1010,9 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V3 scripts: %w", err)
 	}
-	if err := validateAuxiliaryPlutusScripts(plutusScripts(v3), 3, protocolMajor); err != nil {
+	if err := validateAuxiliaryPlutusScripts(
+		plutusScripts(v3), 3, protocolMajor, cip0206,
+	); err != nil {
 		return fmt.Errorf(
 			"ValidateAuxiliaryDataPlutusScriptsWellFormed: validate auxiliary plutus scripts: %w",
 			err,
@@ -994,15 +1022,22 @@ func ValidateAuxiliaryDataPlutusScriptsWellFormed(
 	if err != nil {
 		return fmt.Errorf("read auxiliary-data Plutus V4 scripts: %w", err)
 	}
-	return validateAuxiliaryPlutusScripts(plutusScripts(v4), 4, protocolMajor)
+	return validateAuxiliaryPlutusScripts(
+		plutusScripts(v4), 4, protocolMajor, cip0206,
+	)
 }
 
 func validateAuxiliaryPlutusScripts(
 	scripts []Script,
 	version, protocolMajor uint,
+	cip0206 bool,
 ) error {
 	for _, script := range scripts {
-		scriptHash, err := validatePlutusScriptWellFormed(script, protocolMajor)
+		scriptHash, err := validatePlutusScriptWellFormed(
+			script,
+			protocolMajor,
+			cip0206,
+		)
 		if err != nil {
 			return fmt.Errorf(
 				"malformed auxiliary-data Plutus V%d script %s: %w",
@@ -1022,6 +1057,18 @@ func ValidatePlutusScriptsWellFormed(
 	tx Transaction,
 	protocolMajor uint,
 ) error {
+	return ValidatePlutusScriptsWellFormedWithPQ(tx, protocolMajor, nil)
+}
+
+// ValidatePlutusScriptsWellFormedWithPQ is ValidatePlutusScriptsWellFormed
+// for a network with the post-quantum setting pq, which decides whether
+// scripts may use the CIP-0206 prototype builtins.
+func ValidatePlutusScriptsWellFormedWithPQ(
+	tx Transaction,
+	protocolMajor uint,
+	pq *pqcrypto.Config,
+) error {
+	cip0206 := pq.PlutusBuiltinsActive()
 	if tx == nil {
 		return errors.New("transaction is required")
 	}
@@ -1040,6 +1087,7 @@ func ValidatePlutusScriptsWellFormed(
 			scriptHash, err := validatePlutusScriptWellFormed(
 				script,
 				protocolMajor,
+				cip0206,
 			)
 			if err != nil {
 				malformedWitnesses = append(
@@ -1070,6 +1118,7 @@ func ValidatePlutusScriptsWellFormed(
 		scriptHash, err := validatePlutusScriptWellFormed(
 			script,
 			protocolMajor,
+			cip0206,
 		)
 		if err != nil {
 			malformedReferences = append(
@@ -1092,9 +1141,10 @@ func ValidatePlutusScriptsWellFormed(
 			ScriptHashes: malformedReferences,
 		}
 	}
-	auxiliaryDataErr := ValidateAuxiliaryDataPlutusScriptsWellFormed(
+	auxiliaryDataErr := validateAuxiliaryDataPlutusScripts(
 		tx.AuxiliaryData(),
 		protocolMajor,
+		cip0206,
 	)
 	if auxiliaryDataErr != nil {
 		return errors.Join(witnessErr, referenceErr, auxiliaryDataErr)
@@ -1113,6 +1163,17 @@ func ValidatePlutusScriptsWellFormed(
 func ValidateAuxiliaryDataScriptsWellFormed(
 	tx Transaction,
 	protocolMajor uint,
+) error {
+	return ValidateAuxiliaryDataScriptsWellFormedWithPQ(tx, protocolMajor, nil)
+}
+
+// ValidateAuxiliaryDataScriptsWellFormedWithPQ is
+// ValidateAuxiliaryDataScriptsWellFormed for a network with the post-quantum
+// setting pq.
+func ValidateAuxiliaryDataScriptsWellFormedWithPQ(
+	tx Transaction,
+	protocolMajor uint,
+	pq *pqcrypto.Config,
 ) error {
 	if tx == nil {
 		return errors.New("transaction is required")
@@ -1135,9 +1196,10 @@ func ValidateAuxiliaryDataScriptsWellFormed(
 	); err != nil {
 		return fmt.Errorf("invalid auxiliary-data native script: %w", err)
 	}
-	return ValidateAuxiliaryDataPlutusScriptsWellFormed(
+	return validateAuxiliaryDataPlutusScripts(
 		auxiliaryData,
 		protocolMajor,
+		pq.PlutusBuiltinsActive(),
 	)
 }
 

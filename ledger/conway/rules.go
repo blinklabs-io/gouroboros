@@ -3170,9 +3170,10 @@ func UtxoValidateMetadata(
 	if !ok {
 		return errors.New("pparams are not expected type")
 	}
-	return common.ValidateAuxiliaryDataScriptsWellFormed(
+	return common.ValidateAuxiliaryDataScriptsWellFormedWithPQ(
 		tx,
 		params.ProtocolVersion.Major,
+		common.PQConfigOf(ls),
 	)
 }
 
@@ -4844,9 +4845,10 @@ func UtxoValidateMalformedReferenceScripts(
 	if !ok {
 		return errors.New("pparams are not expected type")
 	}
-	return common.ValidatePlutusScriptsWellFormed(
+	return common.ValidatePlutusScriptsWellFormedWithPQ(
 		tx,
 		params.ProtocolVersion.Major,
+		common.PQConfigOf(ls),
 	)
 }
 

@@ -34,6 +34,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/leios"
 	"github.com/blinklabs-io/gouroboros/ledger/mary"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/data"
 	"github.com/blinklabs-io/plutigo/lang"
 )
@@ -3560,6 +3561,7 @@ func validateDijkstraPlutusV4Scripts(
 	available map[common.ScriptHash]common.Script,
 	keys map[common.RedeemerKey]struct{},
 	budget *common.ExUnits,
+	pq *pqcrypto.Config,
 ) (map[common.RedeemerKey]common.PlutusScriptEvaluation, error) {
 	used := make(map[common.RedeemerKey]common.PlutusScriptEvaluation)
 	if len(keys) == 0 {
@@ -3573,10 +3575,11 @@ func validateDijkstraPlutusV4Scripts(
 	if redeemers == nil {
 		return used, nil
 	}
-	evalContext, err := common.PooledEvalContext(
+	evalContext, err := common.PooledEvalContextWithPQ(
 		lang.LanguageVersionV4,
 		pp.ProtocolVersion.Major,
 		pp.CostModels[3],
+		pq,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("build Plutus V4 evaluation context: %w", err)
@@ -4015,10 +4018,11 @@ func validateGuardingPlutusScripts(
 			if err != nil {
 				return nil, conway.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV3,
 				pp.ProtocolVersion.Major,
 				pp.CostModels[2],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
@@ -4050,10 +4054,11 @@ func validateGuardingPlutusScripts(
 			if err != nil {
 				return nil, conway.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV2,
 				pp.ProtocolVersion.Major,
 				pp.CostModels[1],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
@@ -4088,10 +4093,11 @@ func validateGuardingPlutusScripts(
 			if err != nil {
 				return nil, conway.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV1,
 				pp.ProtocolVersion.Major,
 				pp.CostModels[0],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
@@ -5570,9 +5576,10 @@ func UtxoValidateMalformedReferenceScripts(
 	if err != nil {
 		return err
 	}
-	return common.ValidatePlutusScriptsWellFormed(
+	return common.ValidatePlutusScriptsWellFormedWithPQ(
 		tx,
 		params.ProtocolVersion.Major,
+		common.PQConfigOf(ls),
 	)
 }
 

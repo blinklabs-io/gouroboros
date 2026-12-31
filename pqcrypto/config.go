@@ -56,6 +56,14 @@ type Config struct {
 	// It has effect only while Enabled is true.
 	OpCertReuse bool
 
+	// PlutusBuiltins is the network's switch for the CIP-0206 prototype
+	// Plutus builtins verifyMlDsaSignature and verifySlhDsaSignature, which
+	// no released ledger language or protocol version exposes. It opens them
+	// to PlutusV3 and PlutusV4 scripts. It is a network rule that every
+	// node must agree on, because it changes which scripts are valid, and
+	// it has effect only while Enabled is true.
+	PlutusBuiltins bool
+
 	once   sync.Once
 	params *VRFParams
 }
@@ -85,6 +93,12 @@ func (c *Config) KESScheme() kes.SumScheme {
 // reuse form. It is safe to call on a nil Config.
 func (c *Config) OpCertReuseActive() bool {
 	return c.Active() && c.OpCertReuse
+}
+
+// PlutusBuiltinsActive reports whether Plutus scripts may use the CIP-0206
+// prototype builtins. It is safe to call on a nil Config.
+func (c *Config) PlutusBuiltinsActive() bool {
+	return c.Active() && c.PlutusBuiltins
 }
 
 // VRFParams returns the LaV public setup for VRFSeed, expanding it on first

@@ -88,6 +88,11 @@ func newProgramCache(maxBytes int64) *programCache {
 
 var defaultProgramCache = newProgramCache(programCacheMaxBytes)
 
+// prototypeProgramCache holds the programs prepared with the CIP-0206
+// prototype builtins open. A program, or a decode failure, depends on that
+// switch, so the two settings never share an entry.
+var prototypeProgramCache = newProgramCache(programCacheMaxBytes)
+
 // get returns the entry for script. An entry is immutable once stored, so
 // its script is compared outside the lock, which is then taken again only to
 // mark the entry recently used if it is still cached.

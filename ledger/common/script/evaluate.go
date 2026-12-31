@@ -284,10 +284,11 @@ func EvaluatePlutusScriptsWithLogs(
 			if err != nil {
 				return nil, common.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV3,
 				protocolMajor,
 				costModels[2],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
@@ -332,10 +333,11 @@ func EvaluatePlutusScriptsWithLogs(
 			if err != nil {
 				return nil, common.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV2,
 				protocolMajor,
 				costModels[1],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
@@ -382,10 +384,11 @@ func EvaluatePlutusScriptsWithLogs(
 			if err != nil {
 				return nil, common.ScriptContextConstructionError{Err: err}
 			}
-			evalContext, err := common.PooledEvalContext(
+			evalContext, err := common.PooledEvalContextWithPQ(
 				lang.LanguageVersionV1,
 				protocolMajor,
 				costModels[0],
+				common.PQConfigOf(ls),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)

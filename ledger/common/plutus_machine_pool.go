@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"weak"
 
+	"github.com/blinklabs-io/gouroboros/pqcrypto"
 	"github.com/blinklabs-io/plutigo/cek"
 	"github.com/blinklabs-io/plutigo/data"
 	"github.com/blinklabs-io/plutigo/lang"
@@ -41,6 +42,8 @@ type evalContextKey struct {
 	version    lang.LanguageVersion
 	protoMajor uint
 	costModels string
+	// cip0206 opens the CIP-0206 prototype builtins.
+	cip0206 bool
 }
 
 // encodeCostModelParams turns a cost model parameter list into a comparable
@@ -143,7 +146,22 @@ func PooledEvalContext(
 	protoMajor uint,
 	costModelParams []int64,
 ) (*cek.EvalContext, error) {
+	return PooledEvalContextWithPQ(version, protoMajor, costModelParams, nil)
+}
+
+// PooledEvalContextWithPQ is PooledEvalContext for a network with the
+// post-quantum setting pq: the returned context has the CIP-0206 prototype
+// builtins open when pq.PlutusBuiltinsActive. Ledger rules use it, with the
+// setting from PQConfigOf, so that every evaluation on a network follows the
+// same switch.
+func PooledEvalContextWithPQ(
+	version lang.LanguageVersion,
+	protoMajor uint,
+	costModelParams []int64,
+	pq *pqcrypto.Config,
+) (*cek.EvalContext, error) {
 	key := evalContextKey{
+		cip0206:    pq.PlutusBuiltinsActive(),
 		version:    version,
 		protoMajor: protoMajor,
 		costModels: encodeCostModelParams(costModelParams),
@@ -162,6 +180,8 @@ func PooledEvalContext(
 			err,
 		)
 	}
+	// Set before the context is shared.
+	built.CIP0206Prototype = key.cip0206
 	return loadOrStoreEvalContext(key, built), nil
 }
 

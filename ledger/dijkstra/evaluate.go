@@ -226,6 +226,7 @@ func evaluateDijkstraPlutusLevel(
 		available,
 		v4Keys,
 		budget,
+		common.PQConfigOf(ls),
 	)
 	if failure == nil {
 		maps.Copy(used, v4)
