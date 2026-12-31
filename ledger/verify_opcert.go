@@ -17,6 +17,7 @@ package ledger
 
 import (
 	"crypto/ed25519"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -40,6 +41,18 @@ type OpCert struct {
 	IssueNumber   uint64 // Certificate sequence/issue number
 	KesPeriod     uint64 // KES period at certificate creation
 	ColdSignature []byte // Cold key signature over the certificate, 64 bytes
+}
+
+// Both callers check the hot key width before constructing the signable bytes.
+func opCertSignableBytes(
+	kesVkey []byte,
+	issueNumber, kesPeriod uint64,
+) [kes.PublicKeySize + 16]byte {
+	var signable [kes.PublicKeySize + 16]byte
+	copy(signable[:kes.PublicKeySize], kesVkey)
+	binary.BigEndian.PutUint64(signable[kes.PublicKeySize:], issueNumber)
+	binary.BigEndian.PutUint64(signable[kes.PublicKeySize+8:], kesPeriod)
+	return signable
 }
 
 // OpCertError represents an error during OpCert validation
@@ -94,14 +107,14 @@ func VerifyOpCertSignature(opCert *OpCert, coldVkey []byte) error {
 
 	// The cold key signs the raw OCertSignable representation, not a CBOR
 	// encoding.
-	signable := common.OpCertSignableBytes(
+	signable := opCertSignableBytes(
 		opCert.KesVkey,
 		opCert.IssueNumber,
 		opCert.KesPeriod,
 	)
 
 	// Verify signature using cold verification key
-	if !ed25519strict.Verify(coldVkey, signable, opCert.ColdSignature) {
+	if !ed25519strict.Verify(coldVkey, signable[:], opCert.ColdSignature) {
 		return &OpCertError{
 			Field:   "cold_signature",
 			Message: "signature verification failed",
@@ -405,10 +418,10 @@ func CreateOpCert(
 	}
 
 	// Sign the raw OCertSignable representation, not a CBOR encoding.
-	signable := common.OpCertSignableBytes(kesVkey, issueNumber, kesPeriod)
+	signable := opCertSignableBytes(kesVkey, issueNumber, kesPeriod)
 
 	// Sign with cold key
-	signature := ed25519.Sign(privateKey, signable)
+	signature := ed25519.Sign(privateKey, signable[:])
 
 	return &OpCert{
 		KesVkey:       kesVkey,
