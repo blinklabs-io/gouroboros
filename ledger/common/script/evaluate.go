@@ -244,6 +244,10 @@ func EvaluatePlutusScriptsWithLogs(
 		var execErr error
 		var usedUnits common.ExUnits
 		var logs []string
+		// The inputs of this evaluation, reported if it fails.
+		var language uint
+		var scriptBytes []byte
+		var scriptContext data.PlutusData
 		switch s := plutusScript.(type) {
 		case common.PlutusV4Script:
 			return nil, common.PlutusScriptValidationUnsupportedError{Era: era}
@@ -295,6 +299,7 @@ func EvaluatePlutusScriptsWithLogs(
 			if firstFailure != nil {
 				continue
 			}
+			language, scriptBytes, scriptContext = 2, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				ctxData,
@@ -343,6 +348,7 @@ func EvaluatePlutusScriptsWithLogs(
 			if firstFailure != nil {
 				continue
 			}
+			language, scriptBytes, scriptContext = 1, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				datum,
@@ -393,6 +399,7 @@ func EvaluatePlutusScriptsWithLogs(
 			if firstFailure != nil {
 				continue
 			}
+			language, scriptBytes, scriptContext = 0, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				datum,
@@ -410,8 +417,18 @@ func EvaluatePlutusScriptsWithLogs(
 				ScriptHash: scriptHash,
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,
-				Err:        execErr,
-				Logs:       logs,
+				Err: common.NewPlutusEvaluationError(
+					execErr,
+					protocolMajor,
+					language,
+					scriptBytes,
+					datum,
+					redeemerValue.Data.Data,
+					scriptContext,
+					units,
+					costModels[language],
+				),
+				Logs: logs,
 			}
 			continue
 		}

@@ -162,7 +162,8 @@ type PlutusScriptValidationUnsupportedError struct {
 	Era string
 }
 
-// PlutusScriptFailedError identifies a failed phase-2 script execution.
+// PlutusScriptFailedError identifies a failed phase-2 script execution. When
+// the script was run by gOuroboros, Err is a PlutusEvaluationError.
 type PlutusScriptFailedError struct {
 	ScriptHash ScriptHash
 	Tag        RedeemerTag

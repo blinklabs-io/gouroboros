@@ -3629,8 +3629,18 @@ func validateDijkstraPlutusV4Scripts(
 				ScriptHash: purpose.ScriptHash(),
 				Tag:        key.Tag,
 				Index:      key.Index,
-				Err:        err,
-				Logs:       logs,
+				Err: common.NewPlutusEvaluationError(
+					err,
+					pp.ProtocolVersion.Major,
+					3,
+					candidate,
+					nil,
+					value.Data.Data,
+					scriptContext,
+					units,
+					pp.CostModels[3],
+				),
+				Logs: logs,
 			}
 			continue
 		}
@@ -3980,6 +3990,10 @@ func validateGuardingPlutusScripts(
 		var execErr error
 		var usedUnits common.ExUnits
 		var logs []string
+		// The inputs of this evaluation, reported if it fails.
+		var language uint
+		var scriptBytes []byte
+		var scriptContext data.PlutusData
 		switch s := plutusScript.(type) {
 		case common.PlutusV4Script:
 			// V4 guarding scripts are evaluated with the Dijkstra V4 context by
@@ -4023,6 +4037,7 @@ func validateGuardingPlutusScripts(
 			if err != nil {
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
+			language, scriptBytes, scriptContext = 2, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				ctxData,
@@ -4059,6 +4074,7 @@ func validateGuardingPlutusScripts(
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
 			var datum data.PlutusData
+			language, scriptBytes, scriptContext = 1, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				datum,
@@ -4097,6 +4113,7 @@ func validateGuardingPlutusScripts(
 				return nil, fmt.Errorf("build evaluation context: %w", err)
 			}
 			var datum data.PlutusData
+			language, scriptBytes, scriptContext = 0, s, ctxData
 			usedUnits, logs, execErr = s.EvaluateContextWithLogs(
 				context.Background(),
 				datum,
@@ -4113,8 +4130,18 @@ func validateGuardingPlutusScripts(
 				ScriptHash: scriptHash,
 				Tag:        redeemerKey.Tag,
 				Index:      redeemerKey.Index,
-				Err:        execErr,
-				Logs:       logs,
+				Err: common.NewPlutusEvaluationError(
+					execErr,
+					pp.ProtocolVersion.Major,
+					language,
+					scriptBytes,
+					nil,
+					redeemerValue.Data.Data,
+					scriptContext,
+					units,
+					pp.CostModels[language],
+				),
+				Logs: logs,
 			}
 		}
 		used[redeemerKey] = common.PlutusScriptEvaluation{
