@@ -161,10 +161,12 @@ func classifyOverlaySlot(
 	if rem.Sign() != 0 {
 		return overlaySlot{kind: overlaySlotNonActive}
 	}
-	var smallKeys [7]common.Blake2b224
-	keys := smallKeys[:0]
-	if len(overlay.GenesisDelegates) > len(smallKeys) {
+	const smallKeyCount = 7
+	var keys []common.Blake2b224
+	if len(overlay.GenesisDelegates) > smallKeyCount {
 		keys = make([]common.Blake2b224, 0, len(overlay.GenesisDelegates))
+	} else {
+		keys = make([]common.Blake2b224, 0, smallKeyCount)
 	}
 	for key := range overlay.GenesisDelegates {
 		keys = append(keys, key)
