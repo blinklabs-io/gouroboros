@@ -111,7 +111,11 @@ func computeByronAddressRoot(
 	// NOTE: The ledger hashes a constant prefix whose byte-string header always
 	// claims 64 bytes, followed by whatever chain code was supplied. The chain
 	// code length is deliberately not checked here.
-	buf := make([]byte, 0, 6+len(pubkey)+len(chainCode)+len(attrBytes))
+	var smallBuf [128]byte
+	buf := smallBuf[:0]
+	if total := 6 + len(pubkey) + len(chainCode) + len(attrBytes); total > len(smallBuf) {
+		buf = make([]byte, 0, total)
+	}
 	buf = append(buf, 0x83, 0x00, 0x82, 0x00, 0x58, 0x40)
 	buf = append(buf, pubkey...)
 	buf = append(buf, chainCode...)
