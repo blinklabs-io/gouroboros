@@ -164,16 +164,16 @@ func spendTestTx(
 	)
 	witnesses.WsPlutusData = cbor.NewSetType([]common.Datum{datum}, true)
 	return &DijkstraTransaction{
-			Body: DijkstraTransactionBody{
-				TxInputs: conway.NewConwayTransactionInputSet(
-					[]shelley.ShelleyTransactionInput{input},
-				),
-			},
-			WitnessSet: witnesses,
-			TxIsValid:  true,
-		}, mockledger.NewLedgerStateBuilder().
-			WithUtxos([]common.Utxo{utxo}).
-			Build()
+		Body: DijkstraTransactionBody{
+			TxInputs: conway.NewConwayTransactionInputSet(
+				[]shelley.ShelleyTransactionInput{input},
+			),
+		},
+		WitnessSet: witnesses,
+		TxIsValid:  true,
+	}, mockledger.NewLedgerStateBuilder().
+		WithUtxos([]common.Utxo{utxo}).
+		Build()
 }
 
 func TestPlutusScriptFailureReconstruction(t *testing.T) {
