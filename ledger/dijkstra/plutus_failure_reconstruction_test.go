@@ -164,7 +164,7 @@ func spendTestTx(
 		common.RedeemerKey{Tag: common.RedeemerTagSpend},
 	)
 	witnesses.WsPlutusData = cbor.NewSetType([]common.Datum{datum}, true)
-	return &DijkstraTransaction{
+	tx := &DijkstraTransaction{
 		Body: DijkstraTransactionBody{
 			TxInputs: conway.NewConwayTransactionInputSet(
 				[]shelley.ShelleyTransactionInput{input},
@@ -172,9 +172,11 @@ func spendTestTx(
 		},
 		WitnessSet: witnesses,
 		TxIsValid:  true,
-	}, mockledger.NewLedgerStateBuilder().
+	}
+	ls := mockledger.NewLedgerStateBuilder().
 		WithUtxos([]common.Utxo{utxo}).
 		Build()
+	return tx, ls
 }
 
 func TestPlutusScriptFailureReconstruction(t *testing.T) {
