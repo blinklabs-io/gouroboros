@@ -82,14 +82,16 @@ func (n *Nonce) UnmarshalJSON(data []byte) error {
 }
 
 func (n *Nonce) MarshalCBOR() ([]byte, error) {
-	var tmpData []any
 	switch n.Type {
 	case NonceTypeNeutral:
-		tmpData = []any{NonceTypeNeutral}
+		return []byte{0x81, 0x00}, nil
 	case NonceTypeNonce:
-		tmpData = []any{NonceTypeNonce, n.Value}
+		ret := make([]byte, 4+len(n.Value))
+		ret[0], ret[1], ret[2], ret[3] = 0x82, 0x01, 0x58, 0x20
+		copy(ret[4:], n.Value[:])
+		return ret, nil
 	}
-	return cbor.Encode(tmpData)
+	return cbor.Encode(nil)
 }
 
 // NonceFromTPraosVRF derives a nonce contribution from the raw 64-byte

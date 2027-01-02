@@ -109,10 +109,10 @@ func (b *Blake2b256) UnmarshalText(text []byte) error {
 }
 
 func (b Blake2b256) MarshalCBOR() ([]byte, error) {
-	// Ensure we always encode a full-sized bytestring, even if the hash is zero-valued
-	hashBytes := make([]byte, Blake2b256Size)
-	copy(hashBytes, b[:])
-	return cbor.Encode(hashBytes)
+	ret := make([]byte, 2+Blake2b256Size)
+	ret[0], ret[1] = 0x58, Blake2b256Size
+	copy(ret[2:], b[:])
+	return ret, nil
 }
 
 func (b Blake2b256) Bech32(prefix string) string {
@@ -204,10 +204,10 @@ func (b *Blake2b224) UnmarshalText(text []byte) error {
 }
 
 func (b Blake2b224) MarshalCBOR() ([]byte, error) {
-	// Ensure we always encode a full-sized bytestring, even if the hash is zero-valued
-	hashBytes := make([]byte, Blake2b224Size)
-	copy(hashBytes, b[:])
-	return cbor.Encode(hashBytes)
+	ret := make([]byte, 2+Blake2b224Size)
+	ret[0], ret[1] = 0x58, Blake2b224Size
+	copy(ret[2:], b[:])
+	return ret, nil
 }
 
 func (b Blake2b224) Bech32(prefix string) string {
@@ -312,10 +312,10 @@ func (b *Blake2b160) UnmarshalText(text []byte) error {
 }
 
 func (b Blake2b160) MarshalCBOR() ([]byte, error) {
-	// Ensure we always encode a full-sized bytestring, even if the hash is zero-valued
-	hashBytes := make([]byte, Blake2b160Size)
-	copy(hashBytes, b[:])
-	return cbor.Encode(hashBytes)
+	ret := make([]byte, 1+Blake2b160Size)
+	ret[0] = 0x40 | Blake2b160Size
+	copy(ret[1:], b[:])
+	return ret, nil
 }
 
 // Blake2b160Hash generates a Blake2b-160 hash from the provided data
